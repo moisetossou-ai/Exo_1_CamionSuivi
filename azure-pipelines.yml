@@ -1,0 +1,53 @@
+trigger:
+  - main
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+stages:
+  - stage: TestAndEval
+    displayName: 'Validation & LLM Evals'
+    jobs:
+      - job: UnitTests
+        displayName: 'Unit Tests & Lint'
+        steps:
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: '3.11'
+          - script: |
+              pip install -r requirements.txt pytest
+              pytest tests/unit/
+            displayName: 'Exécuter les tests unitaires'
+
+      - job: LLMEvals
+        displayName: 'Automated Evals'
+        dependsOn: UnitTests
+        steps:
+          - task: AzureCLI@2
+            inputs:
+              azureSubscription: 'Azure-Enterprise-ServiceConnection' # Connexion OIDC
+              scriptType: 'bash'
+              scriptLocation: 'inlineScript'
+              inlineScript: |
+                pip install -r requirements.txt azure-ai-evaluation
+                python evals/run_evaluations.py --threshold 0.85
+
+  - stage: DeployProd
+    displayName: 'Deploy to Production'
+    dependsOn: TestAndEval
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: DeployAgent
+        displayName: 'Deploy Agent Container'
+        environment: 'production' # Nécessite l'approbation d'un approbateur dans Azure DevOps
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: AzureCLI@2
+                  inputs:
+                    azureSubscription: 'Azure-Enterprise-ServiceConnection'
+                    scriptType: 'bash'
+                    scriptLocation: 'inlineScript'
+                    inlineScript: |
+                      echo "Déploiement vers Azure..."

@@ -1,0 +1,20 @@
+initial_state = {
+        "truck_id": data.get("truck_id") or data.get("TruckId", "INCONNU"),
+        "driver_name": data.get("driver_name") or data.get("DriverName", "Chauffeur"),
+        "delay_minutes": int(data.get("delay_minutes") or data.get("DelayMinutes", 0)),
+        "current_axis": data.get("axis") or data.get("CurrentAxis", "Axe standard"),
+        "warehouse_id": data.get("warehouse_id") or data.get("WarehouseId", "WH-LIL"),
+        "incident_reason": data.get("incident_reason") or data.get("IncidentReason", "Trafic nominal"),
+        "driver_voice_transcript": data.get("driver_voice_transcript", ""),
+        "warehouse_text_note": data.get("warehouse_text_note", ""),
+        "rse_status": None,
+        "dock_status": None,
+        "final_decision": None,
+        "requires_hitl": False,
+        "effective_cost_eur": 0.0,
+        "arbitration_summary": None,
+        "model_name": None,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+    }

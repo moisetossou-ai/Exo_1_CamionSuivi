@@ -1,0 +1,102 @@
+name: CI/CD Agent IA & LLMOps Pipeline
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  id-token: write   # Requis pour l'authentification OIDC vers Azure
+  contents: read
+
+jobs:
+  # -------------------------------------------------------------
+  # ÉTAPE 1 : Validation du code et Sécurité
+  # -------------------------------------------------------------
+  lint-and-unit-tests:
+    name: Code Quality & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest ruff
+
+      - name: Run Linter (Ruff)
+        run: ruff check .
+
+      - name: Run Unit Tests
+        run: pytest tests/unit/
+
+  # -------------------------------------------------------------
+  # ÉTAPE 2 : Évaluation des Prompts et Non-Régression LLM
+  # -------------------------------------------------------------
+  llm-evaluations:
+    name: Automated LLM Evaluations (AI Foundry / Evals)
+    needs: lint-and-unit-tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Eval Dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install deepeval azure-ai-evaluation
+
+      # Connexion Azure sans mot de passe via OIDC
+      - name: Azure Login via OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # Exécution du banc d'essai (hallucinations, conformité des schémas, garde-fous)
+      - name: Run LLM Benchmarks & Evals
+        env:
+          AZURE_OPENAI_ENDPOINT: ${{ vars.AZURE_OPENAI_ENDPOINT }}
+          AZURE_OPENAI_DEPLOYMENT_NAME: ${{ vars.AZURE_OPENAI_DEPLOYMENT_NAME }}
+        run: |
+          python evals/run_evaluations.py --threshold 0.85
+
+  # -------------------------------------------------------------
+  # ÉTAPE 3 : Déploiement en Production (Soumis à validation humaine)
+  # -------------------------------------------------------------
+  deploy-production:
+    name: Deploy to Production
+    needs: llm-evaluations
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production # Exige une approbation manuelle via GitHub Environments
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Azure Login via OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy Agent (Container App / Web App)
+        run: |
+          echo "Déploiement de l'image de conteneur ou du package applicatif vers Azure..."
+          # az containerapp update --name my-agent --resource-group rg-agent-prod ...
