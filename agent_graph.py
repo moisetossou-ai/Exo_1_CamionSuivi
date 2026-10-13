@@ -27,11 +27,13 @@ DEPLOYMENT_NAME = os.getenv(
     "AZURE_OPENAI_DEPLOYMENT", "gpt-5-mini-Agent-arbitrage-auditor"
 )
 
+# Configuration compatible gpt-5-mini (temperature fixée à 1 pour éviter l'erreur 400 invalid_request_error)
 llm = AzureChatOpenAI(
     azure_endpoint=os.getenv("AZURE_APIM_ENDPOINT"),
     azure_deployment=DEPLOYMENT_NAME,
     api_version=os.getenv("AZURE_OPENAI_API_VERSION", "2024-08-01-preview"),
     api_key=os.getenv("AZURE_APIM_SUBSCRIPTION_KEY"),
+    temperature=1.0,
 )
 
 
@@ -100,7 +102,6 @@ async def router_node(state: LogisticsState) -> dict[str, Any]:
 # 5. Agent 4 : Superviseur Cognitif (Arbitrage Fret & Quais - Conforme AI Act)
 async def supervisor_node(state: LogisticsState) -> dict[str, Any]:
     """Le LLM analyse les contraintes opérationnelles sans aucune évaluation RH
-
     du salarié, évitant tout biais de notation humaine (AI Act Art. 14).
     """
     rse = state.get("rse_status") or {}
@@ -157,6 +158,7 @@ Format de réponse JSON strict (sans markdown) :
     except (ValueError, TypeError, AttributeError):
         needs_hitl = (priority == 3) or (theoretical_fee > 100.0) or break_needed
         effective_cost = theoretical_fee
+        summary_text = raw_content
 
     decision = "ESCALATE_TO_HUMAN" if needs_hitl else "AUTO_RESOLVED"
 
@@ -173,7 +175,7 @@ Format de réponse JSON strict (sans markdown) :
     await asyncio.to_thread(
         auditer_decision_agent,
         truck_id=state["truck_id"],
-        driver_name=state["driver_token"],  # Token pseudonymisé enregistré dans la table d'audit
+        driver_name=state["driver_token"],
         delay_minutes=state["delay_minutes"],
         incident_reason=f"[P{priority}] {state['incident_reason']}",
         prompt_tokens=p_tokens,
