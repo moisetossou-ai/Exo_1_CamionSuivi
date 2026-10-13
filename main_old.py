@@ -1,10 +1,11 @@
 import json
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
-from langchain_core.messages import SystemMessage, HumanMessage
+from langchain_core.messages import HumanMessage, SystemMessage
+from pydantic import BaseModel
 
-from agent_core import dispatch_agent, SYSTEM_PROMPT
+from agent_core import SYSTEM_PROMPT, dispatch_agent
 
 app = FastAPI(title="Dispatch Agent Transport Gateway")
 

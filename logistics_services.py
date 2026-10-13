@@ -3,9 +3,10 @@ logistics_services.py
 Services d'intégration externes (TMS, WMS, Routing) sans aucune valeur en dur.
 """
 import os
-import httpx
 from datetime import datetime
-from typing import Dict, Any, Optional
+from typing import Any
+
+import httpx
 
 # Endpoints et clés d'API (configurés via variables d'environnement)
 TMS_API_BASE_URL = os.getenv("TMS_API_BASE_URL")
@@ -17,7 +18,7 @@ WMS_API_KEY = os.getenv("WMS_API_KEY")
 AZURE_MAPS_KEY = os.getenv("AZURE_MAPS_SUBSCRIPTION_KEY")
 
 
-async def fetch_driver_tachograph_data(driver_id: str) -> Dict[str, Any]:
+async def fetch_driver_tachograph_data(driver_id: str) -> dict[str, Any]:
     """
     Interroge l'API du TMS / Chronotachygraphe pour récupérer le statut réglementaire réel.
     """
@@ -38,7 +39,7 @@ async def fetch_driver_tachograph_data(driver_id: str) -> Dict[str, Any]:
 async def check_warehouse_dock_slot(
     warehouse_id: str, 
     requested_eta: datetime
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Interroge l'API du WMS pour valider la disponibilité réelle du quai et le coût de décalage.
     """
@@ -63,7 +64,7 @@ async def check_warehouse_dock_slot(
 async def compute_live_reroute(
     origin_coords: str, 
     destination_coords: str
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Appelle l'API Azure Maps Routing pour calculer les itinéraires alternatifs réels avec trafic et péages.
     """

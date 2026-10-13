@@ -1,36 +1,49 @@
-import os
-import json
-import asyncio
-from datetime import datetime
-from contextlib import asynccontextmanager
-from typing import List
+"""main.py
 
+API FastAPI et Tour de Contrôle Logistique en temps réel.
+Écoute Eventstream / AMQP Fabric, diffusion WebSocket et arbitrage multi-agents HITL.
+"""
+
+import asyncio
+import json
+import logging
+import os
+from contextlib import asynccontextmanager
+from datetime import datetime
+
+from azure.eventhub.aio import EventHubConsumerClient
 from dotenv import load_dotenv
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
-from azure.eventhub.aio import EventHubConsumerClient
 
 from agent_graph import logistics_agent_graph
 from fabric_kql_service import auditer_decision_agent
 from state_store import (
-    init_state_store,
+    get_last_100_resolutions,
     get_partition_checkpoint,
-    save_partition_checkpoint,
-    save_hitl_dossier,
     get_pending_hitl_dossiers,
+    init_state_store,
     resolve_hitl_dossier,
-    get_last_100_resolutions
+    save_hitl_dossier,
+    save_partition_checkpoint,
 )
 
+logger = logging.getLogger("ControlTower-API")
 load_dotenv(override=True)
 
-CONNECTION_STR = os.getenv("FABRIC_CONSUMER_CONNECTION_STRING") or os.getenv("FABRIC_EVENTSTREAM_CONNECTION_STRING")
-EVENTHUB_NAME = os.getenv("FABRIC_CONSUMER_EVENTHUB_NAME") or os.getenv("FABRIC_EVENTSTREAM_NAME")
+CONNECTION_STR = os.getenv("FABRIC_CONSUMER_CONNECTION_STRING") or os.getenv(
+    "FABRIC_EVENTSTREAM_CONNECTION_STRING"
+)
+EVENTHUB_NAME = os.getenv("FABRIC_CONSUMER_EVENTHUB_NAME") or os.getenv(
+    "FABRIC_EVENTSTREAM_NAME"
+)
 CONSUMER_GROUP = os.getenv("FABRIC_CONSUMER_GROUP", "$Default")
 BLOB_CONN_STR = os.getenv("AZURE_STORAGE_CONNECTION_STRING")
-BLOB_CONTAINER = os.getenv("AZURE_STORAGE_CHECKPOINT_CONTAINER", "eventhub-checkpoints")
+BLOB_CONTAINER = os.getenv(
+    "AZURE_STORAGE_CHECKPOINT_CONTAINER", "eventhub-checkpoints"
+)
 
 
 class HitlResolutionRequest(BaseModel):
@@ -56,7 +69,7 @@ class CustomTruckSimulationRequest(BaseModel):
 
 class ConnectionManager:
     def __init__(self):
-        self.active_connections: List[WebSocket] = []
+        self.active_connections: list[WebSocket] = []
 
     async def connect(self, websocket: WebSocket):
         await websocket.accept()
@@ -69,8 +82,10 @@ class ConnectionManager:
     async def broadcast(self, message: dict):
         for connection in list(self.active_connections):
             try:
-                await connection.send_text(json.dumps(message, ensure_ascii=False))
-            except Exception:
+                await connection.send_text(
+                    json.dumps(message, ensure_ascii=False)
+                )
+            except Exception:  # noqa: BLE001
                 self.disconnect(connection)
 
 
@@ -78,19 +93,40 @@ manager = ConnectionManager()
 
 
 async def run_multi_agent_arbitration(data: dict) -> dict:
-    voice_transcript = data.get("driver_voice_transcript") or data.get("DriverVoiceTranscript") or ""
-    warehouse_note = data.get("warehouse_text_note") or data.get("WarehouseTextNote") or ""
+    voice_transcript = (
+        data.get("driver_voice_transcript")
+        or data.get("DriverVoiceTranscript")
+        or ""
+    )
+    warehouse_note = (
+        data.get("warehouse_text_note")
+        or data.get("WarehouseTextNote")
+        or ""
+    )
     priority = int(data.get("priority") or data.get("Priority") or 1)
-    cargo = data.get("cargo_type") or data.get("CargoType") or "Marchandise standard"
-    token = data.get("driver_token") or data.get("DriverToken") or "DRV-UNKNOWN"
+    cargo = (
+        data.get("cargo_type")
+        or data.get("CargoType")
+        or "Marchandise standard"
+    )
+    token = (
+        data.get("driver_token")
+        or data.get("DriverToken")
+        or "DRV-UNKNOWN"
+    )
 
     initial_state = {
         "truck_id": data.get("truck_id") or data.get("TruckId", "INCONNU"),
         "driver_token": token,
-        "delay_minutes": int(data.get("delay_minutes") or data.get("DelayMinutes", 0)),
-        "current_axis": data.get("axis") or data.get("CurrentAxis", "Axe standard"),
-        "warehouse_id": data.get("warehouse_id") or data.get("WarehouseId", "WH-LIL"),
-        "incident_reason": data.get("incident_reason") or data.get("IncidentReason", "Trafic nominal"),
+        "delay_minutes": int(
+            data.get("delay_minutes") or data.get("DelayMinutes", 0)
+        ),
+        "current_axis": data.get("axis")
+        or data.get("CurrentAxis", "Axe standard"),
+        "warehouse_id": data.get("warehouse_id")
+        or data.get("WarehouseId", "WH-LIL"),
+        "incident_reason": data.get("incident_reason")
+        or data.get("IncidentReason", "Trafic nominal"),
         "priority": priority,
         "cargo_type": cargo,
         "driver_voice_transcript": voice_transcript,
@@ -104,7 +140,7 @@ async def run_multi_agent_arbitration(data: dict) -> dict:
         "model_name": None,
         "prompt_tokens": 0,
         "completion_tokens": 0,
-        "total_tokens": 0
+        "total_tokens": 0,
     }
 
     try:
@@ -119,26 +155,30 @@ async def run_multi_agent_arbitration(data: dict) -> dict:
         return {
             "cost": cost,
             "requires_hitl": bool(final_state.get("requires_hitl", False)),
-            "decision": final_state.get("arbitration_summary", "Arbitrage finalisé."),
+            "decision": final_state.get(
+                "arbitration_summary", "Arbitrage finalisé."
+            ),
             "rse_status": final_state.get("rse_status"),
             "dock_status": dock_info,
-            "model_name": final_state.get("model_name", "Filtre local (0 token)"),
+            "model_name": final_state.get(
+                "model_name", "Filtre local (0 token)"
+            ),
             "prompt_tokens": int(final_state.get("prompt_tokens", 0)),
             "completion_tokens": int(final_state.get("completion_tokens", 0)),
-            "total_tokens": int(final_state.get("total_tokens", 0))
+            "total_tokens": int(final_state.get("total_tokens", 0)),
         }
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         print(f"❌ Erreur LangGraph : {e}")
         return {
             "cost": 0.0,
             "requires_hitl": True,
-            "decision": f"Erreur d'exécution du graphe d'agents : {str(e)}",
+            "decision": f"Erreur d'exécution du graphe d'agents : {e!s}",
             "rse_status": None,
             "dock_status": None,
             "model_name": "Erreur",
             "prompt_tokens": 0,
             "completion_tokens": 0,
-            "total_tokens": 0
+            "total_tokens": 0,
         }
 
 
@@ -151,7 +191,7 @@ async def on_event(partition_context, event):
         data = json.loads(raw_body)
         if isinstance(data, list) and len(data) > 0:
             data = data[0]
-    except Exception:
+    except (json.JSONDecodeError, TypeError, IndexError):
         data = {"raw": raw_body}
 
     pid = str(partition_context.partition_id)
@@ -159,22 +199,41 @@ async def on_event(partition_context, event):
 
     delay = int(data.get("delay_minutes") or data.get("DelayMinutes", 0))
     truck_id = data.get("truck_id") or data.get("TruckId", "INCONNU")
-    driver_token = data.get("driver_token") or data.get("DriverToken", "DRV-INDET")
+    driver_token = data.get("driver_token") or data.get(
+        "DriverToken", "DRV-INDET"
+    )
     axis = data.get("axis") or data.get("CurrentAxis", "--")
-    incident = data.get("incident_reason") or data.get("IncidentReason", "Trafic nominal")
+    incident = data.get("incident_reason") or data.get(
+        "IncidentReason", "Trafic nominal"
+    )
     priority = int(data.get("priority") or data.get("Priority") or 1)
-    cargo = data.get("cargo_type") or data.get("CargoType") or "Marchandise standard"
+    cargo = (
+        data.get("cargo_type")
+        or data.get("CargoType")
+        or "Marchandise standard"
+    )
     latitude = float(data.get("latitude") or data.get("Latitude") or 46.6033)
     longitude = float(data.get("longitude") or data.get("Longitude") or 1.8883)
     eta_initial = data.get("initial_eta") or data.get("InitialEta", "--:--")
     delayed_eta = data.get("delayed_eta") or data.get("DelayedEta", "--:--")
-    voice_transcript = data.get("driver_voice_transcript") or data.get("DriverVoiceTranscript") or ""
-    warehouse_note = data.get("warehouse_text_note") or data.get("WarehouseTextNote") or ""
+    voice_transcript = (
+        data.get("driver_voice_transcript")
+        or data.get("DriverVoiceTranscript")
+        or ""
+    )
+    warehouse_note = (
+        data.get("warehouse_text_note")
+        or data.get("WarehouseTextNote")
+        or ""
+    )
     now_str = datetime.now().strftime("%H:%M:%S")
 
     event_id = f"EVT-{truck_id}-P{pid}-{seq_num}"
 
-    print(f"📥 [FABRIC EVENTSTREAM - P{pid} | Seq #{seq_num}] {truck_id} (Token: {driver_token}) | P{priority} | Retard : +{delay} min")
+    print(
+        f"📥 [FABRIC EVENTSTREAM - P{pid} | Seq #{seq_num}] {truck_id} "
+        f"(Token: {driver_token}) | P{priority} | Retard : +{delay} min"
+    )
 
     payload = {
         "id": event_id,
@@ -200,7 +259,7 @@ async def on_event(partition_context, event):
         "model_name": "Filtre local (0 token)",
         "prompt_tokens": 0,
         "completion_tokens": 0,
-        "total_tokens": 0
+        "total_tokens": 0,
     }
 
     if delay > 0 or voice_transcript or priority == 3:
@@ -218,23 +277,30 @@ async def on_event(partition_context, event):
     if payload["requires_hitl"]:
         await asyncio.to_thread(save_hitl_dossier, event_id, truck_id, payload)
 
-    await asyncio.to_thread(save_partition_checkpoint, pid, seq_num, str(event.offset))
+    await asyncio.to_thread(
+        save_partition_checkpoint, pid, seq_num, str(event.offset)
+    )
     if BLOB_CONN_STR:
         try:
             await partition_context.update_checkpoint(event)
-        except Exception:
-            pass
+        except Exception as chk_err:  # noqa: BLE001
+            print(f"⚠️ Échec mise à jour checkpoint: {chk_err}")
 
     await manager.broadcast(payload)
 
 
 async def on_error(partition_context, error):
     if error:
-        print(f"⚠️ [ERREUR PARTITION {partition_context.partition_id}] : {type(error).__name__} -> {error}")
+        print(
+            f"⚠️ [ERREUR PARTITION {partition_context.partition_id}] : "
+            f"{type(error).__name__} -> {error}"
+        )
 
 
 async def on_partition_initialize(partition_context):
-    print(f"🟢 Écoute active démarrée sur la Partition {partition_context.partition_id}")
+    print(
+        f"🟢 Écoute active démarrée sur la Partition {partition_context.partition_id}"
+    )
 
 
 async def fabric_listener_task():
@@ -247,16 +313,25 @@ async def fabric_listener_task():
             checkpoint_store = None
             if BLOB_CONN_STR:
                 try:
-                    from azure.eventhub.extensions.checkpointstoreblobaio import BlobCheckpointStore
-                    checkpoint_store = BlobCheckpointStore.from_connection_string(BLOB_CONN_STR, BLOB_CONTAINER)
-                except Exception:
-                    pass
+                    from azure.eventhub.extensions.checkpointstoreblobaio import (
+                        BlobCheckpointStore,
+                    )
+
+                    checkpoint_store = (
+                        BlobCheckpointStore.from_connection_string(
+                            BLOB_CONN_STR, BLOB_CONTAINER
+                        )
+                    )
+                except Exception as store_err:  # noqa: BLE001
+                    print(
+                        f"ℹ️ Blob checkpoint non configuré, mode in-memory: {store_err}"
+                    )
 
             client = EventHubConsumerClient.from_connection_string(
                 conn_str=CONNECTION_STR,
                 consumer_group=CONSUMER_GROUP,
                 eventhub_name=EVENTHUB_NAME,
-                checkpoint_store=checkpoint_store
+                checkpoint_store=checkpoint_store,
             )
             async with client:
                 partitions = await client.get_partition_ids()
@@ -265,7 +340,9 @@ async def fabric_listener_task():
                     props = await client.get_partition_properties(p)
                     last_seq = props["last_enqueued_sequence_number"]
                     is_empty = props["is_empty"]
-                    saved_seq = await asyncio.to_thread(get_partition_checkpoint, p)
+                    saved_seq = await asyncio.to_thread(
+                        get_partition_checkpoint, p
+                    )
 
                     if saved_seq is not None and saved_seq >= 0:
                         start_pos = saved_seq
@@ -286,14 +363,14 @@ async def fabric_listener_task():
                                 partition_id=p,
                                 starting_position=start_pos,
                                 starting_position_inclusive=inclusive,
-                                max_wait_time=5
+                                max_wait_time=5,
                             )
                         )
                     )
                 await asyncio.gather(*tasks)
         except asyncio.CancelledError:
             break
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             print(f"❌ ERREUR AMQP FABRIC : {type(e).__name__} -> {e}")
             await asyncio.sleep(5)
 
@@ -306,7 +383,9 @@ async def lifespan(app: FastAPI):
     task.cancel()
 
 
-app = FastAPI(title="Tour de Contrôle Logistique - Enterprise Edition", lifespan=lifespan)
+app = FastAPI(
+    title="Tour de Contrôle Logistique - Enterprise Edition", lifespan=lifespan
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -336,11 +415,15 @@ async def get_hitl_history_endpoint():
 
 @app.post("/api/hitl/resolve")
 async def resolve_hitl_endpoint(req: HitlResolutionRequest):
-    dossier = await asyncio.to_thread(resolve_hitl_dossier, req.event_id, req.choice)
+    dossier = await asyncio.to_thread(
+        resolve_hitl_dossier, req.event_id, req.choice
+    )
     if not dossier:
         return JSONResponse({"status": "not_found"}, status_code=404)
 
-    decision_label = "HUMAN_APPROVED" if req.choice == "approve" else "HUMAN_POSTPONED"
+    decision_label = (
+        "HUMAN_APPROVED" if req.choice == "approve" else "HUMAN_POSTPONED"
+    )
     operator_note = (
         f"[VALIDATION EXPLOITANT : SURCOÛT {dossier.get('cost', 0)} € ACCEPTÉ] Quai réouvert."
         if req.choice == "approve"
@@ -356,7 +439,7 @@ async def resolve_hitl_endpoint(req: HitlResolutionRequest):
         prompt_tokens=0,
         completion_tokens=0,
         decision_agent=decision_label,
-        justification=operator_note
+        justification=operator_note,
     )
 
     return JSONResponse({"status": "ok", "decision_logged": decision_label})
@@ -423,7 +506,9 @@ async def simulate_custom_truck_endpoint(req: CustomTruckSimulationRequest):
         await asyncio.to_thread(save_hitl_dossier, event_id, req.truck_id, payload)
 
     await manager.broadcast(payload)
-    return JSONResponse({"status": "ok", "event_id": event_id, "payload": payload})
+    return JSONResponse(
+        {"status": "ok", "event_id": event_id, "payload": payload}
+    )
 
 
 @app.websocket("/ws")

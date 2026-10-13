@@ -1,14 +1,18 @@
-"""
-stream_generator.py
+"""stream_generator.py
+
 Générateur de télématique en direct injectant dans Microsoft Fabric KQL.
 Cadence bridée : 2 événements par minute (pause de 30s) avec incidents garantis (> 15 min).
 """
+
 import os
-import time
 import random
-from datetime import datetime, timezone
-from dotenv import load_dotenv
+import time
+from datetime import UTC, datetime
+
+from azure.core.exceptions import AzureError
 from azure.kusto.data import KustoClient, KustoConnectionStringBuilder
+from azure.kusto.data.exceptions import KustoError
+from dotenv import load_dotenv
 
 load_dotenv()
 
@@ -19,16 +23,40 @@ kcsb = KustoConnectionStringBuilder.with_interactive_login(KQL_INGEST_URI)
 client = KustoClient(kcsb)
 
 DRIVERS = [
-    {"name": "Marc Dubois", "truck": "TRUCK-75", "axis": "A1 - Paris-Lille", "wh": "WH-LIL", "drive_min": 190},
-    {"name": "Sophie Martin", "truck": "TRUCK-13", "axis": "A7 - Lyon-Marseille", "wh": "WH-LYO", "drive_min": 245},
-    {"name": "Thomas Leroy", "truck": "TRUCK-59", "axis": "A25 - Dunkerque-Lille", "wh": "WH-LIL", "drive_min": 110},
-    {"name": "Yassine Benali", "truck": "TRUCK-33", "axis": "A10 - Tours-Bordeaux", "wh": "WH-BDX", "drive_min": 170},
+    {
+        "name": "Marc Dubois",
+        "truck": "TRUCK-75",
+        "axis": "A1 - Paris-Lille",
+        "wh": "WH-LIL",
+        "drive_min": 190,
+    },
+    {
+        "name": "Sophie Martin",
+        "truck": "TRUCK-13",
+        "axis": "A7 - Lyon-Marseille",
+        "wh": "WH-LYO",
+        "drive_min": 245,
+    },
+    {
+        "name": "Thomas Leroy",
+        "truck": "TRUCK-59",
+        "axis": "A25 - Dunkerque-Lille",
+        "wh": "WH-LIL",
+        "drive_min": 110,
+    },
+    {
+        "name": "Yassine Benali",
+        "truck": "TRUCK-33",
+        "axis": "A10 - Tours-Bordeaux",
+        "wh": "WH-BDX",
+        "drive_min": 170,
+    },
 ]
 
 INCIDENTS = [
     "Ralentissement travaux",
     "Accident léger voie de droite",
-    "Météo dégradée"
+    "Météo dégradée",
 ]
 
 print("🛰️ Démarrage du générateur télématique bridé (2 pings/min avec incidents) vers Fabric...")
@@ -47,7 +75,7 @@ while True:
     delay = random.randint(25, 55)
     incident = random.choice(INCIDENTS)
     speed = random.uniform(40.0, 65.0)
-    now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now_utc = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     # 4. Ingestion unitaire dans la table Fabric KQL
     query = f"""
@@ -56,9 +84,14 @@ while True:
     """
     try:
         client.execute(KQL_DATABASE, query)
-        print(f"[{datetime.now().strftime('%H:%M:%S')}] Ping émis : {d['truck']} ({d['name']}) | Conduite : {d['drive_min']} min | ⚠️ Retard +{delay} min ({incident})")
-    except Exception as e:
-        print(f"⚠️ Erreur d'ingestion KQL : {e}")
+        print(
+            f"[{datetime.now().strftime('%H:%M:%S')}] Ping émis : {d['truck']} ({d['name']}) "
+            f"| Conduite : {d['drive_min']} min | ⚠️ Retard +{delay} min ({incident})"
+        )
+    except (KustoError, AzureError) as e:
+        print(f"⚠️ Erreur d'ingestion KQL / Azure : {e}")
+    except Exception as e:  # noqa: BLE001
+        print(f"⚠️ Erreur inattendue d'ingestion : {e}")
 
     # 5. Pause exacte de 30 secondes = 2 événements par minute maximum
     time.sleep(30)

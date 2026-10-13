@@ -1,4 +1,17 @@
-initial_state = {
+"""run_multi_agent_arbitration.py
+
+Point d'entrée du flux d'arbitrage multi-agents pour la gestion d'incidents logistiques.
+"""
+
+from typing import Any
+
+
+def run_arbitration(data: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Exécute l'arbitrage multi-agents à partir des données de télémétrie fournies."""
+    if data is None:
+        data = {}
+
+    initial_state = {
         "truck_id": data.get("truck_id") or data.get("TruckId", "INCONNU"),
         "driver_name": data.get("driver_name") or data.get("DriverName", "Chauffeur"),
         "delay_minutes": int(data.get("delay_minutes") or data.get("DelayMinutes", 0)),
@@ -16,5 +29,8 @@ initial_state = {
         "model_name": None,
         "prompt_tokens": 0,
         "completion_tokens": 0,
-        "total_tokens": 0
+        "total_tokens": 0,
     }
+
+    # Retourne l'état initial (ou invoque ton graphe compilé ici)
+    return initial_state

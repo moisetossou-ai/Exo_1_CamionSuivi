@@ -1,64 +1,66 @@
-"""
-agent_graph.py - VERSION CONFORME RGPD & EU AI ACT
+"""agent_graph.py - VERSION CONFORME RGPD & EU AI ACT
 Graphe multi-agents pour l'arbitrage logistique temps réel alimenté par Fabric KQL.
 - Traitement exclusif de données pseudonymisées (DriverToken)
 - Zéro profilage RH individuel (Conformité AI Act Annexe III)
 - Auditabilité stricte des décisions et tokens FinOps
 """
-import os
-import json
-import asyncio
-from typing import TypedDict, Optional, Dict, Any
-from datetime import datetime, timezone
-from dotenv import load_dotenv
 
-from langgraph.graph import StateGraph, END
+import asyncio
+import json
+import os
+from datetime import UTC, datetime
+from typing import Any, TypedDict
+
+from dotenv import load_dotenv
 from langchain_openai import AzureChatOpenAI
+from langgraph.graph import END, StateGraph
 
 from fabric_kql_service import (
-    query_driver_rse_fabric,
+    auditer_decision_agent,
     query_dock_availability_fabric,
-    auditer_decision_agent
+    query_driver_rse_fabric,
 )
 
 load_dotenv(override=True)
 
-DEPLOYMENT_NAME = os.getenv("AZURE_OPENAI_DEPLOYMENT", "gpt-5-mini-Agent-arbitrage-auditor")
+DEPLOYMENT_NAME = os.getenv(
+    "AZURE_OPENAI_DEPLOYMENT", "gpt-5-mini-Agent-arbitrage-auditor"
+)
 
 llm = AzureChatOpenAI(
     azure_endpoint=os.getenv("AZURE_APIM_ENDPOINT"),
     azure_deployment=DEPLOYMENT_NAME,
     api_version=os.getenv("AZURE_OPENAI_API_VERSION", "2024-08-01-preview"),
-    api_key=os.getenv("AZURE_APIM_SUBSCRIPTION_KEY")
+    api_key=os.getenv("AZURE_APIM_SUBSCRIPTION_KEY"),
 )
 
 
 # 1. État partagé pseudonymisé (RGPD Art. 5.1.c)
 class LogisticsState(TypedDict):
     truck_id: str
-    driver_token: str               # Token pseudonymisé opaque
+    driver_token: str  # Token pseudonymisé opaque
     delay_minutes: int
     current_axis: str
     warehouse_id: str
     incident_reason: str
-    priority: int                   # 1 (Standard), 2 (Prioritaire), 3 (Critique)
-    cargo_type: Optional[str]
-    driver_voice_transcript: Optional[str]
-    warehouse_text_note: Optional[str]
-    rse_status: Optional[Dict[str, Any]]
-    dock_status: Optional[Dict[str, Any]]
-    final_decision: Optional[str]
+    priority: int  # 1 (Standard), 2 (Prioritaire), 3 (Critique)
+    cargo_type: str | None
+    driver_voice_transcript: str | None
+    warehouse_text_note: str | None
+    rse_status: dict[str, Any] | None
+    dock_status: dict[str, Any] | None
+    final_decision: str | None
     requires_hitl: bool
     effective_cost_eur: float
-    arbitration_summary: Optional[str]
-    model_name: Optional[str]
+    arbitration_summary: str | None
+    model_name: str | None
     prompt_tokens: int
     completion_tokens: int
     total_tokens: int
 
 
 # 2. Agent 1 : Vigie (Monitor)
-def monitor_node(state: LogisticsState) -> Dict[str, Any]:
+def monitor_node(state: LogisticsState) -> dict[str, Any]:
     delay = state.get("delay_minutes", 0)
     voice = state.get("driver_voice_transcript") or ""
     priority = int(state.get("priority") or 1)
@@ -68,17 +70,19 @@ def monitor_node(state: LogisticsState) -> Dict[str, Any]:
             "final_decision": "MAINTAIN_ROUTE",
             "requires_hitl": False,
             "effective_cost_eur": 0.0,
-            "arbitration_summary": f"Retard mineur (+{delay} min, P{priority}) sans alerte vocale. Trajet maintenu.",
+            "arbitration_summary": (
+                f"Retard mineur (+{delay} min, P{priority}) sans alerte vocale. Trajet maintenu."
+            ),
             "model_name": "Filtre local (0 token)",
             "prompt_tokens": 0,
             "completion_tokens": 0,
-            "total_tokens": 0
+            "total_tokens": 0,
         }
     return {}
 
 
 # 3. Agent 2 : Dispatcher (Conformité réglementaire tachygraphe RSE)
-async def dispatcher_node(state: LogisticsState) -> Dict[str, Any]:
+async def dispatcher_node(state: LogisticsState) -> dict[str, Any]:
     token = state["driver_token"]
     delay = state["delay_minutes"]
     rse_info = await query_driver_rse_fabric(token, delay)
@@ -86,17 +90,17 @@ async def dispatcher_node(state: LogisticsState) -> Dict[str, Any]:
 
 
 # 4. Agent 3 : Router (Capacité des quais via KQL)
-async def router_node(state: LogisticsState) -> Dict[str, Any]:
+async def router_node(state: LogisticsState) -> dict[str, Any]:
     wh_id = state["warehouse_id"]
-    projected_eta = datetime.now(timezone.utc).replace(hour=17, minute=30, second=0)
+    projected_eta = datetime.now(UTC).replace(hour=17, minute=30, second=0)
     dock_info = await query_dock_availability_fabric(wh_id, projected_eta)
     return {"dock_status": dock_info}
 
 
 # 5. Agent 4 : Superviseur Cognitif (Arbitrage Fret & Quais - Conforme AI Act)
-async def supervisor_node(state: LogisticsState) -> Dict[str, Any]:
-    """
-    Le LLM analyse les contraintes opérationnelles sans aucune évaluation RH
+async def supervisor_node(state: LogisticsState) -> dict[str, Any]:
+    """Le LLM analyse les contraintes opérationnelles sans aucune évaluation RH
+
     du salarié, évitant tout biais de notation humaine (AI Act Art. 14).
     """
     rse = state.get("rse_status") or {}
@@ -150,10 +154,9 @@ Format de réponse JSON strict (sans markdown) :
         needs_hitl = bool(parsed.get("requires_hitl", True))
         effective_cost = float(parsed.get("effective_cost_eur", theoretical_fee))
         summary_text = str(parsed.get("arbitration_summary", raw_content))
-    except Exception:
+    except (ValueError, TypeError, AttributeError):
         needs_hitl = (priority == 3) or (theoretical_fee > 100.0) or break_needed
         effective_cost = theoretical_fee
-        summary_text = raw_content
 
     decision = "ESCALATE_TO_HUMAN" if needs_hitl else "AUTO_RESOLVED"
 
@@ -176,7 +179,7 @@ Format de réponse JSON strict (sans markdown) :
         prompt_tokens=p_tokens,
         completion_tokens=c_tokens,
         decision_agent=decision,
-        justification=summary_text
+        justification=summary_text,
     )
 
     return {
@@ -188,7 +191,7 @@ Format de réponse JSON strict (sans markdown) :
         "model_name": DEPLOYMENT_NAME,
         "prompt_tokens": p_tokens,
         "completion_tokens": c_tokens,
-        "total_tokens": t_tokens
+        "total_tokens": t_tokens,
     }
 
 

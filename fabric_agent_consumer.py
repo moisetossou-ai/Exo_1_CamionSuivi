@@ -1,9 +1,16 @@
-import os
-import json
+"""fabric_agent_consumer.py
+
+Consommateur Eventstream Fabric en temps réel.
+Analyse les dérives télématiques et déclenche l'arbitrage agentique via Azure OpenAI.
+"""
+
 import asyncio
-from datetime import datetime
-from dotenv import load_dotenv
+import json
+import os
+from typing import Any
+
 from azure.eventhub.aio import EventHubConsumerClient
+from dotenv import load_dotenv
 from openai import AzureOpenAI
 
 load_dotenv()
@@ -15,21 +22,29 @@ API_VERSION = os.getenv("AZURE_OPENAI_API_VERSION", "2024-08-01-preview")
 SUBSCRIPTION_KEY = os.getenv("AZURE_APIM_SUBSCRIPTION_KEY")
 
 # Configuration Fabric Eventstream Destination (lecture du endpoint de sortie)
-CONNECTION_STR = os.getenv("FABRIC_CONSUMER_CONNECTION_STRING") or os.getenv("FABRIC_EVENTSTREAM_CONNECTION_STRING")
-EVENTHUB_NAME = os.getenv("FABRIC_CONSUMER_EVENTHUB_NAME") or os.getenv("FABRIC_EVENTSTREAM_NAME")
-CONSUMER_GROUP = os.getenv("FABRIC_CONSUMER_GROUP", "cg_e36925bf-a8e3-4fc1-9689-b04e043703b1")
+CONNECTION_STR = os.getenv("FABRIC_CONSUMER_CONNECTION_STRING") or os.getenv(
+    "FABRIC_EVENTSTREAM_CONNECTION_STRING"
+)
+EVENTHUB_NAME = os.getenv("FABRIC_CONSUMER_EVENTHUB_NAME") or os.getenv(
+    "FABRIC_EVENTSTREAM_NAME"
+)
+CONSUMER_GROUP = os.getenv(
+    "FABRIC_CONSUMER_GROUP", "cg_e36925bf-a8e3-4fc1-9689-b04e043703b1"
+)
 
-def get_openai_client():
+
+def get_openai_client() -> AzureOpenAI:
     return AzureOpenAI(
         azure_endpoint=APIM_ENDPOINT,
         api_key=SUBSCRIPTION_KEY,
         api_version=API_VERSION,
-        default_headers={"Ocp-Apim-Subscription-Key": SUBSCRIPTION_KEY}
+        default_headers={"Ocp-Apim-Subscription-Key": SUBSCRIPTION_KEY},
     )
 
-def evaluate_and_arbitrate(event_data):
-    """
-    Règles métier & FinOps :
+
+def evaluate_and_arbitrate(event_data: dict[str, Any]) -> dict[str, Any]:
+    """Règles métier & FinOps :
+
     - Retard <= 15 min : 0 € (Tolérance quai)
     - Retard 16 à 60 min : 80 € (Pénalité mineure, seuil <= 200 € -> Résolution autonome)
     - Retard > 60 min : 250 € (Pénalité majeure, seuil > 200 € -> Arbitrage HITL requis)
@@ -71,24 +86,28 @@ Rédige une décision claire et structurée :
     response = client.chat.completions.create(
         model=DEPLOYMENT_NAME,
         messages=[
-            {"role": "system", "content": "Tu es un agent d'arbitrage de transport autonome et concis."},
-            {"role": "user", "content": prompt}
+            {
+                "role": "system",
+                "content": "Tu es un agent d'arbitrage de transport autonome et concis.",
+            },
+            {"role": "user", "content": prompt},
         ],
-        max_completion_tokens=800
+        max_completion_tokens=800,
     )
 
     decision_text = response.choices[0].message.content
     return {
         "requires_human": requires_hitl,
         "cost": cost,
-        "decision": decision_text
+        "decision": decision_text,
     }
+
 
 async def on_event(partition_context, event):
     raw_body = event.body_as_str(encoding="UTF-8")
     try:
         data = json.loads(raw_body)
-    except Exception:
+    except (json.JSONDecodeError, TypeError):
         data = {"raw": raw_body}
 
     delay = data.get("delay_minutes", 0)
@@ -108,15 +127,18 @@ async def on_event(partition_context, event):
         try:
             res = evaluate_and_arbitrate(data)
             if res["requires_human"]:
-                print(f"🚨 [GARDE-FOU FINANCIER DÉCLENCHÉ - HITL] Coût calculé : {res['cost']} € (> 200 €)")
+                print(
+                    f"🚨 [GARDE-FOU FINANCIER DÉCLENCHÉ - HITL] Coût calculé : {res['cost']} € (> 200 €)"
+                )
                 print(f"👉 Décision Agent :\n{res['decision']}")
             else:
                 print(f"✅ [RÉSOLU EN AUTONOMIE] Coût calculé : {res['cost']} € (<= 200 €)")
                 print(f"👉 Décision Agent :\n{res['decision']}")
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001
             print(f"❌ Erreur lors de l'appel agentique : {err}")
 
     await partition_context.update_checkpoint(event)
+
 
 async def main():
     if not CONNECTION_STR or not APIM_ENDPOINT:
@@ -131,11 +153,12 @@ async def main():
     client = EventHubConsumerClient.from_connection_string(
         conn_str=CONNECTION_STR,
         consumer_group=CONSUMER_GROUP,
-        eventhub_name=EVENTHUB_NAME
+        eventhub_name=EVENTHUB_NAME,
     )
 
     async with client:
         await client.receive(on_event=on_event, starting_position="-1")
+
 
 if __name__ == "__main__":
     try:

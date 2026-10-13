@@ -1,11 +1,12 @@
-import os
 import json
-import time
+import os
 import random
 import threading
+import time
 from datetime import datetime
+
+from azure.eventhub import EventData, EventHubProducerClient
 from dotenv import load_dotenv
-from azure.eventhub import EventHubProducerClient, EventData
 
 load_dotenv(override=True)
 

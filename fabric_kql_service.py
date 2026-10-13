@@ -1,44 +1,53 @@
-"""
-fabric_kql_service.py - ARCHITECTURE PRODUCTION ENTERPRISE-GRADE
+"""fabric_kql_service.py - ARCHITECTURE PRODUCTION ENTERPRISE-GRADE
+
 - Authentification : DefaultAzureCredential (Managed Identity / Azure CLI / Token Cache)
 - Lecture KQL : Asynchrone non-bloquante (asyncio.to_thread)
 - Écriture KQL : KustoStreamingIngestClient + QueuedIngestClient via DataFrame Pandas typé
 """
-import os
-import asyncio
-from datetime import datetime, timezone
-from dotenv import load_dotenv
-import pandas as pd
 
+import asyncio
+import os
+from datetime import UTC, datetime
+from typing import Any
+
+import pandas as pd
+from azure.core.exceptions import AzureError
 from azure.identity import DefaultAzureCredential
 from azure.kusto.data import KustoClient, KustoConnectionStringBuilder
-from azure.kusto.data.helpers import dataframe_from_result_table
 from azure.kusto.data.data_format import DataFormat
+from azure.kusto.data.exceptions import KustoError
+from azure.kusto.data.helpers import dataframe_from_result_table
 from azure.kusto.ingest import (
+    IngestionProperties,
     KustoStreamingIngestClient,
     QueuedIngestClient,
-    IngestionProperties
 )
+from dotenv import load_dotenv
 
 load_dotenv(override=True)
 
 KQL_URI = os.getenv("FABRIC_KQL_QUERY_URI")
-KQL_INGEST_URI = os.getenv("FABRIC_KQL_INGEST_URI") or KQL_URI.replace("https://", "https://ingest-")
+KQL_INGEST_URI = os.getenv("FABRIC_KQL_INGEST_URI") or (
+    KQL_URI.replace("https://", "https://ingest-") if KQL_URI else None
+)
 KQL_DATABASE = os.getenv("FABRIC_KQL_DATABASE_NAME", "CamionSuivi_Eventhouse")
 
 
 def _init_production_kusto_clients():
-    """
-    Initialise les 3 clients Kusto d'entreprise :
+    """Initialise les 3 clients Kusto d'entreprise :
+
     1. Query Client (Lecture très basse latence sur vues matérialisées)
     2. Streaming Ingest Client (Écriture temps réel < 1s sur le Data Plane)
     3. Queued Ingest Client (File d'attente résiliente avec retry automatique)
     """
-    # Si un Service Principal ou Azure CLI est actif, DefaultAzureCredential prend le relais sans pop-up
     if os.getenv("AZURE_CLIENT_ID") or os.getenv("USE_DEFAULT_AZURE_CREDENTIAL") == "true":
         credential = DefaultAzureCredential()
-        kcsb_engine = KustoConnectionStringBuilder.with_azure_token_credential(KQL_URI, credential)
-        kcsb_dm = KustoConnectionStringBuilder.with_azure_token_credential(KQL_INGEST_URI, credential)
+        kcsb_engine = KustoConnectionStringBuilder.with_azure_token_credential(
+            KQL_URI, credential
+        )
+        kcsb_dm = KustoConnectionStringBuilder.with_azure_token_credential(
+            KQL_INGEST_URI, credential
+        )
         print("🔐 [KUSTO PROD] Authentification Managed Identity / DefaultAzureCredential active.")
     else:
         kcsb_engine = KustoConnectionStringBuilder.with_interactive_login(KQL_URI)
@@ -58,11 +67,11 @@ client, streaming_ingest_client, queued_ingest_client = _init_production_kusto_c
 AUDIT_INGEST_PROPS = IngestionProperties(
     database=KQL_DATABASE,
     table="AgentDecisionsAudit",
-    data_format=DataFormat.CSV
+    data_format=DataFormat.CSV,
 )
 
 
-async def query_driver_rse_fabric(driver_name: str, delay_minutes: int) -> dict:
+async def query_driver_rse_fabric(driver_name: str, delay_minutes: int) -> dict[str, Any]:
     """Interroge la fonction KQL CheckDriverRSE de manière asynchrone."""
     safe_driver = str(driver_name).replace("'", "''")
     query = f"CheckDriverRSE('{safe_driver}', {int(delay_minutes)})"
@@ -76,21 +85,25 @@ async def query_driver_rse_fabric(driver_name: str, delay_minutes: int) -> dict:
                 "current_drive_min": int(row.get("CurrentDriveMin", 0)),
                 "remaining_drive_min": int(row.get("RemainingDriveBeforeBreak", 0)),
                 "is_break_mandatory": bool(row.get("IsBreakMandatory", False)),
-                "mandatory_break_minutes": int(row.get("MandatoryBreakMinutes", 0))
+                "mandatory_break_minutes": int(row.get("MandatoryBreakMinutes", 0)),
             }
-    except Exception as e:
+    except (KustoError, AzureError, KeyError, ValueError) as e:
         print(f"⚠️ Erreur KQL CheckDriverRSE : {e}")
+    except Exception as e:  # noqa: BLE001
+        print(f"⚠️ Erreur inattendue KQL CheckDriverRSE : {e}")
 
     return {
         "driver_name": driver_name,
         "current_drive_min": 0,
         "remaining_drive_min": 270,
         "is_break_mandatory": False,
-        "mandatory_break_minutes": 0
+        "mandatory_break_minutes": 0,
     }
 
 
-async def query_dock_availability_fabric(warehouse_id: str, projected_eta: datetime) -> dict:
+async def query_dock_availability_fabric(
+    warehouse_id: str, projected_eta: datetime
+) -> dict[str, Any]:
     """Interroge la fonction KQL CheckWarehouseDock de manière asynchrone."""
     safe_wh = str(warehouse_id).replace("'", "''")
     eta_str = projected_eta.strftime("%Y-%m-%d %H:%M:%S")
@@ -105,17 +118,19 @@ async def query_dock_availability_fabric(warehouse_id: str, projected_eta: datet
                 "warehouse_name": row.get("WarehouseName", "Entrepôt"),
                 "is_after_closing": bool(row.get("IsAfterClosing", False)),
                 "overtime_cost_eur": float(row.get("HourlyOvertimeFee", 0.0)),
-                "contact_email": row.get("ContactEmail", "")
+                "contact_email": row.get("ContactEmail", ""),
             }
-    except Exception as e:
+    except (KustoError, AzureError, KeyError, ValueError) as e:
         print(f"⚠️ Erreur KQL CheckWarehouseDock : {e}")
+    except Exception as e:  # noqa: BLE001
+        print(f"⚠️ Erreur inattendue KQL CheckWarehouseDock : {e}")
 
     return {
         "warehouse_id": warehouse_id,
         "warehouse_name": "Entrepôt",
         "is_after_closing": False,
         "overtime_cost_eur": 0.0,
-        "contact_email": ""
+        "contact_email": "",
     }
 
 
@@ -127,47 +142,66 @@ def auditer_decision_agent(
     prompt_tokens: int,
     completion_tokens: int,
     decision_agent: str,
-    justification: str
+    justification: str,
 ):
-    """
-    Architecture Pro à 3 niveaux de résilience (Data Plane -> Queued -> Control Plane) :
+    """Architecture Pro à 3 niveaux de résilience (Data Plane -> Queued -> Control Plane) :
+
     1. KustoStreamingIngestClient.ingest_from_dataframe (Haute cadence, latence < 1s)
     2. Fallback transactionnel immédiat si le Streaming Ingestion Policy n'est pas activé sur la table
     3. QueuedIngestClient en cas d'indisponibilité temporaire du cluster
     """
-    now_utc = datetime.now(timezone.utc)
+    now_utc = datetime.now(UTC)
     full_justification = f"[Retard +{delay_minutes}m | {incident_reason}] {justification}"
     clean_justification = full_justification.replace("\n", " ").replace("\r", " ")
 
-    audit_df = pd.DataFrame([{
-        "Timestamp": now_utc.isoformat(),
-        "TruckId": str(truck_id),
-        "DriverName": str(driver_name),
-        "PromptTokens": int(prompt_tokens),
-        "CompletionTokens": int(completion_tokens),
-        "DecisionAgent": str(decision_agent),
-        "JustificationArbitrage": clean_justification
-    }])
+    audit_df = pd.DataFrame([
+        {
+            "Timestamp": now_utc.isoformat(),
+            "TruckId": str(truck_id),
+            "DriverName": str(driver_name),
+            "PromptTokens": int(prompt_tokens),
+            "CompletionTokens": int(completion_tokens),
+            "DecisionAgent": str(decision_agent),
+            "JustificationArbitrage": clean_justification,
+        }
+    ])
 
     # Niveau 1 : Streaming Ingestion SDK via DataFrame
     try:
-        streaming_ingest_client.ingest_from_dataframe(audit_df, ingestion_properties=AUDIT_INGEST_PROPS)
-        print(f"📝 [AUDIT KQL STREAMING] Décision pour {truck_id} ({decision_agent}) ingérée via SDK DataFrame.")
+        streaming_ingest_client.ingest_from_dataframe(
+            audit_df, ingestion_properties=AUDIT_INGEST_PROPS
+        )
+        print(
+            f"📝 [AUDIT KQL STREAMING] Décision pour {truck_id} ({decision_agent}) "
+            "ingérée via SDK DataFrame."
+        )
         return
-    except Exception:
-        pass
+    except Exception as stream_err:  # noqa: BLE001
+        print(f"ℹ️ Streaming SDK indisponible, bascule au Niveau 2: {stream_err}")
 
     # Niveau 2 : Ingestion synchrone garantie pour visibilité instantanée sur le Real-Time Dashboard
     try:
-        csv_payload = audit_df.to_csv(index=False, header=False, lineterminator="\n").strip()
+        csv_payload = audit_df.to_csv(
+            index=False, header=False, lineterminator="\n"
+        ).strip()
         ingest_query = f".ingest inline into table AgentDecisionsAudit <|\n{csv_payload}"
         client.execute_mgmt(KQL_DATABASE, ingest_query)
-        print(f"📝 [AUDIT KQL DIRECT] Décision pour {truck_id} ({decision_agent}) enregistrée dans AgentDecisionsAudit.")
+        print(
+            f"📝 [AUDIT KQL DIRECT] Décision pour {truck_id} ({decision_agent}) "
+            "enregistrée dans AgentDecisionsAudit."
+        )
         return
-    except Exception as e:
+    except Exception as direct_err:  # noqa: BLE001
         # Niveau 3 : File d'attente Azure Kusto (QueuedIngestClient)
         try:
-            queued_ingest_client.ingest_from_dataframe(audit_df, ingestion_properties=AUDIT_INGEST_PROPS)
-            print(f"📝 [AUDIT KQL QUEUED] Décision pour {truck_id} mise en file d'attente Eventhouse.")
-        except Exception as q_err:
-            print(f"⚠️ [AUDIT KQL ERROR] Échec complet d'ingestion : {e} | {q_err}")
+            queued_ingest_client.ingest_from_dataframe(
+                audit_df, ingestion_properties=AUDIT_INGEST_PROPS
+            )
+            print(
+                f"📝 [AUDIT KQL QUEUED] Décision pour {truck_id} "
+                "mise en file d'attente Eventhouse."
+            )
+        except Exception as q_err:  # noqa: BLE001
+            print(
+                f"⚠️ [AUDIT KQL ERROR] Échec complet d'ingestion : {direct_err} | {q_err}"
+            )
