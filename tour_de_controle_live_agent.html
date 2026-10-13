@@ -9,7 +9,7 @@
   <!-- CDN Leaflet pour la carte temps réel -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<style>
+  <style>
     @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
     
     body {
@@ -35,705 +35,733 @@
     }
   </style>
 </head>
-<body class="text-slate-800 min-h-screen flex flex-col custom-scroll selection:bg-cyan-100 selection:text-cyan-900">
+<body class="text-slate-800 min-h-screen flex selection:bg-cyan-100 selection:text-cyan-900 overflow-x-hidden">
 
-  <!-- Barre Supérieure -->
-  <header class="border-b border-slate-200 bg-white/90 backdrop-blur sticky top-0 z-50 px-6 py-3.5 shadow-sm">
-    <div class="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
-      <div class="flex items-center gap-3">
+  <!-- ======================================================== -->
+  <!-- SIDEBAR FIXE À GAUCHE (MENU VERTICAL)                     -->
+  <!-- ======================================================== -->
+  <aside class="w-64 lg:w-72 bg-white/95 backdrop-blur-md border-r border-slate-200 flex flex-col justify-between shrink-0 h-screen sticky top-0 z-50 p-4 shadow-sm">
+    
+    <div class="space-y-5">
+      <!-- En-tête Sidebar : Logo & Titre -->
+      <div class="flex items-center gap-3 pb-3 border-b border-slate-100">
         <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-cyan-600 to-indigo-600 flex items-center justify-center shadow-md shadow-indigo-100 shrink-0">
-          <i class="fa-solid fa-radar text-white text-lg"></i>
+          <i class="fa-solid fa-radar text-white text-base"></i>
         </div>
-        <div>
-          <div class="flex items-center gap-2">
-            <h1 class="text-base font-bold text-slate-900 tracking-tight">Tour de Contrôle Logistique</h1>
-            <span id="connection-status-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+        <div class="min-w-0">
+          <h1 class="text-sm font-bold text-slate-900 tracking-tight truncate">Tour de Contrôle</h1>
+          <div class="flex items-center gap-1.5 mt-0.5">
+            <span id="connection-status-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
               <span id="badge-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping"></span>
-              <span id="badge-text">Fabric Eventstream Live</span>
+              <span id="badge-text">Fabric Live</span>
             </span>
+            <span class="text-[10px] text-slate-400 font-mono">P0-P3</span>
           </div>
-          <p class="text-xs text-slate-500">Diffusion AMQP Event Hubs &bull; Flotte 30 Véhicules (P1-P3) &bull; Conforme RGPD &amp; AI Act</p>
         </div>
       </div>
 
-      <!-- Navigation par 6 Onglets -->
-      <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 flex-wrap">
-        <button id="tab-dashboard-btn" type="button" onclick="switchTab('dashboard')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 text-white transition flex items-center gap-1.5 cursor-pointer shadow-sm">
-          <i class="fa-solid fa-table-columns"></i> Tour de Contrôle
+      <!-- Navigation Verticale par 6 Onglets -->
+      <nav class="space-y-1">
+        <div class="text-[10px] uppercase font-bold text-slate-400 px-2 tracking-wider mb-2">Navigation Principale</div>
+        
+        <button id="tab-dashboard-btn" type="button" onclick="switchTab('dashboard')" class="w-full px-3 py-2.5 rounded-xl text-xs font-semibold bg-cyan-600 text-white transition flex items-center justify-between cursor-pointer shadow-sm">
+          <span class="flex items-center gap-2.5">
+            <i class="fa-solid fa-table-columns text-sm"></i>
+            <span>Tour de Contrôle</span>
+          </span>
+          <i class="fa-solid fa-chevron-right text-[10px] opacity-75"></i>
         </button>
-        <button id="tab-fullscreen-map-btn" type="button" onclick="switchTab('fullscreen-map')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5 cursor-pointer">
-          <i class="fa-solid fa-earth-europe text-cyan-600"></i> Carte Plein Écran
+
+        <button id="tab-fullscreen-map-btn" type="button" onclick="switchTab('fullscreen-map')" class="w-full px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center justify-between cursor-pointer">
+          <span class="flex items-center gap-2.5">
+            <i class="fa-solid fa-earth-europe text-cyan-600 text-sm"></i>
+            <span>Carte Plein Écran</span>
+          </span>
+          <i class="fa-solid fa-chevron-right text-[10px] opacity-40"></i>
         </button>
-        <button id="tab-hitl-btn" type="button" onclick="switchTab('hitl')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5 cursor-pointer">
-          <i class="fa-solid fa-bars-progress text-emerald-600"></i> Arbitrages &amp; Suivi
+
+        <button id="tab-hitl-btn" type="button" onclick="switchTab('hitl')" class="w-full px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center justify-between cursor-pointer">
+          <span class="flex items-center gap-2.5">
+            <i class="fa-solid fa-bars-progress text-emerald-600 text-sm"></i>
+            <span>Arbitrages &amp; Suivi</span>
+          </span>
           <span id="nav-hitl-badge" class="mono text-[10px] px-1.5 py-0.2 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-bold">0</span>
         </button>
-        <button id="tab-history-btn" type="button" onclick="switchTab('history')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5 cursor-pointer">
-          <i class="fa-solid fa-clock-rotate-left text-blue-600"></i> Historique &amp; Coûts
+
+        <button id="tab-history-btn" type="button" onclick="switchTab('history')" class="w-full px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center justify-between cursor-pointer">
+          <span class="flex items-center gap-2.5">
+            <i class="fa-solid fa-clock-rotate-left text-blue-600 text-sm"></i>
+            <span>Historique &amp; Coûts</span>
+          </span>
           <span id="nav-history-badge" class="mono text-[10px] px-1.5 py-0.2 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-bold">0</span>
         </button>
-        <button id="tab-simulator-btn" type="button" onclick="switchTab('simulator')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-emerald-700 transition flex items-center gap-1.5 cursor-pointer border border-emerald-200 bg-emerald-50/50">
-          <i class="fa-solid fa-microphone-lines text-emerald-600"></i> Simuler Mon Camion
+
+        <button id="tab-simulator-btn" type="button" onclick="switchTab('simulator')" class="w-full px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:text-emerald-700 hover:bg-emerald-50/50 border border-transparent hover:border-emerald-200 transition flex items-center justify-between cursor-pointer">
+          <span class="flex items-center gap-2.5">
+            <i class="fa-solid fa-microphone-lines text-emerald-600 text-sm"></i>
+            <span>Simuler Mon Camion</span>
+          </span>
+          <i class="fa-solid fa-chevron-right text-[10px] opacity-40"></i>
         </button>
-        <button id="tab-usage-btn" type="button" onclick="switchTab('usage')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5 cursor-pointer">
-          <i class="fa-solid fa-coins text-amber-600"></i> Usage IA &amp; Tokens
+
+        <button id="tab-usage-btn" type="button" onclick="switchTab('usage')" class="w-full px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center justify-between cursor-pointer">
+          <span class="flex items-center gap-2.5">
+            <i class="fa-solid fa-coins text-amber-600 text-sm"></i>
+            <span>Usage IA &amp; Tokens</span>
+          </span>
+          <i class="fa-solid fa-chevron-right text-[10px] opacity-40"></i>
         </button>
-      </div>
-
-      <div class="flex items-center gap-2.5 bg-white p-1 rounded-xl border border-slate-200 shadow-sm">
-        <div class="px-3 py-1 flex items-center gap-2 border-r border-slate-200">
-          <span class="text-xs text-slate-500">WebSocket :</span>
-          <span id="ws-status" class="mono text-xs font-bold text-amber-600">Connexion...</span>
-        </div>
-        <button id="pause-btn" type="button" onclick="togglePause()" class="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer">
-          <i id="pause-icon" class="fa-solid fa-pause"></i>
-          <span id="pause-label">Mettre en pause</span>
-        </button>
-        <button type="button" onclick="reconnectWS()" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition flex items-center gap-1.5 cursor-pointer">
-          <i class="fa-solid fa-rotate text-cyan-600"></i>
-          <span>Reconnexion</span>
-        </button>
-      </div>
-    </div>
-  </header>
-
-  <!-- Métriques KPI Globales Bar -->
-  <div class="border-b border-slate-200 bg-white/70 px-6 py-2.5 shadow-[inset_0_-1px_0_rgba(0,0,0,0.02)]">
-    <div class="max-w-7xl mx-auto grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
-      <div class="flex items-center gap-2.5">
-        <span class="w-2 h-2 rounded-full bg-cyan-500"></span>
-        <span class="text-slate-500">Événements Fabric reçus :</span>
-        <span id="total-events-count" class="font-bold text-slate-900 mono">0</span>
-      </div>
-      <div class="flex items-center gap-2.5">
-        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-        <span class="text-slate-500">Résolus automatiquement :</span>
-        <span id="auto-resolved-count" class="font-bold text-emerald-600 mono">0</span>
-      </div>
-      <div class="flex items-center gap-2.5 cursor-pointer" onclick="switchTab('hitl')">
-        <span class="w-2 h-2 rounded-full bg-rose-500"></span>
-        <span class="text-slate-500">Arbitrages HITL en attente :</span>
-        <span id="human-arbitrage-count" class="font-bold text-rose-600 mono">0</span>
-      </div>
-      <div class="flex items-center gap-2.5">
-        <span class="w-2 h-2 rounded-full bg-indigo-500"></span>
-        <span class="text-slate-500">Total Tokens consommés :</span>
-        <span id="kpi-total-tokens" class="font-bold text-indigo-700 mono">0</span>
-      </div>
-    </div>
-  </div>
-
-  <!-- VUE 1 : TOUR DE CONTRÔLE -->
-  <main id="view-dashboard" class="max-w-7xl mx-auto px-6 py-6 flex-1 w-full grid grid-cols-1 lg:grid-cols-12 gap-6">
-    <div class="lg:col-span-7 space-y-6">
-      
-      <!-- Signal Actif -->
-      <section class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
-        <div class="flex items-center justify-between">
-          <div class="flex items-center gap-2">
-            <span class="w-2.5 h-2.5 rounded-full bg-cyan-500 animate-pulse"></span>
-            <h2 class="text-sm font-bold text-slate-900 uppercase tracking-wider">Dernier Signal Reçu (Télémétrie + Audio STT &amp; Note Quai)</h2>
-          </div>
-          <span id="current-badge" class="mono text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">En écoute du Hub...</span>
-        </div>
-        <div id="active-event-card" class="p-5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 italic">
-          En attente de messages transmis par Microsoft Fabric Eventstream...
-        </div>
-      </section>
-
-      <!-- MODULE CARTE TEMPS RÉEL (LEAFLET WGS84) -->
-      <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3">
-        <div class="flex items-center justify-between">
-          <div class="flex items-center gap-2">
-            <i class="fa-solid fa-map-location-dot text-cyan-600 text-sm"></i>
-            <h3 class="text-xs font-bold text-slate-900 uppercase tracking-wider">Positionnement GPS en Temps Réel</h3>
-          </div>
-          <div class="flex items-center gap-3 text-[10px] font-mono">
-            <span class="flex items-center gap-1 text-rose-600 font-bold"><span class="w-2 h-2 rounded-full bg-rose-500 animate-ping"></span> P3 Critique</span>
-            <span class="flex items-center gap-1 text-amber-600 font-bold"><span class="w-2 h-2 rounded-full bg-amber-400"></span> P2 Prioritaire</span>
-            <span class="flex items-center gap-1 text-emerald-600 font-bold"><span class="w-2 h-2 rounded-full bg-emerald-500"></span> P1 Standard</span>
-          </div>
-        </div>
-        <div id="fleet-map" class="w-full h-[320px] rounded-xl overflow-hidden border border-slate-200 shadow-inner bg-slate-100"></div>
-      </section>
-
+      </nav>
     </div>
 
-    <div class="lg:col-span-5 space-y-6 flex flex-col">
-      <!-- État de la Flotte (30 camions cliquables pour centrer sur la carte) -->
-      <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3">
-        <div class="flex items-center justify-between">
-          <h3 class="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-2">
-            <i class="fa-solid fa-truck-moving text-indigo-600"></i> État de la Flotte (30 Véhicules)
-          </h3>
-          <span class="text-[11px] font-normal text-rose-600 mono font-bold">🔴 9 Critiques P3 en tête</span>
+    <!-- Pied de Sidebar : État WebSocket & Contrôles du flux -->
+    <div class="space-y-3 pt-3 border-t border-slate-100">
+      <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+        <div class="text-[10px] text-slate-500 flex items-center justify-between">
+          <span>WebSocket :</span>
+          <span id="ws-status" class="mono font-bold text-amber-600">Connexion...</span>
         </div>
-        <div id="fleet-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs max-h-[310px] overflow-y-auto custom-scroll pr-1"></div>
-      </section>
-
-      <!-- Journal d'Activité -->
-      <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3 flex flex-col flex-1 min-h-[340px]">
-        <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
-          <h3 class="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-2">
-            <i class="fa-solid fa-terminal text-cyan-600"></i> Journal d'Activité de l'Agent IA
-          </h3>
-          <button type="button" onclick="clearLogs()" class="text-[10px] text-slate-400 hover:text-slate-600 transition cursor-pointer">Effacer</button>
-        </div>
-        <div id="logs-container" class="space-y-3 overflow-y-auto flex-1 pr-1 custom-scroll text-xs h-0"></div>
-      </section>
-    </div>
-  </main>
-
-  <!-- VUE : CARTE PLEIN ÉCRAN DÉDIÉE -->
-  <main id="view-fullscreen-map" class="max-w-7xl mx-auto px-6 py-4 flex-1 w-full space-y-3 hidden flex-col">
-    <!-- Barre d'outils cartographique -->
-    <div class="p-3.5 rounded-2xl bg-white border border-slate-200 flex flex-col lg:flex-row items-center justify-between gap-3 shadow-sm relative z-[2000]">
-      <div class="flex items-center gap-3 w-full lg:w-auto">
-        <div class="w-8 h-8 rounded-lg bg-cyan-50 border border-cyan-200 flex items-center justify-center text-cyan-700 shrink-0">
-          <i class="fa-solid fa-crosshairs"></i>
-        </div>
-        <div>
-          <h2 class="text-xs font-bold text-slate-900 uppercase tracking-wider">Supervision Cartographique Flotte</h2>
-          <p class="text-[11px] text-slate-500">Positionnement GNSS / WGS84 en temps réel sur les corridors autoroutiers</p>
-        </div>
+        <div class="text-[10px] text-slate-400">Hub: Event Hubs P0..P3</div>
       </div>
 
-      <!-- Contrôles -->
-      <div class="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
-        <!-- Cibler un véhicule unitaire -->
-        <div class="flex items-center gap-1.5">
-          <label for="fs-truck-select" class="text-xs text-slate-600 font-medium whitespace-nowrap">
-            <i class="fa-solid fa-crosshairs text-cyan-600"></i> Cibler :
-          </label>
-          <select id="fs-truck-select" onchange="onSelectTruckFullscreen(this.value)" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-800 font-mono font-bold focus:border-cyan-500 outline-none w-48 sm:w-56">
-            <option value="ALL">-- Tous les camions --</option>
-          </select>
-        </div>
-
-        <!-- MENU DÉROULANT MULTI-SÉLECTION -->
-        <div class="relative inline-block text-left">
-          <button id="multi-filter-btn" type="button" onclick="toggleMultiFilterDropdown()" class="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-cyan-300 text-xs font-semibold text-cyan-800 transition flex items-center gap-2 cursor-pointer shadow-sm">
-            <i class="fa-solid fa-filter text-cyan-600"></i>
-            <span id="multi-filter-label">Filtrer camions (30/30)</span>
-            <i class="fa-solid fa-chevron-down text-[10px] text-slate-400"></i>
-          </button>
-
-          <!-- Conteneur Dropdown Flottant -->
-          <div id="multi-filter-dropdown" class="absolute right-0 mt-2 w-80 max-w-sm rounded-2xl bg-white border border-slate-200 shadow-xl p-3 space-y-2.5 hidden z-[9999]">
-            <div class="flex items-center justify-between border-b border-slate-100 pb-2">
-              <span class="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                <i class="fa-solid fa-list-check text-cyan-600"></i> Sélection Multiple
-              </span>
-              <span id="multi-selected-count-badge" class="mono text-[10px] px-2 py-0.5 rounded-full bg-cyan-50 text-cyan-700 border border-cyan-200 font-bold">
-                30 actifs
-              </span>
-            </div>
-
-            <!-- Recherche rapide interne -->
-            <div class="relative">
-              <input type="text" id="multi-search-input" oninput="onSearchMultiFilter(this.value)" placeholder="Rechercher (ex: TRUCK-01, DRV-901, A1)..." class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-[11px] text-slate-800 placeholder-slate-400 focus:border-cyan-500 outline-none font-mono" />
-              <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-2.5 text-slate-400 text-[10px]"></i>
-            </div>
-
-            <div class="flex items-center gap-2 pt-1 border-t border-slate-100">
-              <button type="button" onclick="selectAllMultiFilter(true)" class="flex-1 py-1 px-2 rounded-lg bg-slate-50 hover:bg-slate-100 text-[10px] font-semibold text-cyan-700 transition border border-slate-200 cursor-pointer text-center">
-                Tout cocher
-              </button>
-              <button type="button" onclick="selectAllMultiFilter(false)" class="flex-1 py-1 px-2 rounded-lg bg-slate-50 hover:bg-slate-100 text-[10px] font-semibold text-slate-600 hover:text-slate-900 transition border border-slate-200 cursor-pointer text-center">
-                Tout décocher
-              </button>
-            </div>
-
-            <div id="multi-checkbox-list" class="space-y-1 max-h-60 overflow-y-auto custom-scroll pr-1 text-xs"></div>
-          </div>
-        </div>
-
-        <!-- Bouton Centrer France -->
-        <button type="button" onclick="resetFullscreenMapView()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition flex items-center gap-1.5 cursor-pointer shrink-0" title="Recentrer sur la France entière">
-          <i class="fa-solid fa-arrows-to-dot text-cyan-600"></i> Centrer France
+      <div class="grid grid-cols-2 gap-2">
+        <button id="pause-btn" type="button" onclick="togglePause()" class="w-full py-2 px-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer">
+          <i id="pause-icon" class="fa-solid fa-pause text-[10px]"></i>
+          <span id="pause-label">Pause</span>
+        </button>
+        <button type="button" onclick="reconnectWS()" class="w-full py-2 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer border border-slate-200">
+          <i class="fa-solid fa-rotate text-cyan-600 text-[10px]"></i>
+          <span>Relance</span>
         </button>
       </div>
-    </div>
 
-    <!-- Conteneur Carte Plein Écran -->
-    <div class="relative w-full h-[calc(100vh-230px)] min-h-[520px] rounded-2xl overflow-hidden border border-slate-200 shadow-md bg-slate-100">
-      <div id="fullscreen-fleet-map" class="w-full h-full"></div>
-
-      <!-- Fiche Télématique Flottante -->
-      <div id="fs-truck-card" class="absolute bottom-4 left-4 z-[1000] p-4 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200 shadow-xl max-w-sm w-full space-y-2.5 hidden text-xs transition-all">
-        <div class="flex items-center justify-between border-b border-slate-100 pb-2">
-          <div class="flex items-center gap-2">
-            <span id="fs-card-id" class="font-bold text-slate-900 text-sm mono">TRUCK-01</span>
-            <span id="fs-card-badge"></span>
-          </div>
-          <button type="button" onclick="closeFullscreenCard()" class="text-slate-400 hover:text-slate-600 cursor-pointer">
-            <i class="fa-solid fa-xmark"></i>
-          </button>
-        </div>
-        <div class="space-y-1 text-slate-600">
-          <div><span class="text-slate-400">Réf Conducteur :</span> <span id="fs-card-driver" class="mono text-cyan-700 font-bold"></span></div>
-          <div><span class="text-slate-400">Axe autoroutier :</span> <span id="fs-card-axis" class="font-medium text-slate-800"></span></div>
-          <div><span class="text-slate-400">Cargaison :</span> <span id="fs-card-cargo" class="text-cyan-800 italic"></span></div>
-          <div class="flex items-center justify-between pt-1 border-t border-slate-100">
-            <span><span class="text-slate-400">Retard :</span> <strong id="fs-card-delay" class="text-amber-600 mono"></strong></span>
-            <span><span class="text-slate-400">Coût estimé :</span> <strong id="fs-card-cost" class="text-rose-600 mono"></strong></span>
-          </div>
-        </div>
+      <div class="text-[9px] text-slate-400 text-center">
+        Conforme RGPD &bull; EU AI Act
       </div>
     </div>
-  </main>
 
-  <!-- VUE 2 : ARBITRAGES HITL & SUIVI STEPPER -->
-  <main id="view-hitl" class="max-w-7xl mx-auto px-6 py-6 flex-1 w-full space-y-4 hidden">
-    
-    <!-- BARRE PIPELINE HORIZONTALE ULTRA-COMPACTE -->
-    <section class="p-3 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2.5">
-      <div class="flex items-center justify-between">
+  </aside>
+
+  <!-- ======================================================== -->
+  <!-- ZONE DE CONTENU PRINCIPALE (PLEINE HAUTEUR À DROITE)     -->
+  <!-- ======================================================== -->
+  <div class="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto custom-scroll">
+
+    <!-- Bandeau des Métriques KPI Globales (tout en haut) -->
+    <div class="border-b border-slate-200 bg-white/80 backdrop-blur sticky top-0 z-40 px-6 py-2.5 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
         <div class="flex items-center gap-2">
-          <i class="fa-solid fa-bars-progress text-cyan-600 text-xs"></i>
-          <span class="text-xs font-bold text-slate-900 uppercase tracking-wider">Pipeline Décisionnel Multi-Agents</span>
-          <span id="pipeline-current-op" class="text-[11px] text-slate-500 font-mono truncate max-w-md ml-2">En attente de flux...</span>
+          <span class="w-2 h-2 rounded-full bg-cyan-500"></span>
+          <span class="text-slate-500">Événements Fabric reçus :</span>
+          <span id="total-events-count" class="font-bold text-slate-900 mono">0</span>
         </div>
-        <span id="pipeline-truck-badge" class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
-          En attente d'un flux...
-        </span>
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+          <span class="text-slate-500">Résolus automatiquement :</span>
+          <span id="auto-resolved-count" class="font-bold text-emerald-600 mono">0</span>
+        </div>
+        <div class="flex items-center gap-2 cursor-pointer" onclick="switchTab('hitl')">
+          <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+          <span class="text-slate-500">Arbitrages HITL en attente :</span>
+          <span id="human-arbitrage-count" class="font-bold text-rose-600 mono">0</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-indigo-500"></span>
+          <span class="text-slate-500">Total Tokens consommés :</span>
+          <span id="kpi-total-tokens" class="font-bold text-indigo-700 mono">0</span>
+        </div>
       </div>
+    </div>
 
-      <!-- Les 6 Phases alignées -->
-      <div class="grid grid-cols-2 md:grid-cols-6 gap-2 text-xs">
+    <!-- VUE 1 : TOUR DE CONTRÔLE -->
+    <main id="view-dashboard" class="p-6 flex-1 w-full grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div class="lg:col-span-7 space-y-6">
         
-        <!-- Phase 1 -->
-        <div id="vstep-1" class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-1.5 transition-all duration-300">
-          <div class="flex items-center gap-1.5 min-w-0">
-            <span id="vstep-1-dot" class="w-2 h-2 rounded-full bg-slate-300 shrink-0"></span>
-            <div class="min-w-0">
-              <div class="font-bold text-slate-800 text-[11px] truncate">1. AMQP Fabric</div>
-              <div id="vstep-1-op" class="text-[9px] text-slate-500 truncate">En attente...</div>
+        <!-- Signal Actif -->
+        <section class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-cyan-500 animate-pulse"></span>
+              <h2 class="text-xs font-bold text-slate-900 uppercase tracking-wider">Dernier Signal Reçu (Télémétrie + Audio STT &amp; Note Quai)</h2>
             </div>
+            <span id="current-badge" class="mono text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">En écoute du Hub...</span>
           </div>
-          <span id="vstep-1-btn" class="mono text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200 shrink-0">WAIT</span>
-        </div>
+          <div id="active-event-card" class="p-5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 italic">
+            En attente de messages transmis par Microsoft Fabric Eventstream...
+          </div>
+        </section>
 
-        <!-- Phase 2 -->
-        <div id="vstep-2" class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-1.5 transition-all duration-300">
-          <div class="flex items-center gap-1.5 min-w-0">
-            <span id="vstep-2-dot" class="w-2 h-2 rounded-full bg-slate-300 shrink-0"></span>
-            <div class="min-w-0">
-              <div class="font-bold text-slate-800 text-[11px] truncate">2. Monitor</div>
-              <div id="vstep-2-op" class="text-[9px] text-slate-500 truncate">Dérive horaire...</div>
+        <!-- MODULE CARTE TEMPS RÉEL (LEAFLET WGS84) -->
+        <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <i class="fa-solid fa-map-location-dot text-cyan-600 text-sm"></i>
+              <h3 class="text-xs font-bold text-slate-900 uppercase tracking-wider">Positionnement GPS en Temps Réel</h3>
+            </div>
+            <div class="flex items-center gap-3 text-[10px] font-mono">
+              <span class="flex items-center gap-1 text-rose-600 font-bold"><span class="w-2 h-2 rounded-full bg-rose-500 animate-ping"></span> P3 Critique</span>
+              <span class="flex items-center gap-1 text-amber-600 font-bold"><span class="w-2 h-2 rounded-full bg-amber-400"></span> P2 Prioritaire</span>
+              <span class="flex items-center gap-1 text-emerald-600 font-bold"><span class="w-2 h-2 rounded-full bg-emerald-500"></span> P1 Standard</span>
             </div>
           </div>
-          <span id="vstep-2-btn" class="mono text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200 shrink-0">WAIT</span>
-        </div>
-
-        <!-- Phase 3 -->
-        <div id="vstep-3" class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-1.5 transition-all duration-300">
-          <div class="flex items-center gap-1.5 min-w-0">
-            <span id="vstep-3-dot" class="w-2 h-2 rounded-full bg-slate-300 shrink-0"></span>
-            <div class="min-w-0">
-              <div class="font-bold text-slate-800 text-[11px] truncate">3. Dispatcher RSE</div>
-              <div id="vstep-3-op" class="text-[9px] text-slate-500 truncate">Tachygraphe KQL...</div>
-            </div>
-          </div>
-          <span id="vstep-3-btn" class="mono text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200 shrink-0">WAIT</span>
-        </div>
-
-        <!-- Phase 4 -->
-        <div id="vstep-4" class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-1.5 transition-all duration-300">
-          <div class="flex items-center gap-1.5 min-w-0">
-            <span id="vstep-4-dot" class="w-2 h-2 rounded-full bg-slate-300 shrink-0"></span>
-            <div class="min-w-0">
-              <div class="font-bold text-slate-800 text-[11px] truncate">4. Router Quais</div>
-              <div id="vstep-4-op" class="text-[9px] text-slate-500 truncate">WMS KQL...</div>
-            </div>
-          </div>
-          <span id="vstep-4-btn" class="mono text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200 shrink-0">WAIT</span>
-        </div>
-
-        <!-- Phase 5 -->
-        <div id="vstep-5" class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-1.5 transition-all duration-300">
-          <div class="flex items-center gap-1.5 min-w-0">
-            <span id="vstep-5-dot" class="w-2 h-2 rounded-full bg-slate-300 shrink-0"></span>
-            <div class="min-w-0">
-              <div class="font-bold text-slate-800 text-[11px] truncate">5. LLM Supervisor</div>
-              <div id="vstep-5-op" class="text-[9px] text-slate-500 truncate">Arbitrage Fret...</div>
-            </div>
-          </div>
-          <span id="vstep-5-btn" class="mono text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200 shrink-0">WAIT</span>
-        </div>
-
-        <!-- Phase 6 -->
-        <div id="vstep-6" class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-1.5 transition-all duration-300">
-          <div class="flex items-center gap-1.5 min-w-0">
-            <span id="vstep-6-dot" class="w-2 h-2 rounded-full bg-slate-300 shrink-0"></span>
-            <div class="min-w-0">
-              <div class="font-bold text-slate-800 text-[11px] truncate">6. Audit KQL</div>
-              <div id="vstep-6-op" class="text-[9px] text-slate-500 truncate">Eventhouse...</div>
-            </div>
-          </div>
-          <span id="vstep-6-btn" class="mono text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200 shrink-0">WAIT</span>
-        </div>
+          <div id="fleet-map" class="w-full h-[400px] rounded-xl overflow-hidden border border-slate-200 shadow-inner bg-slate-100"></div>
+        </section>
 
       </div>
-    </section>
 
-    <!-- File d'Attente HITL -->
-    <div class="p-5 rounded-2xl bg-white border border-slate-200 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm">
-      <div>
-        <div class="flex items-center gap-2.5">
-          <span class="w-3 h-3 rounded-full bg-rose-500 animate-pulse"></span>
-          <h2 class="text-base font-bold text-slate-900 tracking-tight">File d'Attente des Arbitrages Exploitant (Teams HITL)</h2>
-          <span id="hitl-view-badge" class="mono text-xs px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-bold">
-            0 dossier(s) en attente
+      <div class="lg:col-span-5 space-y-6 flex flex-col">
+        <!-- État de la Flotte (30 camions) -->
+        <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-2">
+              <i class="fa-solid fa-truck-moving text-indigo-600"></i> État de la Flotte (30 Véhicules)
+            </h3>
+            <span class="text-[11px] font-normal text-rose-600 mono font-bold">🔴 9 Critiques P3 en tête</span>
+          </div>
+          <div id="fleet-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs max-h-[320px] overflow-y-auto custom-scroll pr-1"></div>
+        </section>
+
+        <!-- Journal d'Activité -->
+        <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3 flex flex-col flex-1 min-h-[360px]">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
+            <h3 class="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-2">
+              <i class="fa-solid fa-terminal text-cyan-600"></i> Journal d'Activité de l'Agent IA
+            </h3>
+            <button type="button" onclick="clearLogs()" class="text-[10px] text-slate-400 hover:text-slate-600 transition cursor-pointer">Effacer</button>
+          </div>
+          <div id="logs-container" class="space-y-3 overflow-y-auto flex-1 pr-1 custom-scroll text-xs h-0"></div>
+        </section>
+      </div>
+    </main>
+
+    <!-- VUE : CARTE PLEIN ÉCRAN DÉDIÉE -->
+    <main id="view-fullscreen-map" class="p-6 flex-1 w-full space-y-3 hidden flex-col">
+      <div class="p-3.5 rounded-2xl bg-white border border-slate-200 flex flex-col lg:flex-row items-center justify-between gap-3 shadow-sm relative z-[2000]">
+        <div class="flex items-center gap-3 w-full lg:w-auto">
+          <div class="w-8 h-8 rounded-lg bg-cyan-50 border border-cyan-200 flex items-center justify-center text-cyan-700 shrink-0">
+            <i class="fa-solid fa-crosshairs"></i>
+          </div>
+          <div>
+            <h2 class="text-xs font-bold text-slate-900 uppercase tracking-wider">Supervision Cartographique Flotte</h2>
+            <p class="text-[11px] text-slate-500">Positionnement GNSS / WGS84 en temps réel sur les corridors autoroutiers</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+          <div class="flex items-center gap-1.5">
+            <label for="fs-truck-select" class="text-xs text-slate-600 font-medium whitespace-nowrap">
+              <i class="fa-solid fa-crosshairs text-cyan-600"></i> Cibler :
+            </label>
+            <select id="fs-truck-select" onchange="onSelectTruckFullscreen(this.value)" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-800 font-mono font-bold focus:border-cyan-500 outline-none w-48 sm:w-56">
+              <option value="ALL">-- Tous les camions --</option>
+            </select>
+          </div>
+
+          <div class="relative inline-block text-left">
+            <button id="multi-filter-btn" type="button" onclick="toggleMultiFilterDropdown()" class="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-cyan-300 text-xs font-semibold text-cyan-800 transition flex items-center gap-2 cursor-pointer shadow-sm">
+              <i class="fa-solid fa-filter text-cyan-600"></i>
+              <span id="multi-filter-label">Filtrer camions (30/30)</span>
+              <i class="fa-solid fa-chevron-down text-[10px] text-slate-400"></i>
+            </button>
+
+            <div id="multi-filter-dropdown" class="absolute right-0 mt-2 w-80 max-w-sm rounded-2xl bg-white border border-slate-200 shadow-xl p-3 space-y-2.5 hidden z-[9999]">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                <span class="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                  <i class="fa-solid fa-list-check text-cyan-600"></i> Sélection Multiple
+                </span>
+                <span id="multi-selected-count-badge" class="mono text-[10px] px-2 py-0.5 rounded-full bg-cyan-50 text-cyan-700 border border-cyan-200 font-bold">
+                  30 actifs
+                </span>
+              </div>
+
+              <div class="relative">
+                <input type="text" id="multi-search-input" oninput="onSearchMultiFilter(this.value)" placeholder="Rechercher (ex: TRUCK-01, DRV-901, A1)..." class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-[11px] text-slate-800 placeholder-slate-400 focus:border-cyan-500 outline-none font-mono" />
+                <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-2.5 text-slate-400 text-[10px]"></i>
+              </div>
+
+              <div class="flex items-center gap-2 pt-1 border-t border-slate-100">
+                <button type="button" onclick="selectAllMultiFilter(true)" class="flex-1 py-1 px-2 rounded-lg bg-slate-50 hover:bg-slate-100 text-[10px] font-semibold text-cyan-700 transition border border-slate-200 cursor-pointer text-center">
+                  Tout cocher
+                </button>
+                <button type="button" onclick="selectAllMultiFilter(false)" class="flex-1 py-1 px-2 rounded-lg bg-slate-50 hover:bg-slate-100 text-[10px] font-semibold text-slate-600 hover:text-slate-900 transition border border-slate-200 cursor-pointer text-center">
+                  Tout décocher
+                </button>
+              </div>
+
+              <div id="multi-checkbox-list" class="space-y-1 max-h-60 overflow-y-auto custom-scroll pr-1 text-xs"></div>
+            </div>
+          </div>
+
+          <button type="button" onclick="resetFullscreenMapView()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition flex items-center gap-1.5 cursor-pointer shrink-0" title="Recentrer sur la France entière">
+            <i class="fa-solid fa-arrows-to-dot text-cyan-600"></i> Centrer France
+          </button>
+        </div>
+      </div>
+
+      <div class="relative w-full h-[calc(100vh-140px)] min-h-[560px] rounded-2xl overflow-hidden border border-slate-200 shadow-md bg-slate-100">
+        <div id="fullscreen-fleet-map" class="w-full h-full"></div>
+
+        <div id="fs-truck-card" class="absolute bottom-4 left-4 z-[1000] p-4 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200 shadow-xl max-w-sm w-full space-y-2.5 hidden text-xs transition-all">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+            <div class="flex items-center gap-2">
+              <span id="fs-card-id" class="font-bold text-slate-900 text-sm mono">TRUCK-01</span>
+              <span id="fs-card-badge"></span>
+            </div>
+            <button type="button" onclick="closeFullscreenCard()" class="text-slate-400 hover:text-slate-600 cursor-pointer">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+          <div class="space-y-1 text-slate-600">
+            <div><span class="text-slate-400">Réf Conducteur :</span> <span id="fs-card-driver" class="mono text-cyan-700 font-bold"></span></div>
+            <div><span class="text-slate-400">Axe autoroutier :</span> <span id="fs-card-axis" class="font-medium text-slate-800"></span></div>
+            <div><span class="text-slate-400">Cargaison :</span> <span id="fs-card-cargo" class="text-cyan-800 italic"></span></div>
+            <div class="flex items-center justify-between pt-1 border-t border-slate-100">
+              <span><span class="text-slate-400">Retard :</span> <strong id="fs-card-delay" class="text-amber-600 mono"></strong></span>
+              <span><span class="text-slate-400">Coût estimé :</span> <strong id="fs-card-cost" class="text-rose-600 mono"></strong></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- VUE 2 : ARBITRAGES HITL & SUIVI STEPPER -->
+    <main id="view-hitl" class="p-6 flex-1 w-full space-y-4 hidden">
+      <section class="p-3 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2.5">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <i class="fa-solid fa-bars-progress text-cyan-600 text-xs"></i>
+            <span class="text-xs font-bold text-slate-900 uppercase tracking-wider">Pipeline Décisionnel Multi-Agents</span>
+            <span id="pipeline-current-op" class="text-[11px] text-slate-500 font-mono truncate max-w-md ml-2">En attente de flux...</span>
+          </div>
+          <span id="pipeline-truck-badge" class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+            En attente d'un flux...
           </span>
         </div>
-        <p class="text-xs text-slate-500 mt-1">Dossiers nécessitant un arbitrage humain. Les validations sont synchronisées dans SQLite WAL et archivées dans KQL.</p>
-      </div>
 
-      <div class="flex items-center gap-4 bg-slate-50 p-2.5 rounded-xl border border-slate-200 shrink-0">
-        <div class="text-right">
-          <div class="text-[11px] text-slate-500">Surcoût cumulé à arbitrer</div>
-          <div id="hitl-total-cost" class="mono text-lg font-bold text-rose-600">0 €</div>
-        </div>
-        <div class="w-8 h-8 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600">
-          <i class="fa-solid fa-coins"></i>
-        </div>
-      </div>
-    </div>
-
-    <!-- Grille des Cartes d'arbitrage HITL -->
-    <section class="space-y-4">
-      <div id="arbitrage-queue-container" class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-        <div class="col-span-full p-8 rounded-2xl bg-white text-slate-500 text-center italic border border-slate-200">
-          Aucun arbitrage en attente. Toutes les opérations sont résolues de manière autonome !
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <!-- VUE 3 : HISTORIQUE DÉTAILLÉ -->
-  <main id="view-history" class="max-w-7xl mx-auto px-6 py-6 flex-1 w-full space-y-6 hidden">
-    <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
-      <div class="p-4 rounded-2xl bg-white border border-slate-200 space-y-1.5 shadow-sm">
-        <div class="flex items-center justify-between text-slate-500 text-xs">
-          <span>Retard Total Cumulé</span>
-          <i class="fa-solid fa-stopwatch text-amber-500"></i>
-        </div>
-        <div id="kpi-total-delay" class="text-2xl font-bold text-amber-600 mono">0 min</div>
-        <div id="kpi-delay-hours" class="text-[11px] text-slate-500">soit 0 h 0 min</div>
-      </div>
-
-      <div class="p-4 rounded-2xl bg-white border border-slate-200 space-y-1.5 shadow-sm">
-        <div class="flex items-center justify-between text-slate-500 text-xs">
-          <span>Surcoût Total Validé</span>
-          <i class="fa-solid fa-receipt text-rose-500"></i>
-        </div>
-        <div id="kpi-total-cost-approved" class="text-2xl font-bold text-rose-600 mono">0 €</div>
-        <div class="text-[11px] text-slate-500">Pénalités &amp; quais acceptés</div>
-      </div>
-
-      <div class="p-4 rounded-2xl bg-white border border-slate-200 space-y-1.5 shadow-sm">
-        <div class="flex items-center justify-between text-slate-500 text-xs">
-          <span>Surcoût Évité (Reports)</span>
-          <i class="fa-solid fa-piggy-bank text-emerald-500"></i>
-        </div>
-        <div id="kpi-total-cost-saved" class="text-2xl font-bold text-emerald-600 mono">0 €</div>
-        <div class="text-[11px] text-slate-500">Économies sur tournées reportées</div>
-      </div>
-
-      <div class="p-4 rounded-2xl bg-white border border-slate-200 space-y-1.5 shadow-sm">
-        <div class="flex items-center justify-between text-slate-500 text-xs">
-          <span>Dossiers Filtrés</span>
-          <i class="fa-solid fa-filter text-blue-500"></i>
-        </div>
-        <div id="kpi-filtered-count" class="text-2xl font-bold text-blue-600 mono">0 / 0</div>
-        <div class="text-[11px] text-slate-500">Correspondances actives</div>
-      </div>
-    </div>
-
-    <!-- ZONE DE FILTRAGE MULTI-CRITÈRES -->
-    <section class="p-5 rounded-2xl bg-white border border-slate-200 space-y-3.5 shadow-sm">
-      <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
-        <div class="flex items-center gap-2">
-          <i class="fa-solid fa-sliders text-cyan-600 text-sm"></i>
-          <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">Filtres d'Analyse des Décisions</h3>
-        </div>
-        <button type="button" onclick="resetFilters()" class="text-[11px] text-slate-500 hover:text-cyan-700 transition flex items-center gap-1 cursor-pointer">
-          <i class="fa-solid fa-arrow-rotate-left text-[10px]"></i> Réinitialiser les filtres
-        </button>
-      </div>
-
-      <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 text-xs">
-        <div class="space-y-1">
-          <label class="text-[11px] font-medium text-slate-500 flex items-center gap-1">
-            <i class="fa-solid fa-truck text-slate-400 text-[10px]"></i> Véhicule :
-          </label>
-          <select id="filter-truck" onchange="applyFilters()" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-800 font-mono focus:border-cyan-500 outline-none">
-            <option value="ALL">Tous les véhicules</option>
-          </select>
-        </div>
-
-        <div class="space-y-1">
-          <label class="text-[11px] font-medium text-slate-500 flex items-center gap-1">
-            <i class="fa-solid fa-id-badge text-slate-400 text-[10px]"></i> Réf. Conducteur :
-          </label>
-          <select id="filter-driver" onchange="applyFilters()" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-800 font-mono focus:border-cyan-500 outline-none">
-            <option value="ALL">Toutes les références</option>
-          </select>
-        </div>
-
-        <div class="space-y-1">
-          <label class="text-[11px] font-medium text-slate-500 flex items-center gap-1">
-            <i class="fa-solid fa-clock text-slate-400 text-[10px]"></i> Retard min. :
-          </label>
-          <select id="filter-delay" onchange="applyFilters()" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-800 focus:border-cyan-500 outline-none">
-            <option value="0">Tous les retards (≥ 0 min)</option>
-            <option value="30">Retard &gt; 30 min</option>
-            <option value="45">Retard &gt; 45 min</option>
-            <option value="60">Retard &gt; 60 min (Critique)</option>
-          </select>
-        </div>
-
-        <div class="space-y-1">
-          <label class="text-[11px] font-medium text-slate-500 flex items-center gap-1">
-            <i class="fa-solid fa-calendar text-slate-400 text-[10px]"></i> Période :
-          </label>
-          <select id="filter-period" onchange="applyFilters()" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-800 focus:border-cyan-500 outline-none">
-            <option value="ALL">Toute la session</option>
-            <option value="1H">Dernière heure</option>
-            <option value="3H">3 dernières heures</option>
-            <option value="TODAY">Aujourd'hui</option>
-          </select>
-        </div>
-
-        <div class="space-y-1">
-          <label class="text-[11px] font-medium text-slate-500 flex items-center gap-1">
-            <i class="fa-solid fa-gavel text-slate-400 text-[10px]"></i> Décision :
-          </label>
-          <select id="filter-choice" onchange="applyFilters()" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-800 focus:border-cyan-500 outline-none font-bold">
-            <option value="ALL">Toutes les décisions</option>
-            <option value="approve" class="text-emerald-700">Validés (Surcoût)</option>
-            <option value="postpone" class="text-amber-700">Reportés (0 €)</option>
-          </select>
-        </div>
-      </div>
-    </section>
-
-    <!-- TABLEAU D'HISTORIQUE -->
-    <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
-      <div class="overflow-x-auto max-h-[560px] overflow-y-auto custom-scroll">
-        <table class="w-full text-left text-xs text-slate-700">
-          <thead class="bg-slate-50 text-[11px] text-slate-500 uppercase font-mono border-b border-slate-200 sticky top-0 z-10 backdrop-blur">
-            <tr>
-              <th class="py-3 px-4">Horodatage</th>
-              <th class="py-3 px-4">Véhicule</th>
-              <th class="py-3 px-4">Réf Conducteur (RGPD)</th>
-              <th class="py-3 px-4 text-center">Retard</th>
-              <th class="py-3 px-4 text-right">Surcoût</th>
-              <th class="py-3 px-4 text-center">Décision Exploitant</th>
-              <th class="py-3 px-4">Justification / Synthèse Agent</th>
-            </tr>
-          </thead>
-          <tbody id="history-table-body" class="divide-y divide-slate-100 font-mono text-[11px]">
-            <tr>
-              <td colspan="7" class="py-8 text-center text-slate-400 italic font-sans">
-                Aucun historique de décision enregistré pour le moment.
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-  </main>
-
-  <!-- VUE 4 : SIMULATEUR MON CAMION TEMPS RÉEL -->
-  <main id="view-simulator" class="max-w-5xl mx-auto px-6 py-6 flex-1 w-full space-y-6 hidden">
-    <div class="p-6 rounded-2xl bg-gradient-to-r from-emerald-50 via-white to-white border border-emerald-200 shadow-sm space-y-3">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-emerald-100 border border-emerald-300 flex items-center justify-center text-emerald-700 text-lg">
-            <i class="fa-solid fa-truck-front"></i>
-          </div>
-          <div>
-            <h2 class="text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
-              Poste de Conduite &bull; Simulation Temps Réel : <span class="text-emerald-700">MON-CAMION</span>
-            </h2>
-            <p class="text-xs text-slate-500">
-              Parle directement dans ton microphone ou saisis un scénario pour tester le raisonnement multimodal en direct.
-            </p>
-          </div>
-        </div>
-        <span class="mono text-xs px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
-          Réf Conducteur : DRV-TEST-999
-        </span>
-      </div>
-    </div>
-
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
-      <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
-        <h3 class="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2 border-b border-slate-100 pb-2.5">
-          <i class="fa-solid fa-gauge-high text-cyan-600"></i> Paramètres du Trajet &amp; Retard
-        </h3>
-
-        <div class="space-y-3">
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="block text-slate-500 text-[11px] mb-1">Identifiant Véhicule :</label>
-              <input type="text" id="sim-truck-id" value="MON-CAMION" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono font-bold focus:border-emerald-500 outline-none" />
-            </div>
-            <div>
-              <label class="block text-slate-500 text-[11px] mb-1">Niveau de Priorité :</label>
-              <select id="sim-priority" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-800 font-bold focus:border-emerald-500 outline-none">
-                <option value="3" selected class="text-rose-600 font-bold">🔴 Niveau 3 - Critique (Tolérance 0)</option>
-                <option value="2" class="text-amber-600 font-bold">🟡 Niveau 2 - Prioritaire</option>
-                <option value="1" class="text-slate-700">🟢 Niveau 1 - Standard</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="block text-slate-500 text-[11px] mb-1">Réf Conducteur (Pseudonyme RGPD) :</label>
-              <input type="text" id="sim-driver-token" value="DRV-TEST-999" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono focus:border-emerald-500 outline-none" />
-            </div>
-            <div>
-              <label class="block text-slate-500 text-[11px] mb-1">Type de Chargement :</label>
-              <input type="text" id="sim-cargo" value="Vaccins & Produits Frais (Frigo)" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-cyan-800 font-medium focus:border-emerald-500 outline-none" />
-            </div>
-          </div>
-
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="block text-slate-500 text-[11px] mb-1">Axe Routier :</label>
-              <input type="text" id="sim-axis" value="A1 - Paris-Lille" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 focus:border-emerald-500 outline-none" />
-            </div>
-            <div>
-              <label class="block text-slate-500 text-[11px] mb-1">Retard Télématique :</label>
-              <div class="flex items-center gap-2">
-                <input type="number" id="sim-delay" value="45" min="0" max="300" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-amber-700 font-bold focus:border-emerald-500 outline-none" />
-                <span class="text-slate-500">min</span>
+        <div class="grid grid-cols-2 md:grid-cols-6 gap-2 text-xs">
+          <div id="vstep-1" class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-1.5 transition-all duration-300">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span id="vstep-1-dot" class="w-2 h-2 rounded-full bg-slate-300 shrink-0"></span>
+              <div class="min-w-0">
+                <div class="font-bold text-slate-800 text-[11px] truncate">1. AMQP Fabric</div>
+                <div id="vstep-1-op" class="text-[9px] text-slate-500 truncate">En attente...</div>
               </div>
             </div>
+            <span id="vstep-1-btn" class="mono text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200 shrink-0">WAIT</span>
           </div>
 
-          <div>
-            <label class="block text-slate-500 text-[11px] mb-1">Motif de l'Incident Télématique :</label>
-            <input type="text" id="sim-incident" value="Accrochage et barrage filtrant gendarmerie" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 focus:border-emerald-500 outline-none" />
+          <div id="vstep-2" class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-1.5 transition-all duration-300">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span id="vstep-2-dot" class="w-2 h-2 rounded-full bg-slate-300 shrink-0"></span>
+              <div class="min-w-0">
+                <div class="font-bold text-slate-800 text-[11px] truncate">2. Monitor</div>
+                <div id="vstep-2-op" class="text-[9px] text-slate-500 truncate">Dérive horaire...</div>
+              </div>
+            </div>
+            <span id="vstep-2-btn" class="mono text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200 shrink-0">WAIT</span>
           </div>
 
-          <div>
-            <label class="block text-slate-500 text-[11px] mb-1">Clause / Note Écrite de l'Entrepôt :</label>
-            <textarea id="sim-note" rows="2" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-cyan-900 text-xs focus:border-emerald-500 outline-none custom-scroll" placeholder="Ex: Dérogation acceptée jusqu'à 18h45 sans frais..."></textarea>
+          <div id="vstep-3" class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-1.5 transition-all duration-300">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span id="vstep-3-dot" class="w-2 h-2 rounded-full bg-slate-300 shrink-0"></span>
+              <div class="min-w-0">
+                <div class="font-bold text-slate-800 text-[11px] truncate">3. Dispatcher RSE</div>
+                <div id="vstep-3-op" class="text-[9px] text-slate-500 truncate">Tachygraphe KQL...</div>
+              </div>
+            </div>
+            <span id="vstep-3-btn" class="mono text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200 shrink-0">WAIT</span>
+          </div>
+
+          <div id="vstep-4" class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-1.5 transition-all duration-300">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span id="vstep-4-dot" class="w-2 h-2 rounded-full bg-slate-300 shrink-0"></span>
+              <div class="min-w-0">
+                <div class="font-bold text-slate-800 text-[11px] truncate">4. Router Quais</div>
+                <div id="vstep-4-op" class="text-[9px] text-slate-500 truncate">WMS KQL...</div>
+              </div>
+            </div>
+            <span id="vstep-4-btn" class="mono text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200 shrink-0">WAIT</span>
+          </div>
+
+          <div id="vstep-5" class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-1.5 transition-all duration-300">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span id="vstep-5-dot" class="w-2 h-2 rounded-full bg-slate-300 shrink-0"></span>
+              <div class="min-w-0">
+                <div class="font-bold text-slate-800 text-[11px] truncate">5. LLM Supervisor</div>
+                <div id="vstep-5-op" class="text-[9px] text-slate-500 truncate">Arbitrage Fret...</div>
+              </div>
+            </div>
+            <span id="vstep-5-btn" class="mono text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200 shrink-0">WAIT</span>
+          </div>
+
+          <div id="vstep-6" class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-1.5 transition-all duration-300">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span id="vstep-6-dot" class="w-2 h-2 rounded-full bg-slate-300 shrink-0"></span>
+              <div class="min-w-0">
+                <div class="font-bold text-slate-800 text-[11px] truncate">6. Audit KQL</div>
+                <div id="vstep-6-op" class="text-[9px] text-slate-500 truncate">Eventhouse...</div>
+              </div>
+            </div>
+            <span id="vstep-6-btn" class="mono text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200 shrink-0">WAIT</span>
           </div>
         </div>
       </section>
 
-      <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4 flex flex-col justify-between">
-        <div class="space-y-3">
-          <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
-            <h3 class="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-              <i class="fa-solid fa-microphone-lines text-emerald-600"></i> Message Radio de Bord (Micro Live)
-            </h3>
-            <span id="recording-status" class="mono text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200">
-              Micro en veille
+      <div class="p-5 rounded-2xl bg-white border border-slate-200 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm">
+        <div>
+          <div class="flex items-center gap-2.5">
+            <span class="w-3 h-3 rounded-full bg-rose-500 animate-pulse"></span>
+            <h2 class="text-base font-bold text-slate-900 tracking-tight">File d'Attente des Arbitrages Exploitant (Teams HITL)</h2>
+            <span id="hitl-view-badge" class="mono text-xs px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-bold">
+              0 dossier(s) en attente
             </span>
           </div>
-
-          <div class="flex items-center gap-3">
-            <button type="button" id="mic-toggle-btn" onclick="toggleMicrophone()" class="flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition shadow-sm flex items-center justify-center gap-2 cursor-pointer">
-              <i class="fa-solid fa-microphone text-base" id="mic-icon"></i>
-              <span id="mic-btn-text">Activer le micro et parler</span>
-            </button>
-            <button type="button" onclick="clearSimTranscript()" class="py-3 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs transition cursor-pointer border border-slate-200" title="Effacer le texte">
-              <i class="fa-solid fa-trash"></i>
-            </button>
-          </div>
-
-          <div>
-            <label class="block text-slate-500 text-[11px] mb-1">Transcription en direct (STT) ou texte libre :</label>
-            <textarea id="sim-voice-text" rows="5" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-emerald-800 text-xs italic focus:border-emerald-500 outline-none custom-scroll" placeholder="Clique sur le bouton vert ci-dessus et parle, ou saisis directement ton message ici..."></textarea>
-          </div>
-
-          <div class="text-[11px] text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-200 space-y-1">
-            <div class="font-bold text-slate-800"><i class="fa-regular fa-lightbulb text-amber-500 mr-1"></i> Idées d'essais vocaux :</div>
-            <ul class="list-disc pl-4 text-slate-600 space-y-0.5">
-              <li><em>« Allô chef, mon groupe frigo clignote à +8°C, il faut ouvrir le quai d'urgence ! »</em></li>
-              <li><em>« Le responsable quai Michel m'a confirmé l'autorisation de déchargement tardif sans frais. »</em></li>
-            </ul>
-          </div>
+          <p class="text-xs text-slate-500 mt-1">Dossiers nécessitant un arbitrage humain. Les validations sont synchronisées dans SQLite WAL et archivées dans KQL.</p>
         </div>
 
-        <button type="button" onclick="sendCustomTruckEvent()" id="sim-send-btn" class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white font-bold text-xs transition shadow-sm flex items-center justify-center gap-2 cursor-pointer mt-4">
-          <i class="fa-solid fa-paper-plane"></i>
-          <span>Émettre la trame de Mon Camion vers Fabric &amp; l'IA</span>
-        </button>
+        <div class="flex items-center gap-4 bg-slate-50 p-2.5 rounded-xl border border-slate-200 shrink-0">
+          <div class="text-right">
+            <div class="text-[11px] text-slate-500">Surcoût cumulé à arbitrer</div>
+            <div id="hitl-total-cost" class="mono text-lg font-bold text-rose-600">0 €</div>
+          </div>
+          <div class="w-8 h-8 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600">
+            <i class="fa-solid fa-coins"></i>
+          </div>
+        </div>
+      </div>
+
+      <section class="space-y-4">
+        <div id="arbitrage-queue-container" class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+          <div class="col-span-full p-8 rounded-2xl bg-white text-slate-500 text-center italic border border-slate-200">
+            Aucun arbitrage en attente. Toutes les opérations sont résolues de manière autonome !
+          </div>
+        </div>
       </section>
-    </div>
-  </main>
+    </main>
 
-  <!-- VUE 5 : USAGE IA & FINOPS -->
-  <main id="view-usage" class="max-w-7xl mx-auto px-6 py-6 flex-1 w-full space-y-6 hidden">
-    <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
-      <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2">
-        <div class="text-slate-500 text-xs font-medium">Modèle de Déploiement Actif</div>
-        <div id="usage-active-model" class="text-sm font-bold text-slate-900 mono truncate">gpt-5-mini</div>
-        <div class="text-[11px] text-indigo-600 flex items-center gap-1.5 font-medium">
-          <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span> Azure APIM Gateway
+    <!-- VUE 3 : HISTORIQUE DÉTAILLÉ -->
+    <main id="view-history" class="p-6 flex-1 w-full space-y-4 hidden">
+      <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 space-y-1.5 shadow-sm">
+          <div class="flex items-center justify-between text-slate-500 text-xs">
+            <span>Retard Total Cumulé</span>
+            <i class="fa-solid fa-stopwatch text-amber-500"></i>
+          </div>
+          <div id="kpi-total-delay" class="text-2xl font-bold text-amber-600 mono">0 min</div>
+          <div id="kpi-delay-hours" class="text-[11px] text-slate-500">soit 0 h 0 min</div>
+        </div>
+
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 space-y-1.5 shadow-sm">
+          <div class="flex items-center justify-between text-slate-500 text-xs">
+            <span>Surcoût Total Validé</span>
+            <i class="fa-solid fa-receipt text-rose-500"></i>
+          </div>
+          <div id="kpi-total-cost-approved" class="text-2xl font-bold text-rose-600 mono">0 €</div>
+          <div class="text-[11px] text-slate-500">Pénalités &amp; quais acceptés</div>
+        </div>
+
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 space-y-1.5 shadow-sm">
+          <div class="flex items-center justify-between text-slate-500 text-xs">
+            <span>Surcoût Évité (Reports)</span>
+            <i class="fa-solid fa-piggy-bank text-emerald-500"></i>
+          </div>
+          <div id="kpi-total-cost-saved" class="text-2xl font-bold text-emerald-600 mono">0 €</div>
+          <div class="text-[11px] text-slate-500">Économies sur tournées reportées</div>
+        </div>
+
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 space-y-1.5 shadow-sm">
+          <div class="flex items-center justify-between text-slate-500 text-xs">
+            <span>Dossiers Filtrés</span>
+            <i class="fa-solid fa-filter text-blue-500"></i>
+          </div>
+          <div id="kpi-filtered-count" class="text-2xl font-bold text-blue-600 mono">0 / 0</div>
+          <div class="text-[11px] text-slate-500">Correspondances actives</div>
         </div>
       </div>
-      <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2">
-        <div class="text-slate-500 text-xs font-medium">Tokens Entrants (Prompt)</div>
-        <div id="usage-prompt-tokens" class="text-2xl font-bold text-cyan-700 mono">0</div>
-        <div class="text-[11px] text-slate-500">Contexte RSE + Quai KQL + Audio STT</div>
-      </div>
-      <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2">
-        <div class="text-slate-500 text-xs font-medium">Tokens Sortants (Completion)</div>
-        <div id="usage-completion-tokens" class="text-2xl font-bold text-emerald-600 mono">0</div>
-        <div class="text-[11px] text-slate-500">Raisonnement cognitif &amp; JSON</div>
-      </div>
-      <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2">
-        <div class="text-slate-500 text-xs font-medium">Total Tokens Consommés</div>
-        <div id="usage-total-tokens" class="text-2xl font-bold text-amber-600 mono">0</div>
-        <div class="text-[11px] text-slate-500">Cumul de la session</div>
-      </div>
-    </div>
 
-    <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
-      <div class="flex items-center justify-between">
-        <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
-          <i class="fa-solid fa-list-check text-indigo-600"></i> Historique d'Audit des Invocations LLM
-        </h3>
-        <span class="text-xs text-slate-500">Audit FinOps en direct</span>
-      </div>
-      <div class="overflow-x-auto max-h-[500px] overflow-y-auto custom-scroll">
-        <table class="w-full text-left text-xs text-slate-700">
-          <thead class="bg-slate-50 text-[11px] text-slate-500 uppercase font-mono border-b border-slate-200">
-            <tr>
-              <th class="py-3 px-4">Horodatage</th>
-              <th class="py-3 px-4">Véhicule</th>
-              <th class="py-3 px-4">Modèle</th>
-              <th class="py-3 px-4 text-right">Tokens Prompt</th>
-              <th class="py-3 px-4 text-right">Tokens Sortie</th>
-              <th class="py-3 px-4 text-right">Total Tokens</th>
-              <th class="py-3 px-4">Statut Décision</th>
-            </tr>
-          </thead>
-          <tbody id="usage-table-body" class="divide-y divide-slate-100 font-mono text-[11px]">
-            <tr>
-              <td colspan="7" class="py-6 text-center text-slate-400 italic">En attente de déclenchement d'arbitrage par l'agent superviseur...</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-  </main>
+      <section class="p-4 rounded-2xl bg-white border border-slate-200 space-y-3 shadow-sm">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+          <div class="flex items-center gap-2">
+            <i class="fa-solid fa-sliders text-cyan-600 text-sm"></i>
+            <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">Filtres d'Analyse des Décisions</h3>
+          </div>
+          <button type="button" onclick="resetFilters()" class="text-[11px] text-slate-500 hover:text-cyan-700 transition flex items-center gap-1 cursor-pointer">
+            <i class="fa-solid fa-arrow-rotate-left text-[10px]"></i> Réinitialiser les filtres
+          </button>
+        </div>
 
-  <footer class="border-t border-slate-200 bg-white px-6 py-4 text-center text-xs text-slate-500">
-    Tour de Contrôle Temps Réel &bull; Fabric Eventstream Destination &bull; Architecture Conforme RGPD &amp; EU AI Act
-  </footer>
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 text-xs">
+          <div class="space-y-1">
+            <label class="text-[11px] font-medium text-slate-500 flex items-center gap-1">
+              <i class="fa-solid fa-truck text-slate-400 text-[10px]"></i> Véhicule :
+            </label>
+            <select id="filter-truck" onchange="applyFilters()" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-800 font-mono focus:border-cyan-500 outline-none">
+              <option value="ALL">Tous les véhicules</option>
+            </select>
+          </div>
 
+          <div class="space-y-1">
+            <label class="text-[11px] font-medium text-slate-500 flex items-center gap-1">
+              <i class="fa-solid fa-id-badge text-slate-400 text-[10px]"></i> Réf. Conducteur :
+            </label>
+            <select id="filter-driver" onchange="applyFilters()" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-800 font-mono focus:border-cyan-500 outline-none">
+              <option value="ALL">Toutes les références</option>
+            </select>
+          </div>
+
+          <div class="space-y-1">
+            <label class="text-[11px] font-medium text-slate-500 flex items-center gap-1">
+              <i class="fa-solid fa-clock text-slate-400 text-[10px]"></i> Retard min. :
+            </label>
+            <select id="filter-delay" onchange="applyFilters()" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-800 focus:border-cyan-500 outline-none">
+              <option value="0">Tous les retards (≥ 0 min)</option>
+              <option value="30">Retard &gt; 30 min</option>
+              <option value="45">Retard &gt; 45 min</option>
+              <option value="60">Retard &gt; 60 min (Critique)</option>
+            </select>
+          </div>
+
+          <div class="space-y-1">
+            <label class="text-[11px] font-medium text-slate-500 flex items-center gap-1">
+              <i class="fa-solid fa-calendar text-slate-400 text-[10px]"></i> Période :
+            </label>
+            <select id="filter-period" onchange="applyFilters()" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-800 focus:border-cyan-500 outline-none">
+              <option value="ALL">Toute la session</option>
+              <option value="1H">Dernière heure</option>
+              <option value="3H">3 dernières heures</option>
+              <option value="TODAY">Aujourd'hui</option>
+            </select>
+          </div>
+
+          <div class="space-y-1">
+            <label class="text-[11px] font-medium text-slate-500 flex items-center gap-1">
+              <i class="fa-solid fa-gavel text-slate-400 text-[10px]"></i> Décision :
+            </label>
+            <select id="filter-choice" onchange="applyFilters()" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-800 focus:border-cyan-500 outline-none font-bold">
+              <option value="ALL">Toutes les décisions</option>
+              <option value="approve" class="text-emerald-700">Validés (Surcoût)</option>
+              <option value="postpone" class="text-amber-700">Reportés (0 €)</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <section class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+        <div class="overflow-x-auto max-h-[560px] overflow-y-auto custom-scroll">
+          <table class="w-full text-left text-xs text-slate-700">
+            <thead class="bg-slate-50 text-[11px] text-slate-500 uppercase font-mono border-b border-slate-200 sticky top-0 z-10 backdrop-blur">
+              <tr>
+                <th class="py-3 px-4">Horodatage</th>
+                <th class="py-3 px-4">Véhicule</th>
+                <th class="py-3 px-4">Réf Conducteur (RGPD)</th>
+                <th class="py-3 px-4 text-center">Retard</th>
+                <th class="py-3 px-4 text-right">Surcoût</th>
+                <th class="py-3 px-4 text-center">Décision Exploitant</th>
+                <th class="py-3 px-4">Justification / Synthèse Agent</th>
+              </tr>
+            </thead>
+            <tbody id="history-table-body" class="divide-y divide-slate-100 font-mono text-[11px]">
+              <tr>
+                <td colspan="7" class="py-8 text-center text-slate-400 italic font-sans">
+                  Aucun historique de décision enregistré pour le moment.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- VUE 4 : SIMULATEUR MON CAMION TEMPS RÉEL -->
+    <main id="view-simulator" class="p-6 flex-1 w-full space-y-4 hidden">
+      <div class="p-5 rounded-2xl bg-gradient-to-r from-emerald-50 via-white to-white border border-emerald-200 shadow-sm space-y-2">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-emerald-100 border border-emerald-300 flex items-center justify-center text-emerald-700 text-base">
+              <i class="fa-solid fa-truck-front"></i>
+            </div>
+            <div>
+              <h2 class="text-sm font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                Poste de Conduite &bull; Simulation Temps Réel : <span class="text-emerald-700">MON-CAMION</span>
+              </h2>
+              <p class="text-xs text-slate-500">
+                Parle directement dans ton microphone ou saisis un scénario pour tester le raisonnement multimodal en direct.
+              </p>
+            </div>
+          </div>
+          <span class="mono text-xs px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
+            Réf Conducteur : DRV-TEST-999
+          </span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5 text-xs">
+        <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+          <h3 class="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2 border-b border-slate-100 pb-2">
+            <i class="fa-solid fa-gauge-high text-cyan-600"></i> Paramètres du Trajet &amp; Retard
+          </h3>
+
+          <div class="space-y-3">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-slate-500 text-[11px] mb-1">Identifiant Véhicule :</label>
+                <input type="text" id="sim-truck-id" value="MON-CAMION" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono font-bold focus:border-emerald-500 outline-none" />
+              </div>
+              <div>
+                <label class="block text-slate-500 text-[11px] mb-1">Niveau de Priorité :</label>
+                <select id="sim-priority" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-800 font-bold focus:border-emerald-500 outline-none">
+                  <option value="3" selected class="text-rose-600 font-bold">🔴 Niveau 3 - Critique (Tolérance 0)</option>
+                  <option value="2" class="text-amber-600 font-bold">🟡 Niveau 2 - Prioritaire</option>
+                  <option value="1" class="text-slate-700">🟢 Niveau 1 - Standard</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-slate-500 text-[11px] mb-1">Réf Conducteur (Pseudonyme RGPD) :</label>
+                <input type="text" id="sim-driver-token" value="DRV-TEST-999" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono focus:border-emerald-500 outline-none" />
+              </div>
+              <div>
+                <label class="block text-slate-500 text-[11px] mb-1">Type de Chargement :</label>
+                <input type="text" id="sim-cargo" value="Vaccins & Produits Frais (Frigo)" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-cyan-800 font-medium focus:border-emerald-500 outline-none" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-slate-500 text-[11px] mb-1">Axe Routier :</label>
+                <input type="text" id="sim-axis" value="A1 - Paris-Lille" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 focus:border-emerald-500 outline-none" />
+              </div>
+              <div>
+                <label class="block text-slate-500 text-[11px] mb-1">Retard Télématique :</label>
+                <div class="flex items-center gap-2">
+                  <input type="number" id="sim-delay" value="45" min="0" max="300" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-amber-700 font-bold focus:border-emerald-500 outline-none" />
+                  <span class="text-slate-500">min</span>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-slate-500 text-[11px] mb-1">Motif de l'Incident Télématique :</label>
+              <input type="text" id="sim-incident" value="Accrochage et barrage filtrant gendarmerie" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 focus:border-emerald-500 outline-none" />
+            </div>
+
+            <div>
+              <label class="block text-slate-500 text-[11px] mb-1">Clause / Note Écrite de l'Entrepôt :</label>
+              <textarea id="sim-note" rows="2" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-cyan-900 text-xs focus:border-emerald-500 outline-none custom-scroll" placeholder="Ex: Dérogation acceptée jusqu'à 18h45 sans frais..."></textarea>
+            </div>
+          </div>
+        </section>
+
+        <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4 flex flex-col justify-between">
+          <div class="space-y-3">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h3 class="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
+                <i class="fa-solid fa-microphone-lines text-emerald-600"></i> Message Radio de Bord (Micro Live)
+              </h3>
+              <span id="recording-status" class="mono text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200">
+                Micro en veille
+              </span>
+            </div>
+
+            <div class="flex items-center gap-3">
+              <button type="button" id="mic-toggle-btn" onclick="toggleMicrophone()" class="flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition shadow-sm flex items-center justify-center gap-2 cursor-pointer">
+                <i class="fa-solid fa-microphone text-base" id="mic-icon"></i>
+                <span id="mic-btn-text">Activer le micro et parler</span>
+              </button>
+              <button type="button" onclick="clearSimTranscript()" class="py-3 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs transition cursor-pointer border border-slate-200" title="Effacer le texte">
+                <i class="fa-solid fa-trash"></i>
+              </button>
+            </div>
+
+            <div>
+              <label class="block text-slate-500 text-[11px] mb-1">Transcription en direct (STT) ou texte libre :</label>
+              <textarea id="sim-voice-text" rows="5" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-emerald-800 text-xs italic focus:border-emerald-500 outline-none custom-scroll" placeholder="Clique sur le bouton vert ci-dessus et parle, ou saisis directement ton message ici..."></textarea>
+            </div>
+
+            <div class="text-[11px] text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-200 space-y-1">
+              <div class="font-bold text-slate-800"><i class="fa-regular fa-lightbulb text-amber-500 mr-1"></i> Idées d'essais vocaux :</div>
+              <ul class="list-disc pl-4 text-slate-600 space-y-0.5">
+                <li><em>« Allô chef, mon groupe frigo clignote à +8°C, il faut ouvrir le quai d'urgence ! »</em></li>
+                <li><em>« Le responsable quai Michel m'a confirmé l'autorisation de déchargement tardif sans frais. »</em></li>
+              </ul>
+            </div>
+          </div>
+
+          <button type="button" onclick="sendCustomTruckEvent()" id="sim-send-btn" class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white font-bold text-xs transition shadow-sm flex items-center justify-center gap-2 cursor-pointer mt-4">
+            <i class="fa-solid fa-paper-plane"></i>
+            <span>Émettre la trame de Mon Camion vers Fabric &amp; l'IA</span>
+          </button>
+        </section>
+      </div>
+    </main>
+
+    <!-- VUE 5 : USAGE IA & FINOPS -->
+    <main id="view-usage" class="p-6 flex-1 w-full space-y-4 hidden">
+      <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-1.5">
+          <div class="text-slate-500 text-xs font-medium">Modèle de Déploiement Actif</div>
+          <div id="usage-active-model" class="text-sm font-bold text-slate-900 mono truncate">gpt-5-mini</div>
+          <div class="text-[11px] text-indigo-600 flex items-center gap-1.5 font-medium">
+            <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span> Azure APIM Gateway
+          </div>
+        </div>
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-1.5">
+          <div class="text-slate-500 text-xs font-medium">Tokens Entrants (Prompt)</div>
+          <div id="usage-prompt-tokens" class="text-2xl font-bold text-cyan-700 mono">0</div>
+          <div class="text-[11px] text-slate-500">Contexte RSE + Quai KQL + Audio STT</div>
+        </div>
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-1.5">
+          <div class="text-slate-500 text-xs font-medium">Tokens Sortants (Completion)</div>
+          <div id="usage-completion-tokens" class="text-2xl font-bold text-emerald-600 mono">0</div>
+          <div class="text-[11px] text-slate-500">Raisonnement cognitif &amp; JSON</div>
+        </div>
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-1.5">
+          <div class="text-slate-500 text-xs font-medium">Total Tokens Consommés</div>
+          <div id="usage-total-tokens" class="text-2xl font-bold text-amber-600 mono">0</div>
+          <div class="text-[11px] text-slate-500">Cumul de la session</div>
+        </div>
+      </div>
+
+      <section class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
+            <i class="fa-solid fa-list-check text-indigo-600"></i> Historique d'Audit des Invocations LLM
+          </h3>
+          <span class="text-xs text-slate-500">Audit FinOps en direct</span>
+        </div>
+        <div class="overflow-x-auto max-h-[500px] overflow-y-auto custom-scroll">
+          <table class="w-full text-left text-xs text-slate-700">
+            <thead class="bg-slate-50 text-[11px] text-slate-500 uppercase font-mono border-b border-slate-200">
+              <tr>
+                <th class="py-3 px-4">Horodatage</th>
+                <th class="py-3 px-4">Véhicule</th>
+                <th class="py-3 px-4">Modèle</th>
+                <th class="py-3 px-4 text-right">Tokens Prompt</th>
+                <th class="py-3 px-4 text-right">Tokens Sortie</th>
+                <th class="py-3 px-4 text-right">Total Tokens</th>
+                <th class="py-3 px-4">Statut Décision</th>
+              </tr>
+            </thead>
+            <tbody id="usage-table-body" class="divide-y divide-slate-100 font-mono text-[11px]">
+              <tr>
+                <td colspan="7" class="py-6 text-center text-slate-400 italic">En attente de déclenchement d'arbitrage par l'agent superviseur...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <footer class="border-t border-slate-200 bg-white px-6 py-3 text-center text-xs text-slate-500 mt-auto">
+      Tour de Contrôle Temps Réel &bull; Fabric Eventstream Destination &bull; Architecture Conforme RGPD &amp; EU AI Act
+    </footer>
+
+  </div>
+
+  <!-- SCRIPT LOGIQUE TEMPS RÉEL IDENTIQUE & OPTIMISÉ -->
   <script>
-    // Initialisation automatique des 30 camions - Conforme RGPD (Tokens DRV-9xx)
     const FLEET_MAP = {};
     const AXES = [
       "A1 - Paris-Lille", "A7 - Lyon-Marseille", "A10 - Tours-Bordeaux",
@@ -821,18 +849,15 @@
     let recognition = null;
     let isRecording = false;
 
-    // Variables pour la carte vue d'ensemble (Dashboard)
     let map = null;
     const markers = {};
 
-    // Variables pour la carte plein écran
     let fsMap = null;
     const fsMarkers = {};
 
-    // État de sélection multiple des camions
     const selectedTruckIds = new Set(Object.keys(FLEET_MAP));
 
-function initMap() {
+    function initMap() {
       const mapContainer = document.getElementById('fleet-map');
       if (!mapContainer || map) return;
 
@@ -841,7 +866,6 @@ function initMap() {
         attributionControl: false
       }).setView([46.6033, 2.20], 6);
 
-      // Tuiles OpenStreetMap gratuites sans clé API
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 18
       }).addTo(map);
@@ -859,7 +883,6 @@ function initMap() {
         attributionControl: false
       }).setView([46.6033, 2.20], 6);
 
-      // Tuiles OpenStreetMap gratuites sans clé API
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 18
       }).addTo(fsMap);
@@ -891,9 +914,6 @@ function initMap() {
       select.value = currentVal || "ALL";
     }
 
-    // ==========================================
-    // MODULE MULTI-SÉLECTION CAMIONS & CHAUFFEURS
-    // ==========================================
     function toggleMultiFilterDropdown() {
       const dropdown = document.getElementById('multi-filter-dropdown');
       if (dropdown) dropdown.classList.toggle('hidden');
@@ -1190,39 +1210,39 @@ function initMap() {
         if (viewSimulator) viewSimulator.classList.add('hidden');
         if (viewUsage) viewUsage.classList.add('hidden');
 
-        const inactiveClass = "px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5 cursor-pointer";
+        const inactiveClass = "w-full px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center justify-between cursor-pointer";
         if (btnDash) btnDash.className = inactiveClass;
         if (btnFsMap) btnFsMap.className = inactiveClass;
         if (btnHitl) btnHitl.className = inactiveClass;
         if (btnHistory) btnHistory.className = inactiveClass;
-        if (btnSim) btnSim.className = "px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-emerald-700 transition flex items-center gap-1.5 cursor-pointer border border-emerald-200 bg-emerald-50/50";
+        if (btnSim) btnSim.className = "w-full px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:text-emerald-700 hover:bg-emerald-50/50 border border-transparent hover:border-emerald-200 transition flex items-center justify-between cursor-pointer";
         if (btnUsage) btnUsage.className = inactiveClass;
 
         if (tab === 'dashboard' && viewDashboard && btnDash) {
           viewDashboard.classList.remove('hidden');
-          btnDash.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 text-white transition flex items-center gap-1.5 cursor-pointer shadow-sm";
+          btnDash.className = "w-full px-3 py-2.5 rounded-xl text-xs font-semibold bg-cyan-600 text-white transition flex items-center justify-between cursor-pointer shadow-sm";
           setTimeout(() => { if (map) map.invalidateSize(); }, 150);
         } else if (tab === 'fullscreen-map' && viewFsMap && btnFsMap) {
           viewFsMap.classList.remove('hidden');
           viewFsMap.classList.add('flex');
-          btnFsMap.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 text-white transition flex items-center gap-1.5 cursor-pointer shadow-sm";
+          btnFsMap.className = "w-full px-3 py-2.5 rounded-xl text-xs font-semibold bg-cyan-600 text-white transition flex items-center justify-between cursor-pointer shadow-sm";
           if (!fsMap) initFullscreenMap();
           else setTimeout(() => { fsMap.invalidateSize(); }, 150);
         } else if (tab === 'hitl' && viewHitl && btnHitl) {
           viewHitl.classList.remove('hidden');
-          btnHitl.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white transition flex items-center gap-1.5 cursor-pointer shadow-sm";
+          btnHitl.className = "w-full px-3 py-2.5 rounded-xl text-xs font-semibold bg-emerald-600 text-white transition flex items-center justify-between cursor-pointer shadow-sm";
           renderArbitrageQueue();
         } else if (tab === 'history' && viewHistory && btnHistory) {
           viewHistory.classList.remove('hidden');
-          btnHistory.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white transition flex items-center gap-1.5 cursor-pointer shadow-sm";
+          btnHistory.className = "w-full px-3 py-2.5 rounded-xl text-xs font-semibold bg-blue-600 text-white transition flex items-center justify-between cursor-pointer shadow-sm";
           populateFilterDropdowns();
           applyFilters();
         } else if (tab === 'simulator' && viewSimulator && btnSim) {
           viewSimulator.classList.remove('hidden');
-          btnSim.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white transition flex items-center gap-1.5 cursor-pointer shadow-sm";
+          btnSim.className = "w-full px-3 py-2.5 rounded-xl text-xs font-semibold bg-emerald-600 text-white transition flex items-center justify-between cursor-pointer shadow-sm";
         } else if (tab === 'usage' && viewUsage && btnUsage) {
           viewUsage.classList.remove('hidden');
-          btnUsage.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 text-white transition flex items-center gap-1.5 cursor-pointer shadow-sm";
+          btnUsage.className = "w-full px-3 py-2.5 rounded-xl text-xs font-semibold bg-cyan-600 text-white transition flex items-center justify-between cursor-pointer shadow-sm";
         }
       } catch (err) {
         console.error("Erreur switchTab :", err);
@@ -1728,13 +1748,13 @@ function initMap() {
       if (!btn || !icon || !label) return;
 
       if (isPaused) {
-        btn.className = "px-3.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer";
-        icon.className = "fa-solid fa-play";
-        label.innerText = "Reprendre le flux";
+        btn.className = "w-full py-2 px-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer";
+        icon.className = "fa-solid fa-play text-[10px]";
+        label.innerText = "Reprendre";
       } else {
-        btn.className = "px-3.5 py-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer";
-        icon.className = "fa-solid fa-pause";
-        label.innerText = "Mettre en pause";
+        btn.className = "w-full py-2 px-2 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer";
+        icon.className = "fa-solid fa-pause text-[10px]";
+        label.innerText = "Pause";
       }
     }
 
@@ -1781,7 +1801,7 @@ function initMap() {
             '</div>'
           : '';
 
-        return '<div class="p-5 rounded-2xl bg-white border ' + (isP3 ? 'border-rose-400 ring-1 ring-rose-200 shadow-sm' : 'border-slate-200 shadow-sm') + ' space-y-3 flex flex-col justify-between">' +
+        return '<div class="p-4 rounded-2xl bg-white border ' + (isP3 ? 'border-rose-400 ring-1 ring-rose-200 shadow-sm' : 'border-slate-200 shadow-sm') + ' space-y-3 flex flex-col justify-between">' +
           '<div class="space-y-2.5">' +
             '<div class="flex items-center justify-between border-b border-slate-100 pb-2.5">' +
               '<span class="font-bold text-slate-900 text-sm flex items-center gap-2">' +
@@ -1865,7 +1885,7 @@ function initMap() {
         ws.onopen = function() {
           if (wsStatus) {
             wsStatus.innerText = "Connecté (Live)";
-            wsStatus.className = "mono text-xs font-bold text-emerald-600";
+            wsStatus.className = "mono font-bold text-emerald-600";
           }
         };
 
@@ -1882,7 +1902,7 @@ function initMap() {
         ws.onclose = function() {
           if (wsStatus) {
             wsStatus.innerText = "Déconnecté";
-            wsStatus.className = "mono text-xs font-bold text-rose-600";
+            wsStatus.className = "mono font-bold text-rose-600";
           }
           setTimeout(connectWebSocket, 4000);
         };
@@ -1890,8 +1910,8 @@ function initMap() {
         ws.onerror = function(err) {
           console.error("Erreur WebSocket :", err);
           if (wsStatus) {
-            wsStatus.innerText = "Erreur de flux";
-            wsStatus.className = "mono text-xs font-bold text-rose-600";
+            wsStatus.innerText = "Erreur flux";
+            wsStatus.className = "mono font-bold text-rose-600";
           }
         };
       } catch (e) {
@@ -2022,12 +2042,12 @@ function initMap() {
       const cardContainer = document.getElementById('active-event-card');
       if (!cardContainer) return;
 
-      cardContainer.className = "p-5 rounded-xl border text-xs text-slate-700 transition-all " +
+      cardContainer.className = "p-4 rounded-xl border text-xs text-slate-700 transition-all " +
         (isP3 ? "border-rose-300 bg-rose-50/40 shadow-sm ring-1 ring-rose-200" : "border-slate-200 bg-white shadow-sm");
 
       cardContainer.innerHTML = 
-        '<div class="space-y-4 not-italic">' +
-          '<div class="flex items-center justify-between border-b border-slate-100 pb-3">' +
+        '<div class="space-y-3 not-italic">' +
+          '<div class="flex items-center justify-between border-b border-slate-100 pb-2.5">' +
             '<div class="flex items-center gap-2">' +
               '<span class="font-bold text-slate-900 text-sm ' + (isP3 ? 'text-rose-900' : '') + '">' + data.truck_id + ' (<span class="text-cyan-700 font-mono">' + driverRef + '</span>) &bull; ' + (data.incident || "Trafic nominal") + '</span>' +
               getPriorityBadge(priority) +
