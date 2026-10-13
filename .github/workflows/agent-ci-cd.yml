@@ -1,3 +1,4 @@
+@'
 name: CI/CD Agent IA & LLMOps Pipeline
 
 on:
@@ -7,13 +8,10 @@ on:
     branches: [ main ]
 
 permissions:
-  id-token: write   # Requis pour l'authentification OIDC vers Azure
+  id-token: write
   contents: read
 
 jobs:
-  # -------------------------------------------------------------
-  # ÉTAPE 1 : Validation du code et Sécurité (Actif)
-  # -------------------------------------------------------------
   lint-and-unit-tests:
     name: Code Quality & Unit Tests
     runs-on: ubuntu-latest
@@ -39,15 +37,11 @@ jobs:
       - name: Run Unit Tests
         run: pytest tests/unit/
 
-  # -------------------------------------------------------------
-  # ÉTAPE 2 : Évaluation des Prompts et Non-Régression LLM
-  # (Désactivé en attendant la configuration des secrets OIDC Azure sur GitHub)
-  # -------------------------------------------------------------
   llm-evaluations:
     name: Automated LLM Evaluations (AI Foundry / Evals)
     needs: lint-and-unit-tests
     runs-on: ubuntu-latest
-    if: false  # Basculer à true une fois les secrets Azure configurés
+    if: false
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -62,7 +56,6 @@ jobs:
           pip install -r requirements.txt
           pip install deepeval azure-ai-evaluation
 
-      # Connexion Azure sans mot de passe via OIDC
       - name: Azure Login via OIDC
         uses: azure/login@v2
         with:
@@ -70,7 +63,6 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      # Exécution du banc d'essai (hallucinations, conformité des schémas, garde-fous)
       - name: Run LLM Benchmarks & Evals
         env:
           AZURE_OPENAI_ENDPOINT: ${{ vars.AZURE_OPENAI_ENDPOINT }}
@@ -78,16 +70,12 @@ jobs:
         run: |
           python evals/run_evaluations.py --threshold 0.85
 
-  # -------------------------------------------------------------
-  # ÉTAPE 3 : Déploiement en Production (Soumis à validation humaine)
-  # (Désactivé en attendant la mise en place de l'environnement de production)
-  # -------------------------------------------------------------
   deploy-production:
     name: Deploy to Production
     needs: llm-evaluations
-    if: false  # Remplacer par: github.ref == 'refs/heads/main' lors de la mise en prod
+    if: false
     runs-on: ubuntu-latest
-    environment: production # Exige une approbation manuelle via GitHub Environments
+    environment: production
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -102,4 +90,4 @@ jobs:
       - name: Deploy Agent (Container App / Web App)
         run: |
           echo "Déploiement de l'image de conteneur ou du package applicatif vers Azure..."
-          # az containerapp update --name my-agent --resource-group rg-agent-prod ...
+'@ | Set-Content -Path .github\workflows\agent-ci-cd.yml -Encoding utf8
