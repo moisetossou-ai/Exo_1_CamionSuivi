@@ -1,4 +1,4 @@
-@'
+$yamlContent = @"
 name: CI/CD Agent IA & LLMOps Pipeline
 
 on:
@@ -59,14 +59,14 @@ jobs:
       - name: Azure Login via OIDC
         uses: azure/login@v2
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          client-id: `${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: `${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: `${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: Run LLM Benchmarks & Evals
         env:
-          AZURE_OPENAI_ENDPOINT: ${{ vars.AZURE_OPENAI_ENDPOINT }}
-          AZURE_OPENAI_DEPLOYMENT_NAME: ${{ vars.AZURE_OPENAI_DEPLOYMENT_NAME }}
+          AZURE_OPENAI_ENDPOINT: `${{ vars.AZURE_OPENAI_ENDPOINT }}
+          AZURE_OPENAI_DEPLOYMENT_NAME: `${{ vars.AZURE_OPENAI_DEPLOYMENT_NAME }}
         run: |
           python evals/run_evaluations.py --threshold 0.85
 
@@ -83,11 +83,13 @@ jobs:
       - name: Azure Login via OIDC
         uses: azure/login@v2
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          client-id: `${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: `${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: `${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: Deploy Agent (Container App / Web App)
         run: |
-          echo "Déploiement de l'image de conteneur ou du package applicatif vers Azure..."
-'@ | Set-Content -Path .github\workflows\agent-ci-cd.yml -Encoding utf8
+          echo "Deploiement de l'image de conteneur ou du package applicatif vers Azure..."
+"@
+
+[System.IO.File]::WriteAllText("$PWD\.github\workflows\agent-ci-cd.yml", $yamlContent, [System.Text.UTF8Encoding]::new($false))
