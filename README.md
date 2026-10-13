@@ -4,11 +4,16 @@ Système d'arbitrage autonome de flotte de transport connecté à Microsoft Fabr
 
 ---
 
-## 1. Prérequis Système
+## 1. Prérequis
 
-* **Python 3.11** impératif (support natif de `datetime.UTC` et typage moderne).
-* **Azure CLI** (`az login`) pour l'authentification Entra ID silencieuse sur Microsoft Fabric KQL.
-* Accès à une ressource Azure OpenAI (ou passerelle Azure APIM).
+### Environnement local
+- **Python 3.11** impératif (support natif de `datetime.UTC`, typage moderne et compatibilité des binaires C).
+- **Azure CLI** (`az`) installé sur le poste pour l'authentification Entra ID silencieuse via `DefaultAzureCredential`.
+
+### Infrastructure Cloud (Microsoft Fabric & Azure)
+- **Espace de travail Microsoft Fabric** avec un **Eventstream** actif configuré en sortie AMQP (compatible Event Hubs).
+- **Microsoft Fabric KQL Database (Eventhouse)** opérationnelle, avec les droits de lecture/écriture attribués au compte Entra ID utilisé.
+- **Passerelle Azure API Management (APIM)** ou ressource **Azure OpenAI** déployée avec le modèle GPT cible configuré et accessible.
 
 ---
 
@@ -33,54 +38,3 @@ source .venv/bin/activate
 # Installer les dépendances
 pip install --upgrade pip
 pip install -r requirements.txt
-```
-
----
-
-## 3. Configuration de l'environnement (`.env`)
-
-Créez un fichier `.env` à la racine en vous basant sur la structure suivante (**ne committez jamais vos clés secrètes sur GitHub**) :
-
-```ini
-# --- Azure OpenAI / APIM Gateway ---
-AZURE_APIM_ENDPOINT=https://<votre-apim>.azure-api.net/<api-name>
-AZURE_OPENAI_DEPLOYMENT=<votre-deployment-gpt>
-AZURE_OPENAI_API_VERSION=2024-08-01-preview
-AZURE_APIM_SUBSCRIPTION_KEY=<votre-cle-apim>
-
-# --- Microsoft Fabric Eventstream (Consumer AMQP) ---
-FABRIC_CONSUMER_CONNECTION_STRING="Endpoint=sb://<hub>.servicebus.windows.net/;..."
-FABRIC_CONSUMER_EVENTHUB_NAME="<nom-de-l-eventhub>"
-FABRIC_CONSUMER_GROUP="<consumer-group>"
-
-# --- Microsoft Fabric KQL Database ---
-FABRIC_KQL_QUERY_URI=https://<cluster>.kusto.fabric.microsoft.com
-FABRIC_KQL_DATABASE_NAME=<nom-database-kql>
-USE_DEFAULT_AZURE_CREDENTIAL=true
-```
-
----
-
-## 4. Démarrage de l'Application
-
-### A. Connexion Azure (une seule fois)
-Pour éviter toute invite de connexion interactive répétée dans le navigateur :
-```bash
-az login
-```
-
-### B. Contrôle Qualité (Linter Ruff)
-```bash
-ruff check .
-```
-
-### C. Lancement du Serveur de Contrôle (FastAPI + WebSocket)
-```bash
-uvicorn main:app --reload
-```
-L'interface et l'API sont accessibles sur : **`http://127.0.0.1:8000`**
-
-### D. Lancement du Consommateur Autonome (Optionnel / Dédié)
-```bash
-python fabric_agent_consumer.py
-```
