@@ -72,7 +72,7 @@ jobs:
   deploy-production:
     name: Deploy to Production
     needs: llm-evaluations
-    if: false
+    if: true
     runs-on: ubuntu-latest
     environment: production
     steps:
