@@ -1,7 +1,19 @@
+# Fichiers d'environnement et secrets
 .env
+.env.local
+
+# Environnement virtuel Python
 .venv/
+venv/
+ENV/
+
+# Fichiers de cache et compilation Python
 __pycache__/
-*.pyc
+*.py[cod]
+
+# Base de données locale et fichiers de transaction SQLite (WAL)
 production_state.db*
-*.xlsx
-*.jpeg
+
+# Fichiers système
+.DS_Store
+Thumbs.db
