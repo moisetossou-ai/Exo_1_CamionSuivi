@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   # -------------------------------------------------------------
-  # ÉTAPE 1 : Validation du code et Sécurité
+  # ÉTAPE 1 : Validation du code et Sécurité (Actif)
   # -------------------------------------------------------------
   lint-and-unit-tests:
     name: Code Quality & Unit Tests
@@ -41,11 +41,13 @@ jobs:
 
   # -------------------------------------------------------------
   # ÉTAPE 2 : Évaluation des Prompts et Non-Régression LLM
+  # (Désactivé en attendant la configuration des secrets OIDC Azure sur GitHub)
   # -------------------------------------------------------------
   llm-evaluations:
     name: Automated LLM Evaluations (AI Foundry / Evals)
     needs: lint-and-unit-tests
     runs-on: ubuntu-latest
+    if: false  # Basculer à true une fois les secrets Azure configurés
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -78,11 +80,12 @@ jobs:
 
   # -------------------------------------------------------------
   # ÉTAPE 3 : Déploiement en Production (Soumis à validation humaine)
+  # (Désactivé en attendant la mise en place de l'environnement de production)
   # -------------------------------------------------------------
   deploy-production:
     name: Deploy to Production
     needs: llm-evaluations
-    if: github.ref == 'refs/heads/main'
+    if: false  # Remplacer par: github.ref == 'refs/heads/main' lors de la mise en prod
     runs-on: ubuntu-latest
     environment: production # Exige une approbation manuelle via GitHub Environments
     steps:
