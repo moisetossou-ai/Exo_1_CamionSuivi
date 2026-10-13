@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Documentation d'Architecture • Supervision Logistique Multi-Agent Fabric</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+    body { font-family: 'Plus Jakarta Sans', sans-serif; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-track { background: #030712; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: #1f2937; border-radius: 9999px; }
+    html { scroll-behavior: smooth; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col custom-scroll selection:bg-cyan-500/30 selection:text-cyan-200">
+
+  <!-- Header & Navigation -->
+  <header class="border-b border-slate-800/80 bg-slate-900/90 backdrop-blur sticky top-0 z-50 px-6 py-4">
+    <div class="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-2xl bg-gradient-to-tr from-cyan-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-cyan-500/20 shrink-0">
+          <i class="fa-solid fa-layer-group text-white text-xl"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg font-bold text-white tracking-tight">Dossier d'Architecture Système</h1>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-cyan-950/80 text-cyan-400 border border-cyan-800/60">
+              <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping"></span>
+              Microsoft Fabric &bull; Azure AI
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">Plateforme de Supervision Logistique IA Multi-Agent en Temps Réel &bull; Projet <code>Exo_1_CamionSuivi</code></p>
+        </div>
+      </div>
+
+      <nav class="flex items-center gap-2 bg-slate-950/80 p-1.5 rounded-xl border border-slate-800 text-xs font-semibold">
+        <a href="#repartition" class="px-3 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition flex items-center gap-1.5">
+          <i class="fa-solid fa-table-list text-cyan-400"></i> Répartition
+        </a>
+        <a href="#fichiers" class="px-3 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition flex items-center gap-1.5">
+          <i class="fa-solid fa-file-code text-indigo-400"></i> Fichiers
+        </a>
+        <a href="#phases" class="px-3 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition flex items-center gap-1.5">
+          <i class="fa-solid fa-bars-progress text-emerald-400"></i> 6 Phases
+        </a>
+        <a href="#env" class="px-3 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition flex items-center gap-1.5">
+          <i class="fa-solid fa-key text-amber-400"></i> Clés &amp; .env
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Bannière Introduction -->
+  <section class="border-b border-slate-800/60 bg-gradient-to-b from-slate-900/60 to-slate-950 px-6 py-10">
+    <div class="max-w-7xl mx-auto space-y-4">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-indigo-950/70 border border-indigo-800/60 text-indigo-300 text-xs font-mono">
+        <i class="fa-solid fa-microchip"></i> Architecture Multi-Agent Événementielle (Event-Driven)
+      </div>
+      <h2 class="text-3xl font-extrabold text-white tracking-tight sm:text-4xl">
+        Cartographie Complète de l'Écosystème Logistique
+      </h2>
+      <p class="text-slate-400 text-sm max-w-4xl leading-relaxed">
+        Ce document regroupe la cartographie exhaustive des <strong>23 fichiers et dossiers</strong> composant le pipeline de supervision industrielle. 
+        Il décrit la chaîne de valeur complète : de la capture des signaux IoT et de la transcription vocale chauffeur (STT), à l'ingestion Fabric Eventstream, la persistance transactionnelle SQLite WAL, le raisonnement multimodal par LangGraph et Azure OpenAI (<code class="text-indigo-300">gpt-5-mini</code>), jusqu'au pilotage humain par boucle HITL.
+      </p>
+
+      <!-- KPI Bar -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4">
+        <div class="p-4 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1">
+          <div class="text-xs text-slate-400">Fichiers Recensés</div>
+          <div class="text-2xl font-bold text-white mono">23 éléments</div>
+          <div class="text-[11px] text-emerald-400 flex items-center gap-1">
+            <i class="fa-solid fa-check"></i> 100% inventoriés
+          </div>
+        </div>
+        <div class="p-4 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1">
+          <div class="text-xs text-slate-400">Partitions AMQP</div>
+          <div class="text-2xl font-bold text-cyan-400 mono">P0 &rarr; P3</div>
+          <div class="text-[11px] text-slate-500">Fabric Eventstream</div>
+        </div>
+        <div class="p-4 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1">
+          <div class="text-xs text-slate-400">Agents Décisionnels</div>
+          <div class="text-2xl font-bold text-indigo-400 mono">4 Nœuds</div>
+          <div class="text-[11px] text-slate-500">LangGraph Pipeline</div>
+        </div>
+        <div class="p-4 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1">
+          <div class="text-xs text-slate-400">Persistance &amp; Résilience</div>
+          <div class="text-2xl font-bold text-amber-400 mono">SQLite WAL</div>
+          <div class="text-[11px] text-slate-500">Checkpoints &amp; HITL</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Section 1 : Tableau Synthétique de Répartition -->
+  <section id="repartition" class="max-w-7xl mx-auto px-6 py-12 w-full space-y-6">
+    <div class="flex items-center justify-between border-b border-slate-800 pb-4">
+      <div>
+        <h3 class="text-xl font-bold text-white flex items-center gap-2.5">
+          <i class="fa-solid fa-table-list text-cyan-400"></i> Répartition des fichiers dans la documentation
+        </h3>
+        <p class="text-xs text-slate-400 mt-1">Classification fonctionnelle par rôle et criticité opérationnelle.</p>
+      </div>
+      <span class="mono text-xs px-3 py-1 rounded-full bg-slate-900 text-slate-400 border border-slate-800">4 Catégories Clés</span>
+    </div>
+
+    <div class="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/50 shadow-xl">
+      <table class="w-full text-left text-sm text-slate-300">
+        <thead class="bg-slate-950/80 text-xs text-slate-400 uppercase font-mono border-b border-slate-800">
+          <tr>
+            <th class="py-4 px-6 w-1/4">Catégorie</th>
+            <th class="py-4 px-6 w-1/3">Fichiers recensés</th>
+            <th class="py-4 px-6 w-5/12">Description &amp; Statut</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-800/70">
+          <!-- Catégorie 1 -->
+          <tr class="hover:bg-slate-900/70 transition">
+            <td class="py-4 px-6 align-top">
+              <div class="font-bold text-white flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0 shadow-[0_0_8px_#34d399]"></span>
+                Production &amp; Runtime Actif
+              </div>
+              <span class="text-[11px] text-emerald-400/90 font-mono mt-1 block">Cœur Opérationnel</span>
+            </td>
+            <td class="py-4 px-6 align-top font-mono text-xs">
+              <div class="flex flex-wrap gap-1.5">
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-cyan-300">main.py</span>
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-cyan-300">agent_graph.py</span>
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-cyan-300">fabric_realtime_simulator.py</span>
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-cyan-300">fabric_kql_service.py</span>
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-cyan-300">state_store.py</span>
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-cyan-300">tour_de_controle_live_agent.html</span>
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-cyan-300">production_state.db</span>
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-cyan-300">.env</span>
+              </div>
+            </td>
+            <td class="py-4 px-6 text-xs text-slate-300 leading-relaxed">
+              <strong class="text-white">Le cœur opérationnel du système :</strong> ingestion AMQP Fabric Eventstream, graphe décisionnel LangGraph, résilience SQLite WAL, restitution vocale Web Speech API et audit KQL.
+            </td>
+          </tr>
+
+          <!-- Catégorie 2 -->
+          <tr class="hover:bg-slate-900/70 transition">
+            <td class="py-4 px-6 align-top">
+              <div class="font-bold text-white flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 shrink-0 shadow-[0_0_8px_#38bdf8]"></span>
+                Automatisation, Outils &amp; Tests
+              </div>
+              <span class="text-[11px] text-cyan-400/90 font-mono mt-1 block">Outillage &amp; Support</span>
+            </td>
+            <td class="py-4 px-6 align-top font-mono text-xs">
+              <div class="flex flex-wrap gap-1.5">
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-300">start_tour.ps1</span>
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-300">lancer.txt</span>
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-300">run_multi_agent_arbitration.py</span>
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-300">requirements.txt</span>
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-300">Schmé de la tour.jpeg</span>
+              </div>
+            </td>
+            <td class="py-4 px-6 text-xs text-slate-300 leading-relaxed">
+              <strong class="text-white">L'outillage d'exploitation et de validation :</strong> script de démarrage en un clic, mémos de commandes shell, tests unitaires du graphe LangGraph hors flux et support visuel de l'architecture.
+            </td>
+          </tr>
+
+          <!-- Catégorie 3 -->
+          <tr class="hover:bg-slate-900/70 transition">
+            <td class="py-4 px-6 align-top">
+              <div class="font-bold text-white flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0 shadow-[0_0_8px_#f59e0b]"></span>
+                Modules Utilitaires &amp; Historique
+              </div>
+              <span class="text-[11px] text-amber-400/90 font-mono mt-1 block">Prototypes &amp; R&amp;D</span>
+            </td>
+            <td class="py-4 px-6 align-top font-mono text-xs">
+              <div class="flex flex-wrap gap-1.5">
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-400">logistics_services.py</span>
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-400">logistics_tools.py</span>
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-400">stream_generator.py</span>
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-400">fabric_producer.py</span>
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-400">fabric_agent_consumer.py</span>
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-400">agent_core.py</span>
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-400">agent_core_ols.py</span>
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-400">main_old.py</span>
+              </div>
+            </td>
+            <td class="py-4 px-6 text-xs text-slate-300 leading-relaxed">
+              <strong class="text-white">La traçabilité et l'évolution du projet :</strong> prototypes initiaux, anciennes versions des agents avant LangGraph et modules utilitaires créés lors des premières itérations de dev.
+            </td>
+          </tr>
+
+          <!-- Catégorie 4 -->
+          <tr class="hover:bg-slate-900/70 transition">
+            <td class="py-4 px-6 align-top">
+              <div class="font-bold text-white flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-purple-400 shrink-0 shadow-[0_0_8px_#c084fc]"></span>
+                Environnement Système
+              </div>
+              <span class="text-[11px] text-purple-400/90 font-mono mt-1 block">Runtime Python</span>
+            </td>
+            <td class="py-4 px-6 align-top font-mono text-xs">
+              <div class="flex flex-wrap gap-1.5">
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-purple-300">.venv</span>
+                <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-purple-300">__pycache__</span>
+              </div>
+            </td>
+            <td class="py-4 px-6 text-xs text-slate-300 leading-relaxed">
+              <strong class="text-white">Environnement virtuel et cache d'exécution :</strong> environnement virtuel Python isolé avec dépendances précompilées et bytecode compilé pour des performances optimales.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Section 2 : Détail des Fichiers Clés et Interactions -->
+  <section id="fichiers" class="max-w-7xl mx-auto px-6 py-12 w-full space-y-6">
+    <div class="flex items-center justify-between border-b border-slate-800 pb-4">
+      <div>
+        <h3 class="text-xl font-bold text-white flex items-center gap-2.5">
+          <i class="fa-solid fa-code-fork text-indigo-400"></i> Fiche d'Identité Technique des Composants Actifs
+        </h3>
+        <p class="text-xs text-slate-400 mt-1">Rôles, interfaces I/O, dépendances et interactions croisées.</p>
+      </div>
+      <span class="mono text-xs px-3 py-1 rounded-full bg-slate-900 text-indigo-400 border border-slate-800">Runtime Orchestration</span>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+      
+      <!-- Carte main.py -->
+      <div class="p-6 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-4 hover:border-slate-700 transition">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-lg bg-emerald-950 border border-emerald-700/60 flex items-center justify-center text-emerald-400 font-mono text-xs font-bold">PY</div>
+            <div>
+              <h4 class="font-bold text-white text-sm mono">main.py</h4>
+              <span class="text-[11px] text-emerald-400">Serveur API &bull; Consumer AMQP &bull; Passerelle WS</span>
+            </div>
+          </div>
+          <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-950 text-slate-400 border border-slate-800">Étape 2 (Serveur)</span>
+        </div>
+        <p class="text-xs text-slate-300 leading-relaxed">
+          Point d'entrée serveur utilisant <strong>FastAPI</strong>. Il démarre la tâche de fond asynchrone écoutant les partitions Fabric Eventstream (P0..P3), gère les offsets de reprise dans SQLite, invoque le pipeline LangGraph et diffuse les événements enrichis aux clients web via WebSockets.
+        </p>
+        <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-1.5 text-xs">
+          <div class="text-slate-400"><strong class="text-white">Interactions :</strong> Appelle <code class="text-indigo-300">agent_graph.py</code>, lit/écrit dans <code class="text-indigo-300">state_store.py</code>, persiste dans <code class="text-indigo-300">fabric_kql_service.py</code> lors de la validation HITL.</div>
+          <div class="text-slate-400"><strong class="text-white">Service Microsoft :</strong> Azure Event Hubs (AMQP Consumer), Fabric Eventstream.</div>
+        </div>
+      </div>
+
+      <!-- Carte agent_graph.py -->
+      <div class="p-6 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-4 hover:border-slate-700 transition">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-lg bg-indigo-950 border border-indigo-700/60 flex items-center justify-center text-indigo-400 font-mono text-xs font-bold">AI</div>
+            <div>
+              <h4 class="font-bold text-white text-sm mono">agent_graph.py</h4>
+              <span class="text-[11px] text-indigo-400">Graphe LangGraph Multi-Agent</span>
+            </div>
+          </div>
+          <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-950 text-slate-400 border border-slate-800">Étape 2 (Pipeline)</span>
+        </div>
+        <p class="text-xs text-slate-300 leading-relaxed">
+          Définit le cycle décisionnel sous forme de StateGraph : <strong>1. Monitor</strong> (filtre local de seuil), <strong>2. Dispatcher</strong> (contrôle RSE), <strong>3. Router</strong> (contrôle capacités quai et tarifs), et <strong>4. Supervisor</strong> (arbitrage cognitif par <code class="text-indigo-300">gpt-5-mini</code> sur la voix et les clauses de contrat).
+        </p>
+        <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-1.5 text-xs">
+          <div class="text-slate-400"><strong class="text-white">Interactions :</strong> Appelle <code class="text-indigo-300">fabric_kql_service.py</code> pour requêter KQL et historiser la décision d'audit automatique.</div>
+          <div class="text-slate-400"><strong class="text-white">Service Microsoft :</strong> Azure OpenAI / AI Foundry (<code class="text-indigo-300">gpt-5-mini</code>), Azure API Management (APIM).</div>
+        </div>
+      </div>
+
+      <!-- Carte fabric_realtime_simulator.py -->
+      <div class="p-6 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-4 hover:border-slate-700 transition">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-lg bg-cyan-950 border border-cyan-700/60 flex items-center justify-center text-cyan-400 font-mono text-xs font-bold">IOT</div>
+            <div>
+              <h4 class="font-bold text-white text-sm mono">fabric_realtime_simulator.py</h4>
+              <span class="text-[11px] text-cyan-400">Générateur Télématique &amp; Voix STT</span>
+            </div>
+          </div>
+          <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-950 text-slate-400 border border-slate-800">Étape 3 (Producteur)</span>
+        </div>
+        <p class="text-xs text-slate-300 leading-relaxed">
+          Simulateur IoT avancé pour les 4 camions de la flotte. Génère en continu des événements JSON complets comprenant l'état de roulage, les dérives horaires, des messages vocaux radios du chauffeur retranscrits par STT et des clauses contractuelles d'entrepôt, envoyés dans Fabric Eventstream.
+        </p>
+        <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-1.5 text-xs">
+          <div class="text-slate-400"><strong class="text-white">Interactions :</strong> Émetteur autonome vers Microsoft Fabric via AMQP.</div>
+          <div class="text-slate-400"><strong class="text-white">Service Microsoft :</strong> Microsoft Fabric Eventstream (Custom Endpoint AMQP).</div>
+        </div>
+      </div>
+
+      <!-- Carte fabric_kql_service.py -->
+      <div class="p-6 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-4 hover:border-slate-700 transition">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-lg bg-purple-950 border border-purple-700/60 flex items-center justify-center text-purple-400 font-mono text-xs font-bold">KQL</div>
+            <div>
+              <h4 class="font-bold text-white text-sm mono">fabric_kql_service.py</h4>
+              <span class="text-[11px] text-purple-400">Client Kusto &amp; Streaming Ingestion</span>
+            </div>
+          </div>
+          <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-950 text-slate-400 border border-slate-800">Étape 2 (Connecteur)</span>
+        </div>
+        <p class="text-xs text-slate-300 leading-relaxed">
+          Implémente le SDK officiel <code class="text-purple-300">azure-kusto-data</code> et <code class="text-purple-300">azure-kusto-ingest</code>. Exécute les fonctions stockées KQL (<code class="text-purple-300">CheckDriverRSE</code>, <code class="text-purple-300">CheckWarehouseDock</code>) et écrit à chaud les arbitrages via streaming DataFrame dans <code class="text-purple-300">AgentDecisionsAudit</code>.
+        </p>
+        <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-1.5 text-xs">
+          <div class="text-slate-400"><strong class="text-white">Interactions :</strong> Fournit les fonctions de lecture et d'écriture à <code class="text-indigo-300">agent_graph.py</code> et <code class="text-indigo-300">main.py</code>.</div>
+          <div class="text-slate-400"><strong class="text-white">Service Microsoft :</strong> Microsoft Fabric Eventhouse (Base de données KQL).</div>
+        </div>
+      </div>
+
+      <!-- Carte state_store.py -->
+      <div class="p-6 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-4 hover:border-slate-700 transition">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-lg bg-amber-950 border border-amber-700/60 flex items-center justify-center text-amber-400 font-mono text-xs font-bold">SQL</div>
+            <div>
+              <h4 class="font-bold text-white text-sm mono">state_store.py</h4>
+              <span class="text-[11px] text-amber-400">Persistance SQLite Transactionnelle</span>
+            </div>
+          </div>
+          <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-950 text-slate-400 border border-slate-800">Étape 2 (Résilience)</span>
+        </div>
+        <p class="text-xs text-slate-300 leading-relaxed">
+          Gère la persistance locale dans <code class="text-amber-300">production_state.db</code> configurée en mode WAL (<strong class="text-white">Write-Ahead Logging</strong>). Mémorise les offsets de chaque partition (Seq Num) pour éviter tout doublon après redémarrage et conserve l'état des dossiers HITL non arbitrés.
+        </p>
+        <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-1.5 text-xs">
+          <div class="text-slate-400"><strong class="text-white">Interactions :</strong> Utilisé par <code class="text-indigo-300">main.py</code> pour les checkpoints et la restauration F5 du front-end.</div>
+          <div class="text-slate-400"><strong class="text-white">Service Microsoft :</strong> Complément ou repli local au BlobCheckpointStore Azure.</div>
+        </div>
+      </div>
+
+      <!-- Carte tour_de_controle_live_agent.html -->
+      <div class="p-6 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-4 hover:border-slate-700 transition">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-lg bg-rose-950 border border-rose-700/60 flex items-center justify-center text-rose-400 font-mono text-xs font-bold">UI</div>
+            <div>
+              <h4 class="font-bold text-white text-sm mono">tour_de_controle_live_agent.html</h4>
+              <span class="text-[11px] text-rose-400">Interface Web Temps Réel</span>
+            </div>
+          </div>
+          <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-950 text-slate-400 border border-slate-800">Étape 4 (Front-End)</span>
+        </div>
+        <p class="text-xs text-slate-300 leading-relaxed">
+          Dashboard interactif moderne (Tailwind CSS, FontAwesome) connecté en WebSocket. Il intègre le suivi séquentiel des 6 phases avec allumage progressif, l'écoute de la voix par synthèse vocale Web Speech API, la file d'arbitrage HITL et la traçabilité FinOps en direct.
+        </p>
+        <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-1.5 text-xs">
+          <div class="text-slate-400"><strong class="text-white">Interactions :</strong> Échange bidirectionnel avec <code class="text-indigo-300">main.py</code> (/ws, /api/state, /api/hitl/resolve).</div>
+          <div class="text-slate-400"><strong class="text-white">Fonctionnalité Clé :</strong> Synthèse vocale embarquée sans dépendance audio externe.</div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- Section 3 : Ordre Séquentiel d'Exécution et Phases -->
+  <section id="phases" class="max-w-7xl mx-auto px-6 py-12 w-full space-y-8">
+    <div class="flex items-center justify-between border-b border-slate-800 pb-4">
+      <div>
+        <h3 class="text-xl font-bold text-white flex items-center gap-2.5">
+          <i class="fa-solid fa-bars-progress text-emerald-400"></i> Ordre d'Exécution &bull; Cycle de Vie d'un Événement
+        </h3>
+        <p class="text-xs text-slate-400 mt-1">Les 6 étapes traitées une par une sur chaque signal télématique reçu.</p>
+      </div>
+      <span class="mono text-xs px-3 py-1 rounded-full bg-slate-900 text-emerald-400 border border-slate-800">Pipeline Temps Réel</span>
+    </div>
+
+    <!-- Stepper 6 Phases -->
+    <div class="relative border-l-2 border-slate-800 ml-4 sm:ml-8 space-y-8">
+      
+      <!-- Phase 1 -->
+      <div class="relative pl-6 sm:pl-8 group">
+        <div class="absolute -left-[17px] top-1.5 w-8 h-8 rounded-full bg-slate-900 border-2 border-cyan-400 flex items-center justify-center text-cyan-400 font-bold text-xs shadow-[0_0_10px_#06b6d4]">1</div>
+        <div class="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5">
+          <div class="flex items-center justify-between">
+            <h4 class="text-sm font-bold text-white">Ingestion AMQP Fabric Eventstream (GPS + Audio STT)</h4>
+            <span class="mono text-[10px] px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800">Télémétrie</span>
+          </div>
+          <p class="text-xs text-slate-300">
+            Le simulateur <code class="text-cyan-300">fabric_realtime_simulator.py</code> injecte une trame JSON enrichie sur Microsoft Fabric Eventstream. La fonction <code class="text-cyan-300">on_event</code> de <code class="text-cyan-300">main.py</code> réceptionne le paquet sur une partition (P0 à P3), extrait le retard, l'axe, la note contractuelle et la transcription vocale chauffeur.
+          </p>
+        </div>
+      </div>
+
+      <!-- Phase 2 -->
+      <div class="relative pl-6 sm:pl-8 group">
+        <div class="absolute -left-[17px] top-1.5 w-8 h-8 rounded-full bg-slate-900 border-2 border-cyan-400 flex items-center justify-center text-cyan-400 font-bold text-xs">2</div>
+        <div class="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5">
+          <div class="flex items-center justify-between">
+            <h4 class="text-sm font-bold text-white">Agent Monitor (Détection Retard &amp; Signal Vocal)</h4>
+            <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-950 text-slate-400 border border-slate-800">Filtre 0 Token</span>
+          </div>
+          <p class="text-xs text-slate-300">
+            Premier nœud de <code class="text-indigo-300">agent_graph.py</code>. Il applique un filtre déterministe local : si le retard est inférieur à 15 minutes et qu'aucun message vocal d'urgence n'est transmis, le dossier est résolu immédiatement en local sans consommer de tokens d'API.
+          </p>
+        </div>
+      </div>
+
+      <!-- Phase 3 -->
+      <div class="relative pl-6 sm:pl-8 group">
+        <div class="absolute -left-[17px] top-1.5 w-8 h-8 rounded-full bg-slate-900 border-2 border-indigo-400 flex items-center justify-center text-indigo-400 font-bold text-xs shadow-[0_0_10px_#6366f1]">3</div>
+        <div class="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5">
+          <div class="flex items-center justify-between">
+            <h4 class="text-sm font-bold text-white">Agent Dispatcher (Contrôle Réglementaire RSE via KQL)</h4>
+            <span class="mono text-[10px] px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-800">Conformité RSE</span>
+          </div>
+          <p class="text-xs text-slate-300">
+            Interrogation de Microsoft Fabric Eventhouse via la fonction KQL <code class="text-indigo-300">CheckDriverRSE()</code> sur la vue <code class="text-indigo-300">CurrentDriverState</code>. L'agent évalue si le chauffeur doit impérativement effectuer sa coupure légale de 45 minutes, impactant l'heure d'arrivée réelle (ETA).
+          </p>
+        </div>
+      </div>
+
+      <!-- Phase 4 -->
+      <div class="relative pl-6 sm:pl-8 group">
+        <div class="absolute -left-[17px] top-1.5 w-8 h-8 rounded-full bg-slate-900 border-2 border-indigo-400 flex items-center justify-center text-indigo-400 font-bold text-xs">4</div>
+        <div class="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5">
+          <div class="flex items-center justify-between">
+            <h4 class="text-sm font-bold text-white">Agent Router (Capacité Quais WMS &amp; Tarifs de Dépassement)</h4>
+            <span class="mono text-[10px] px-2 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800">WMS &amp; Pénalités</span>
+          </div>
+          <p class="text-xs text-slate-300">
+            Exécution de la fonction KQL <code class="text-purple-300">CheckWarehouseDock()</code>. L'agent vérifie la disponibilité des quais à destination, l'heure de clôture de l'entrepôt et calcule le surcoût théorique par minute ou tranche horaire de retard.
+          </p>
+        </div>
+      </div>
+
+      <!-- Phase 5 -->
+      <div class="relative pl-6 sm:pl-8 group">
+        <div class="absolute -left-[17px] top-1.5 w-8 h-8 rounded-full bg-slate-900 border-2 border-purple-400 flex items-center justify-center text-purple-400 font-bold text-xs shadow-[0_0_10px_#a855f7]">5</div>
+        <div class="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5">
+          <div class="flex items-center justify-between">
+            <h4 class="text-sm font-bold text-white">Agent Supervisor (Raisonnement Cognitif LLM sur Voix &amp; Texte)</h4>
+            <span class="mono text-[10px] px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800">IA gpt-5-mini</span>
+          </div>
+          <p class="text-xs text-slate-300">
+            L'arbitre central invoque Azure OpenAI (<code class="text-purple-300">gpt-5-mini</code>). Il analyse conjointement la transcription vocale (ex. alerte groupe frigorifique en panne à +7°C) et les clauses de l'entrepôt (ex. exonération intempéries ou obligation de rupture de chaîne du froid). Il arbitre le coût réel et décide s'il faut escalader en alerte humaine.
+          </p>
+        </div>
+      </div>
+
+      <!-- Phase 6 -->
+      <div class="relative pl-6 sm:pl-8 group">
+        <div class="absolute -left-[17px] top-1.5 w-8 h-8 rounded-full bg-slate-900 border-2 border-emerald-400 flex items-center justify-center text-emerald-400 font-bold text-xs shadow-[0_0_10px_#34d399]">6</div>
+        <div class="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5">
+          <div class="flex items-center justify-between">
+            <h4 class="text-sm font-bold text-white">Gouvernance, Audit KQL &amp; Boucle Humaine (HITL)</h4>
+            <span class="mono text-[10px] px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">Audit &amp; Traçabilité</span>
+          </div>
+          <p class="text-xs text-slate-300">
+            Écriture streaming de la décision dans la table Fabric KQL <code class="text-emerald-300">AgentDecisionsAudit</code>. Si le dossier exige une action humaine (<code class="text-amber-300">requires_hitl=True</code>), il est persisté dans SQLite (<code class="text-amber-300">production_state.db</code>) et affiché dans la file d'attente du dashboard. La validation finale de l'exploitant réécrit un statut <code class="text-emerald-300">HUMAN_APPROVED</code> dans KQL.
+          </p>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- Section 4 : Guide des Clés, Configuration et Portails -->
+  <section id="env" class="max-w-7xl mx-auto px-6 py-12 w-full space-y-6">
+    <div class="flex items-center justify-between border-b border-slate-800 pb-4">
+      <div>
+        <h3 class="text-xl font-bold text-white flex items-center gap-2.5">
+          <i class="fa-solid fa-key text-amber-400"></i> Répertoire des Clés, Identifiants &amp; Variables .env
+        </h3>
+        <p class="text-xs text-slate-400 mt-1">Où trouver chaque paramètre de configuration dans les portails Microsoft.</p>
+      </div>
+      <span class="mono text-xs px-3 py-1 rounded-full bg-slate-900 text-amber-300 border border-slate-800">Configuration Cloud</span>
+    </div>
+
+    <div class="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/50 shadow-xl">
+      <table class="w-full text-left text-sm text-slate-300">
+        <thead class="bg-slate-950/80 text-xs text-slate-400 uppercase font-mono border-b border-slate-800">
+          <tr>
+            <th class="py-4 px-6 w-1/4">Variable dans le .env</th>
+            <th class="py-4 px-6 w-1/3">Service &amp; Rôle</th>
+            <th class="py-4 px-6 w-5/12">Où trouver la clé / valeur dans le Portail</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-800/70 font-mono text-xs">
+          <tr class="hover:bg-slate-900/70 transition">
+            <td class="py-3.5 px-6 font-bold text-cyan-300">FABRIC_EVENTSTREAM_CONNECTION_STRING</td>
+            <td class="py-3.5 px-6 text-slate-300 font-sans">Chaîne de connexion AMQP du flux Eventstream</td>
+            <td class="py-3.5 px-6 text-slate-400 font-sans">Portail Microsoft Fabric &rarr; Workspace &rarr; Ouvrir l'Eventstream &rarr; Cliquer sur le bloc <strong>Custom Endpoint</strong> &rarr; Clés de connexion (Primary Key Connection String).</td>
+          </tr>
+          <tr class="hover:bg-slate-900/70 transition">
+            <td class="py-3.5 px-6 font-bold text-cyan-300">FABRIC_EVENTSTREAM_NAME</td>
+            <td class="py-3.5 px-6 text-slate-300 font-sans">Nom de l'Event Hub cible dans l'Eventstream</td>
+            <td class="py-3.5 px-6 text-slate-400 font-sans">Visible dans les propriétés du Custom Endpoint (ex: <code>es_..._eventhub</code>).</td>
+          </tr>
+          <tr class="hover:bg-slate-900/70 transition">
+            <td class="py-3.5 px-6 font-bold text-purple-300">KUSTO_CLUSTER_URI</td>
+            <td class="py-3.5 px-6 text-slate-300 font-sans">URL de l'Eventhouse KQL pour les requêtes</td>
+            <td class="py-3.5 px-6 text-slate-400 font-sans">Portail Microsoft Fabric &rarr; Workspace &rarr; Ouvrir l'Eventhouse &rarr; Base de données KQL &rarr; Panneau latéral droit <strong>Détails</strong> &rarr; <em>Query URI</em> (ex: <code>https://...kusto.fabric.microsoft.com</code>).</td>
+          </tr>
+          <tr class="hover:bg-slate-900/70 transition">
+            <td class="py-3.5 px-6 font-bold text-purple-300">KUSTO_DATABASE_NAME</td>
+            <td class="py-3.5 px-6 text-slate-300 font-sans">Nom de la base KQL de destination</td>
+            <td class="py-3.5 px-6 text-slate-400 font-sans">Nom exact de ta base KQL créée dans l'Eventhouse (ex: <code>CamionSuivi_Eventhouse</code>).</td>
+          </tr>
+          <tr class="hover:bg-slate-900/70 transition">
+            <td class="py-3.5 px-6 font-bold text-emerald-300">AZURE_TENANT_ID</td>
+            <td class="py-3.5 px-6 text-slate-300 font-sans">ID de l'annuaire Microsoft Entra (Azure AD)</td>
+            <td class="py-3.5 px-6 text-slate-400 font-sans">Portail Azure (portal.azure.com) &rarr; Microsoft Entra ID &rarr; Page de Vue d'ensemble &rarr; <em>ID de locataire (Tenant ID)</em>.</td>
+          </tr>
+          <tr class="hover:bg-slate-900/70 transition">
+            <td class="py-3.5 px-6 font-bold text-emerald-300">AZURE_CLIENT_ID</td>
+            <td class="py-3.5 px-6 text-slate-300 font-sans">ID de l'Application Service Principal (App Reg)</td>
+            <td class="py-3.5 px-6 text-slate-400 font-sans">Portail Azure &rarr; Microsoft Entra ID &rarr; Inscriptions d'applications &rarr; Ton App Kusto &rarr; <em>ID d'application (client)</em>.</td>
+          </tr>
+          <tr class="hover:bg-slate-900/70 transition">
+            <td class="py-3.5 px-6 font-bold text-emerald-300">AZURE_CLIENT_SECRET</td>
+            <td class="py-3.5 px-6 text-slate-300 font-sans">Secret d'authentification pour le Service Principal</td>
+            <td class="py-3.5 px-6 text-slate-400 font-sans">Portail Azure &rarr; Inscriptions d'applications &rarr; Certificats et secrets &rarr; Secrets client &rarr; Valeur générée lors de la création.</td>
+          </tr>
+          <tr class="hover:bg-slate-900/70 transition">
+            <td class="py-3.5 px-6 font-bold text-indigo-300">AZURE_APIM_ENDPOINT</td>
+            <td class="py-3.5 px-6 text-slate-300 font-sans">Passerelle API Management pour les quotas FinOps</td>
+            <td class="py-3.5 px-6 text-slate-400 font-sans">Portail Azure &rarr; Instances Gestion des API (APIM) &rarr; URL de passerelle (ex: <code>https://apim-....azure-api.net</code>).</td>
+          </tr>
+          <tr class="hover:bg-slate-900/70 transition">
+            <td class="py-3.5 px-6 font-bold text-indigo-300">AZURE_APIM_SUBSCRIPTION_KEY</td>
+            <td class="py-3.5 px-6 text-slate-300 font-sans">Clé d'abonnement APIM passée en en-tête</td>
+            <td class="py-3.5 px-6 text-slate-400 font-sans">Portail Azure &rarr; APIM &rarr; Abonnements &rarr; Afficher la clé primaire de ton abonnement dédié.</td>
+          </tr>
+          <tr class="hover:bg-slate-900/70 transition">
+            <td class="py-3.5 px-6 font-bold text-indigo-300">AZURE_OPENAI_DEPLOYMENT</td>
+            <td class="py-3.5 px-6 text-slate-300 font-sans">Nom du déploiement du modèle d'inférence</td>
+            <td class="py-3.5 px-6 text-slate-400 font-sans">Portail Azure AI Foundry ou Azure OpenAI Studio &rarr; Déploiements &rarr; Nom de modèle déployé (ex: <code>gpt-5-mini-Agent-arbitrage-auditor</code>).</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-900 bg-slate-950 px-6 py-6 text-center text-xs text-slate-500">
+    <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+      <div>Dossier Technique &bull; Architecture Multi-Agent Fabric &bull; Solution Entreprise</div>
+      <div class="mono text-slate-600">H:\FORMATION MS FABRIC\Exo_1_CamionSuivi</div>
+    </div>
+  </footer>
+
+</body>
+</html>
