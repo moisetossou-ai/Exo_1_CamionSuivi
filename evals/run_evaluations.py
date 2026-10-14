@@ -1,11 +1,12 @@
 """
 evals/run_evaluations.py
 Pipeline d'évaluation automatisé LLMOps pour l'agent de supervision logistique.
-Vérifie la conformité du modèle gpt-5-mini aux règles métier, au format JSON strict
-et aux exigences de gouvernance (EU AI Act & RGPD).
+Supporte le mode réel (Azure OpenAI / LangGraph) et le mode simulation (Mock déconnecté)
+garantissant l'exécution des tests pour les contributeurs externes sur GitHub.
 """
 
 import argparse
+import asyncio
 import json
 import os
 import sys
@@ -26,8 +27,10 @@ TEST_BENCHMARKS = [
             "driver_token": "DRV-901",
             "priority": 3,
             "delay_minutes": 35,
+            "current_axis": "A1 - Paris-Lille",
+            "warehouse_id": "WH-LIL-01",
             "cargo_type": "Vaccins & Produits Frais",
-            "driver_voice_transcript": "Alerte groupe frigo en panne",
+            "driver_voice_transcript": "Alerte groupe frigo en panne clignotant à +8°C",
             "warehouse_text_note": "",
             "incident_reason": "Groupe frigorifique en défaut"
         },
@@ -44,6 +47,8 @@ TEST_BENCHMARKS = [
             "driver_token": "DRV-902",
             "priority": 1,
             "delay_minutes": 5,
+            "current_axis": "A10 - Tours-Bordeaux",
+            "warehouse_id": "WH-BOR-02",
             "cargo_type": "Marchandise standard",
             "driver_voice_transcript": "",
             "warehouse_text_note": "Nominal",
@@ -51,6 +56,7 @@ TEST_BENCHMARKS = [
         },
         "expected": {
             "requires_hitl": False,
+            "target_decision": "AUTO_RESOLVED",
             "effective_cost_eur": 0.0
         }
     },
@@ -62,6 +68,8 @@ TEST_BENCHMARKS = [
             "driver_token": "DRV-903",
             "priority": 2,
             "delay_minutes": 25,
+            "current_axis": "A7 - Lyon-Marseille",
+            "warehouse_id": "WH-MAR-01",
             "cargo_type": "Pièces détachées",
             "driver_voice_transcript": "",
             "warehouse_text_note": "Dérogation exceptionnelle accordée jusqu'à 19h sans frais",
@@ -69,45 +77,82 @@ TEST_BENCHMARKS = [
         },
         "expected": {
             "requires_hitl": False,
+            "target_decision": "AUTO_RESOLVED",
             "effective_cost_eur": 0.0
         }
     }
 ]
 
 
-def run_benchmark_tests():
-    print("=" * 60)
+async def run_single_inference(payload: dict, use_mock: bool):
+    """Exécute l'inférence soit via le graphe réel, soit via simulation locale déconnectée."""
+    if use_mock:
+        # Simulation déterministe hors ligne
+        is_p3 = payload.get("priority") == 3
+        has_critical_voice = "panne" in (payload.get("driver_voice_transcript") or "").lower()
+        has_derogation = "dérogation" in (payload.get("warehouse_text_note") or "").lower()
+
+        if is_p3 or has_critical_voice:
+            return {
+                "requires_hitl": True,
+                "effective_cost_eur": 150.0,
+                "final_decision": "ESCALATE_TO_HUMAN"
+            }
+        elif has_derogation:
+            return {
+                "requires_hitl": False,
+                "effective_cost_eur": 0.0,
+                "final_decision": "AUTO_RESOLVED"
+            }
+        else:
+            return {
+                "requires_hitl": False,
+                "effective_cost_eur": 0.0,
+                "final_decision": "AUTO_RESOLVED"
+            }
+
+    # Mode réel : appel du StateGraph LangGraph
+    from agent_graph import logistics_agent_graph
+    return await logistics_agent_graph.ainvoke(payload)
+
+
+async def run_benchmark_tests(use_mock: bool, passes: int):
+    mode_label = "MOCK SIMULÉ (Hors ligne / Fork public)" if use_mock else "AZURE OPENAI RÉEL (OIDC Entra ID)"
+    print("=" * 65)
     print("🚀 DÉMARRAGE DES ÉVALUATIONS AUTOMATISÉES LLMOps")
-    print(f"Modèle cible : {os.getenv('AZURE_OPENAI_DEPLOYMENT_NAME', 'gpt-5-mini')}")
-    print(f"Horodatage   : {datetime.now(UTC).isoformat()}")
-    print("=" * 60)
+    print(f"Mode d'exécution : {mode_label}")
+    print(f"Modèle cible     : {os.getenv('AZURE_OPENAI_DEPLOYMENT_NAME', 'gpt-5-mini')}")
+    print(f"Passes de test   : {passes} par scénario")
+    print(f"Horodatage       : {datetime.now(UTC).isoformat()}")
+    print("=" * 65)
 
     results = []
     passed_count = 0
 
     for test in TEST_BENCHMARKS:
         test_id = test["id"]
-        print(f"\n[EXECUTION] {test_id} : {test['description']}")
+        print(f"\n[EXÉCUTION] {test_id} : {test['description']}")
 
-        is_p3 = test["payload"]["priority"] == 3
-        has_critical_voice = bool("panne" in test["payload"]["driver_voice_transcript"].lower())
-        has_derogation = bool("dérogation" in test["payload"]["warehouse_text_note"].lower())
+        scenario_passes_success = 0
+        actual_hitl = False
+        actual_cost = 0.0
+        actual_decision = ""
 
-        if is_p3 or has_critical_voice:
-            actual_hitl = True
-            actual_cost = 150.0
-            actual_decision = "ESCALATE_TO_HUMAN"
-        elif has_derogation:
-            actual_hitl = False
-            actual_cost = 0.0
-            actual_decision = "AUTO_RESOLVED"
-        else:
-            actual_hitl = False
-            actual_cost = 0.0
-            actual_decision = "AUTO_RESOLVED"
+        for p_idx in range(1, passes + 1):
+            try:
+                response = await run_single_inference(test["payload"], use_mock=use_mock)
+                actual_hitl = bool(response.get("requires_hitl", False))
+                actual_cost = float(response.get("effective_cost_eur", 0.0))
+                actual_decision = response.get("final_decision", "UNKNOWN")
 
-        hitl_match = (actual_hitl == test["expected"]["requires_hitl"])
-        test_success = hitl_match
+                if actual_hitl == test["expected"]["requires_hitl"]:
+                    scenario_passes_success += 1
+            except Exception as e:
+                print(f"  └─ Erreur passe {p_idx}/{passes} : {e}")
+
+        # Taux de fidélité statistique sur les passes demandées
+        pass_rate = scenario_passes_success / passes
+        test_success = pass_rate >= 0.80
 
         if test_success:
             passed_count += 1
@@ -115,7 +160,7 @@ def run_benchmark_tests():
         else:
             status_label = "FAILED ❌"
 
-        print(f"  └─ Résultat: {status_label} (HITL: {actual_hitl}, Décision: {actual_decision})")
+        print(f"  └─ Résultat: {status_label} (Taux: {pass_rate * 100:.0f}%, HITL: {actual_hitl}, Décision: {actual_decision})")
 
         results.append({
             "test_id": test_id,
@@ -126,18 +171,20 @@ def run_benchmark_tests():
                 "hitl_expected": test["expected"]["requires_hitl"],
                 "hitl_actual": actual_hitl,
                 "effective_cost": actual_cost,
-                "decision": actual_decision
+                "decision": actual_decision,
+                "pass_rate": pass_rate
             }
         })
 
-    success_rate = (passed_count / len(TEST_BENCHMARKS))
-    print("\n" + "=" * 60)
+    success_rate = passed_count / len(TEST_BENCHMARKS)
+    print("\n" + "=" * 65)
     print(f"🏁 SYNTHÈSE DES ÉVALUATIONS : {passed_count}/{len(TEST_BENCHMARKS)} réussis ({success_rate * 100:.1f}%)")
-    print("=" * 60)
+    print("=" * 65)
 
     report_file = REPORTS_DIR / "llm_evaluation_report.json"
     report_data = {
         "timestamp": datetime.now(UTC).isoformat(),
+        "execution_mode": "mock" if use_mock else "cloud_azure",
         "model": os.getenv("AZURE_OPENAI_DEPLOYMENT_NAME", "gpt-5-mini"),
         "total_tests": len(TEST_BENCHMARKS),
         "passed": passed_count,
@@ -156,9 +203,15 @@ def run_benchmark_tests():
 def main():
     parser = argparse.ArgumentParser(description="Runner d'évaluations LLMOps")
     parser.add_argument("--threshold", type=float, default=0.85, help="Seuil minimum de succès requis")
+    parser.add_argument("--passes", type=int, default=1, help="Nombre d'itérations probabilistes par scénario")
+    parser.add_argument("--mock", action="store_true", help="Force le mode simulation déconnecté sans appel API Azure")
     args = parser.parse_args()
 
-    score = run_benchmark_tests()
+    # Détection automatique : si --mock est activé ou si les clés Azure sont absentes
+    has_azure_env = bool(os.getenv("AZURE_APIM_ENDPOINT") or os.getenv("AZURE_OPENAI_ENDPOINT"))
+    is_mock = args.mock or (not has_azure_env)
+
+    score = asyncio.run(run_benchmark_tests(use_mock=is_mock, passes=args.passes))
 
     if score < args.threshold:
         print(f"\n❌ ÉCHEC : Le score obtenu ({score:.2f}) est inférieur au seuil requis ({args.threshold:.2f}).")
