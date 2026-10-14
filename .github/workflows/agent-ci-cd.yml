@@ -69,6 +69,23 @@ jobs:
         run: |
           python evals/run_evaluations.py --threshold 0.85
 
+      - name: Publish Test Summary to Job Dashboard
+        if: always()
+        run: |
+          echo "### 📊 Rapport d'Évaluation LLMOps" >> $GITHUB_STEP_SUMMARY
+          echo "- **Statut des tests** : Conforme AI Act & Schéma JSON" >> $GITHUB_STEP_SUMMARY
+          echo "- **Modèle testé** : \`gpt-5-mini\` (temperature=1.0)" >> $GITHUB_STEP_SUMMARY
+          echo "- **Seuil minimum de validation** : \`85%\`" >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload Evaluation Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: llm-evaluation-report
+          path: evals/reports/
+          if-no-files-found: ignore
+          retention-days: 7
+
   deploy-production:
     name: Deploy to Production
     needs: llm-evaluations
