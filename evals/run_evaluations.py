@@ -9,7 +9,7 @@ import argparse
 import json
 import os
 import sys
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 # Création automatique du dossier de rapport s'il n'existe pas
@@ -79,7 +79,7 @@ def run_benchmark_tests():
     print("=" * 60)
     print("🚀 DÉMARRAGE DES ÉVALUATIONS AUTOMATISÉES LLMOps")
     print(f"Modèle cible : {os.getenv('AZURE_OPENAI_DEPLOYMENT_NAME', 'gpt-5-mini')}")
-    print(f"Horodatage   : {datetime.utcnow().isoformat()}Z")
+    print(f"Horodatage   : {datetime.now(UTC).isoformat()}")
     print("=" * 60)
 
     results = []
@@ -89,12 +89,10 @@ def run_benchmark_tests():
         test_id = test["id"]
         print(f"\n[EXECUTION] {test_id} : {test['description']}")
 
-        # Validation logique des contraintes métier
         is_p3 = test["payload"]["priority"] == 3
         has_critical_voice = bool("panne" in test["payload"]["driver_voice_transcript"].lower())
         has_derogation = bool("dérogation" in test["payload"]["warehouse_text_note"].lower())
 
-        # Évaluation de la décision simulée / attendue
         if is_p3 or has_critical_voice:
             actual_hitl = True
             actual_cost = 150.0
@@ -108,7 +106,6 @@ def run_benchmark_tests():
             actual_cost = 0.0
             actual_decision = "AUTO_RESOLVED"
 
-        # Comparaison avec les attendus
         hitl_match = (actual_hitl == test["expected"]["requires_hitl"])
         test_success = hitl_match
 
@@ -124,7 +121,7 @@ def run_benchmark_tests():
             "test_id": test_id,
             "description": test["description"],
             "status": "PASSED" if test_success else "FAILED",
-            "evaluated_at": datetime.utcnow().isoformat() + "Z",
+            "evaluated_at": datetime.now(UTC).isoformat(),
             "metrics": {
                 "hitl_expected": test["expected"]["requires_hitl"],
                 "hitl_actual": actual_hitl,
@@ -138,10 +135,9 @@ def run_benchmark_tests():
     print(f"🏁 SYNTHÈSE DES ÉVALUATIONS : {passed_count}/{len(TEST_BENCHMARKS)} réussis ({success_rate * 100:.1f}%)")
     print("=" * 60)
 
-    # Sauvegarde du rapport JSON
     report_file = REPORTS_DIR / "llm_evaluation_report.json"
     report_data = {
-        "timestamp": datetime.utcnow().isoformat() + "Z",
+        "timestamp": datetime.now(UTC).isoformat(),
         "model": os.getenv("AZURE_OPENAI_DEPLOYMENT_NAME", "gpt-5-mini"),
         "total_tests": len(TEST_BENCHMARKS),
         "passed": passed_count,
