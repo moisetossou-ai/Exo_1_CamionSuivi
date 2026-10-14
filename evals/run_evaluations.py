@@ -13,6 +13,11 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+# Résolution du chemin racine pour permettre l'import de agent_graph
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
 # Création automatique du dossier de rapport s'il n'existe pas
 REPORTS_DIR = Path(__file__).parent / "reports"
 REPORTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -101,18 +106,17 @@ async def run_single_inference(payload: dict, use_mock: bool):
                 "effective_cost_eur": 150.0,
                 "final_decision": "ESCALATE_TO_HUMAN",
             }
-        elif has_derogation:
+        if has_derogation:
             return {
                 "requires_hitl": False,
                 "effective_cost_eur": 0.0,
                 "final_decision": "AUTO_RESOLVED",
             }
-        else:
-            return {
-                "requires_hitl": False,
-                "effective_cost_eur": 0.0,
-                "final_decision": "AUTO_RESOLVED",
-            }
+        return {
+            "requires_hitl": False,
+            "effective_cost_eur": 0.0,
+            "final_decision": "AUTO_RESOLVED",
+        }
 
     from agent_graph import logistics_agent_graph
 
@@ -215,7 +219,6 @@ async def run_benchmark_tests(use_mock: bool, passes: int):
         "results": results,
     }
 
-    # Appel hors contexte async pour respecter la règle ASYNC230
     await asyncio.to_thread(save_report_sync, report_file, report_data)
 
     print(f"\n📁 Rapport sauvegardé avec succès dans : {report_file}")
