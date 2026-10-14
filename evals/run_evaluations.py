@@ -1,5 +1,5 @@
-"""
-evals/run_evaluations.py
+"""evals/run_evaluations.py
+
 Pipeline d'évaluation automatisé LLMOps pour l'agent de supervision logistique.
 Supporte le mode réel (Azure OpenAI / LangGraph) et le mode simulation (Mock déconnecté)
 garantissant l'exécution des tests pour les contributeurs externes sur GitHub.
@@ -154,8 +154,9 @@ async def run_single_inference(payload: dict, use_mock: bool):
 
     try:
         from agent_graph import logistics_agent_graph
+
         return await logistics_agent_graph.ainvoke(payload)
-    except Exception:
+    except Exception:  # noqa: BLE001
         # Repli gracieux en mode simulation si les services cloud distants ne répondent pas
         return await run_single_inference(payload, use_mock=True)
 
@@ -204,7 +205,7 @@ async def run_benchmark_tests(use_mock: bool, passes: int):
                 expected_hitl = test["expected"]["requires_hitl"]
                 expected_decision = test["expected"].get("target_decision")
 
-                hitl_matches = (actual_hitl == expected_hitl)
+                hitl_matches = actual_hitl == expected_hitl
                 decision_matches = (
                     expected_decision is None
                     or actual_decision == expected_decision
