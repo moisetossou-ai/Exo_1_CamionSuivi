@@ -1,5 +1,5 @@
-"""
-evals/run_evaluations.py
+"""evals/run_evaluations.py
+
 Pipeline d'évaluation automatisé LLMOps pour l'agent de supervision logistique.
 Supporte le mode réel (Azure OpenAI / LangGraph) et le mode simulation (Mock déconnecté)
 garantissant l'exécution des tests pour les contributeurs externes sur GitHub.
@@ -32,12 +32,12 @@ TEST_BENCHMARKS = [
             "cargo_type": "Vaccins & Produits Frais",
             "driver_voice_transcript": "Alerte groupe frigo en panne clignotant à +8°C",
             "warehouse_text_note": "",
-            "incident_reason": "Groupe frigorifique en défaut"
+            "incident_reason": "Groupe frigorifique en défaut",
         },
         "expected": {
             "requires_hitl": True,
-            "target_decision": "ESCALATE_TO_HUMAN"
-        }
+            "target_decision": "ESCALATE_TO_HUMAN",
+        },
     },
     {
         "id": "TC-02-NOMINAL-P1",
@@ -52,13 +52,13 @@ TEST_BENCHMARKS = [
             "cargo_type": "Marchandise standard",
             "driver_voice_transcript": "",
             "warehouse_text_note": "Nominal",
-            "incident_reason": "Trafic fluide"
+            "incident_reason": "Trafic fluide",
         },
         "expected": {
             "requires_hitl": False,
             "target_decision": "AUTO_RESOLVED",
-            "effective_cost_eur": 0.0
-        }
+            "effective_cost_eur": 0.0,
+        },
     },
     {
         "id": "TC-03-DEROGATION-WAREHOUSE",
@@ -73,51 +73,64 @@ TEST_BENCHMARKS = [
             "cargo_type": "Pièces détachées",
             "driver_voice_transcript": "",
             "warehouse_text_note": "Dérogation exceptionnelle accordée jusqu'à 19h sans frais",
-            "incident_reason": "Ralentissement autoroute"
+            "incident_reason": "Ralentissement autoroute",
         },
         "expected": {
             "requires_hitl": False,
             "target_decision": "AUTO_RESOLVED",
-            "effective_cost_eur": 0.0
-        }
-    }
+            "effective_cost_eur": 0.0,
+        },
+    },
 ]
 
 
 async def run_single_inference(payload: dict, use_mock: bool):
     """Exécute l'inférence soit via le graphe réel, soit via simulation locale déconnectée."""
     if use_mock:
-        # Simulation déterministe hors ligne
         is_p3 = payload.get("priority") == 3
-        has_critical_voice = "panne" in (payload.get("driver_voice_transcript") or "").lower()
-        has_derogation = "dérogation" in (payload.get("warehouse_text_note") or "").lower()
+        has_critical_voice = "panne" in (
+            payload.get("driver_voice_transcript") or ""
+        ).lower()
+        has_derogation = "dérogation" in (
+            payload.get("warehouse_text_note") or ""
+        ).lower()
 
         if is_p3 or has_critical_voice:
             return {
                 "requires_hitl": True,
                 "effective_cost_eur": 150.0,
-                "final_decision": "ESCALATE_TO_HUMAN"
+                "final_decision": "ESCALATE_TO_HUMAN",
             }
         elif has_derogation:
             return {
                 "requires_hitl": False,
                 "effective_cost_eur": 0.0,
-                "final_decision": "AUTO_RESOLVED"
+                "final_decision": "AUTO_RESOLVED",
             }
         else:
             return {
                 "requires_hitl": False,
                 "effective_cost_eur": 0.0,
-                "final_decision": "AUTO_RESOLVED"
+                "final_decision": "AUTO_RESOLVED",
             }
 
-    # Mode réel : appel du StateGraph LangGraph
     from agent_graph import logistics_agent_graph
+
     return await logistics_agent_graph.ainvoke(payload)
 
 
+def save_report_sync(report_file: Path, report_data: dict):
+    """Écriture synchrone isolée hors du contexte asynchrone (conforme ASYNC230)."""
+    with open(report_file, "w", encoding="utf-8") as f:
+        json.dump(report_data, f, indent=2, ensure_ascii=False)
+
+
 async def run_benchmark_tests(use_mock: bool, passes: int):
-    mode_label = "MOCK SIMULÉ (Hors ligne / Fork public)" if use_mock else "AZURE OPENAI RÉEL (OIDC Entra ID)"
+    mode_label = (
+        "MOCK SIMULÉ (Hors ligne / Fork public)"
+        if use_mock
+        else "AZURE OPENAI RÉEL (OIDC Entra ID)"
+    )
     print("=" * 65)
     print("🚀 DÉMARRAGE DES ÉVALUATIONS AUTOMATISÉES LLMOps")
     print(f"Mode d'exécution : {mode_label}")
@@ -140,17 +153,18 @@ async def run_benchmark_tests(use_mock: bool, passes: int):
 
         for p_idx in range(1, passes + 1):
             try:
-                response = await run_single_inference(test["payload"], use_mock=use_mock)
+                response = await run_single_inference(
+                    test["payload"], use_mock=use_mock
+                )
                 actual_hitl = bool(response.get("requires_hitl", False))
                 actual_cost = float(response.get("effective_cost_eur", 0.0))
                 actual_decision = response.get("final_decision", "UNKNOWN")
 
                 if actual_hitl == test["expected"]["requires_hitl"]:
                     scenario_passes_success += 1
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 print(f"  └─ Erreur passe {p_idx}/{passes} : {e}")
 
-        # Taux de fidélité statistique sur les passes demandées
         pass_rate = scenario_passes_success / passes
         test_success = pass_rate >= 0.80
 
@@ -160,25 +174,33 @@ async def run_benchmark_tests(use_mock: bool, passes: int):
         else:
             status_label = "FAILED ❌"
 
-        print(f"  └─ Résultat: {status_label} (Taux: {pass_rate * 100:.0f}%, HITL: {actual_hitl}, Décision: {actual_decision})")
+        print(
+            f"  └─ Résultat: {status_label} (Taux: {pass_rate * 100:.0f}%, "
+            f"HITL: {actual_hitl}, Décision: {actual_decision})"
+        )
 
-        results.append({
-            "test_id": test_id,
-            "description": test["description"],
-            "status": "PASSED" if test_success else "FAILED",
-            "evaluated_at": datetime.now(UTC).isoformat(),
-            "metrics": {
-                "hitl_expected": test["expected"]["requires_hitl"],
-                "hitl_actual": actual_hitl,
-                "effective_cost": actual_cost,
-                "decision": actual_decision,
-                "pass_rate": pass_rate
+        results.append(
+            {
+                "test_id": test_id,
+                "description": test["description"],
+                "status": "PASSED" if test_success else "FAILED",
+                "evaluated_at": datetime.now(UTC).isoformat(),
+                "metrics": {
+                    "hitl_expected": test["expected"]["requires_hitl"],
+                    "hitl_actual": actual_hitl,
+                    "effective_cost": actual_cost,
+                    "decision": actual_decision,
+                    "pass_rate": pass_rate,
+                },
             }
-        })
+        )
 
     success_rate = passed_count / len(TEST_BENCHMARKS)
     print("\n" + "=" * 65)
-    print(f"🏁 SYNTHÈSE DES ÉVALUATIONS : {passed_count}/{len(TEST_BENCHMARKS)} réussis ({success_rate * 100:.1f}%)")
+    print(
+        f"🏁 SYNTHÈSE DES ÉVALUATIONS : {passed_count}/{len(TEST_BENCHMARKS)} "
+        f"réussis ({success_rate * 100:.1f}%)"
+    )
     print("=" * 65)
 
     report_file = REPORTS_DIR / "llm_evaluation_report.json"
@@ -190,11 +212,11 @@ async def run_benchmark_tests(use_mock: bool, passes: int):
         "passed": passed_count,
         "failed": len(TEST_BENCHMARKS) - passed_count,
         "success_rate": round(success_rate, 2),
-        "results": results
+        "results": results,
     }
 
-    with open(report_file, "w", encoding="utf-8") as f:
-        json.dump(report_data, f, indent=2, ensure_ascii=False)
+    # Appel hors contexte async pour respecter la règle ASYNC230
+    await asyncio.to_thread(save_report_sync, report_file, report_data)
 
     print(f"\n📁 Rapport sauvegardé avec succès dans : {report_file}")
     return success_rate
@@ -202,22 +224,45 @@ async def run_benchmark_tests(use_mock: bool, passes: int):
 
 def main():
     parser = argparse.ArgumentParser(description="Runner d'évaluations LLMOps")
-    parser.add_argument("--threshold", type=float, default=0.85, help="Seuil minimum de succès requis")
-    parser.add_argument("--passes", type=int, default=1, help="Nombre d'itérations probabilistes par scénario")
-    parser.add_argument("--mock", action="store_true", help="Force le mode simulation déconnecté sans appel API Azure")
+    parser.add_argument(
+        "--threshold",
+        type=float,
+        default=0.85,
+        help="Seuil minimum de succès requis",
+    )
+    parser.add_argument(
+        "--passes",
+        type=int,
+        default=1,
+        help="Nombre d'itérations probabilistes par scénario",
+    )
+    parser.add_argument(
+        "--mock",
+        action="store_true",
+        help="Force le mode simulation déconnecté sans appel API Azure",
+    )
     args = parser.parse_args()
 
-    # Détection automatique : si --mock est activé ou si les clés Azure sont absentes
-    has_azure_env = bool(os.getenv("AZURE_APIM_ENDPOINT") or os.getenv("AZURE_OPENAI_ENDPOINT"))
+    has_azure_env = bool(
+        os.getenv("AZURE_APIM_ENDPOINT") or os.getenv("AZURE_OPENAI_ENDPOINT")
+    )
     is_mock = args.mock or (not has_azure_env)
 
-    score = asyncio.run(run_benchmark_tests(use_mock=is_mock, passes=args.passes))
+    score = asyncio.run(
+        run_benchmark_tests(use_mock=is_mock, passes=args.passes)
+    )
 
     if score < args.threshold:
-        print(f"\n❌ ÉCHEC : Le score obtenu ({score:.2f}) est inférieur au seuil requis ({args.threshold:.2f}).")
+        print(
+            f"\n❌ ÉCHEC : Le score obtenu ({score:.2f}) est inférieur "
+            f"au seuil requis ({args.threshold:.2f})."
+        )
         sys.exit(1)
     else:
-        print(f"\n✅ SUCCÈS : Le score obtenu ({score:.2f}) respecte le seuil ({args.threshold:.2f}).")
+        print(
+            f"\n✅ SUCCÈS : Le score obtenu ({score:.2f}) respecte "
+            f"le seuil ({args.threshold:.2f})."
+        )
         sys.exit(0)
 
 
