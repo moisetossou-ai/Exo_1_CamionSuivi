@@ -40,3 +40,6 @@ pip install --upgrade pip
 pip install -r requirements.txt
 ## Module Météo Routière (En cours de développement par la collaboration)
 Ce module surveillera les alertes verglas et tempête sur les axes autoroutiers majeurs.
+
+## Modification expérimentale : Désactivation temporaire des logs d'audit
+Cette modification désactive les traces de supervision pour accélérer les tests.
