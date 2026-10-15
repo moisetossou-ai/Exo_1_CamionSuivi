@@ -1,21 +1,19 @@
-# Security Policy
+# Politique de Sécurité
 
-## Supported Versions
+## Versions prises en charge
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+| Version | Prise en charge |
+| ------- | ---------------- |
+| 1.0.x   | :white_check_mark: |
+| < 1.0   | :x:                |
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+## Signalement d'une vulnérabilité
 
-## Reporting a Vulnerability
+La sécurité de notre chaîne de traitement logistique et la confidentialité des données (RGPD / EU AI Act) sont prioritaires.
 
-Use this section to tell people how to report a vulnerability.
+Si vous découvrez une faille de sécurité ou une vulnérabilité :
+1. **Ne créez pas d'Issue publique.**
+2. Ouvrez un signalement privé via l'onglet **Security** > **Advisories** de ce dépôt, ou contactez directement le mainteneur via GitHub.
+3. Veuillez fournir une description détaillée du problème ainsi que les étapes pour le reproduire.
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+Nous nous engageons à accuser réception sous 48 heures ouvrées et à publier un correctif dans les plus brefs délais.
