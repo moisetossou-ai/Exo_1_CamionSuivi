@@ -38,3 +38,5 @@ source .venv/bin/activate
 # Installer les dÃ©pendances
 pip install --upgrade pip
 pip install -r requirements.txt
+## Module Météo Routière (En cours de développement par la collaboration)
+Ce module surveillera les alertes verglas et tempête sur les axes autoroutiers majeurs.
