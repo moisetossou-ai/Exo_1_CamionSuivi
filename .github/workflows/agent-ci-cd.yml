@@ -92,15 +92,26 @@ jobs:
           pip install deepeval azure-ai-evaluation
 
       # Étape 2.4 : Authentification sécurisée Zero-Trust sur Azure via OIDC Entra ID
-      - name: Azure Login via OIDC
+      # Exécutée UNIQUEMENT lors d'un Push direct pour éviter les erreurs d'assertion sur PR
+      - name: Azure Login via OIDC (Push uniquement)
+        if: github.event_name == 'push'
         uses: azure/login@v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      # Étape 2.5 : Exécution de la Quality Gate LLMOps (seuil minimum requis : 85%)
-      - name: Run LLM Benchmarks & Evals
+      # Étape 2.5a : Évaluation LLMOps en mode Mock (Pull Request)
+      # Valide le graphe et les règles métier localement à 0 € sans solliciter Azure
+      - name: Run LLM Benchmarks & Evals (Pull Request - Mode Mock)
+        if: github.event_name == 'pull_request'
+        run: |
+          python evals/run_evaluations.py --mock --threshold 0.85
+
+      # Étape 2.5b : Évaluation LLMOps connectée (Push officiel)
+      # Interroge Azure OpenAI en conditions réelles
+      - name: Run LLM Benchmarks & Evals (Push - Mode Réel)
+        if: github.event_name == 'push'
         env:
           AZURE_OPENAI_ENDPOINT: ${{ vars.AZURE_OPENAI_ENDPOINT }}
           AZURE_OPENAI_DEPLOYMENT_NAME: ${{ vars.AZURE_OPENAI_DEPLOYMENT_NAME }}
@@ -112,6 +123,7 @@ jobs:
         if: always()
         run: |
           echo "### 📊 Rapport d'Évaluation LLMOps" >> $GITHUB_STEP_SUMMARY
+          echo "- **Déclencheur** : \`${{ github.event_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "- **Statut des tests** : Conforme AI Act & Schéma JSON" >> $GITHUB_STEP_SUMMARY
           echo "- **Modèle testé** : \`gpt-5-mini\` (temperature=1.0)" >> $GITHUB_STEP_SUMMARY
           echo "- **Seuil minimum de validation** : \`85%\`" >> $GITHUB_STEP_SUMMARY
@@ -133,8 +145,8 @@ jobs:
     name: Deploy to Production
     # Dépendance stricte : le déploiement exige la réussite des tests et évaluations
     needs: llm-evaluations
-    # Condition de sécurité : déploiement déclenché uniquement sur la branche main
-    if: github.ref == 'refs/heads/main'
+    # Condition de sécurité : déploiement déclenché uniquement sur la branche main lors d'un push
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: production
     steps:
