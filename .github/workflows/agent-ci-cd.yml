@@ -1,60 +1,97 @@
+# =============================================================================
+# PIPELINE CI/CD & LLMOps : SUPERVISION LOGISTIQUE MULTI-AGENTS
+# =============================================================================
+# Ce workflow assure l'intégration continue, l'évaluation de conformité IA
+# et la préparation au déploiement sécurisé sur Microsoft Azure.
+# =============================================================================
+
 name: CI/CD Agent IA & LLMOps Pipeline
 
+# -----------------------------------------------------------------------------
+# 1. ÉVÉNEMENTS DÉCLENCHEURS (TRIGGERS)
+# -----------------------------------------------------------------------------
 on:
+  # Exécution automatique à chaque push sur la branche de production ou de développement
   push:
     branches: [ main, develop ]
+  # Exécution lors de l'ouverture ou la mise à jour d'une Pull Request ciblant main
   pull_request:
     branches: [ main ]
 
+# -----------------------------------------------------------------------------
+# 2. PERMISSIONS GLOBALES DE SÉCURITÉ (OIDC & ACCÈS AU CODE)
+# -----------------------------------------------------------------------------
 permissions:
+  # Obligatoire pour OpenID Connect (OIDC) : autorise l'émission d'un jeton JWT signé
+  # par GitHub pour s'authentifier auprès de Microsoft Entra ID sans secret statique.
   id-token: write
+  # Autorise le clonage en lecture du code source du dépôt
   contents: read
 
+# -----------------------------------------------------------------------------
+# 3. JOBS DU PIPELINE
+# -----------------------------------------------------------------------------
 jobs:
+
+  # ---------------------------------------------------------------------------
+  # JOB 1 : QUALITÉ DU CODE & TESTS UNITAIRES
+  # ---------------------------------------------------------------------------
   lint-and-unit-tests:
     name: Code Quality & Unit Tests
     runs-on: ubuntu-latest
     steps:
+      # Étape 1.1 : Récupération du code source
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # Étape 1.2 : Configuration de l'environnement Python avec cache pip
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
           cache: 'pip'
 
+      # Étape 1.3 : Installation des dépendances et outils d'analyse
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pytest ruff
 
+      # Étape 1.4 : Analyse statique de code via Ruff (style, imports, bugs potentiels)
       - name: Run Linter (Ruff)
         run: ruff check .
 
+      # Étape 1.5 : Exécution des tests unitaires déterministes locaux
       - name: Run Unit Tests
         run: pytest tests/unit/
 
+  # ---------------------------------------------------------------------------
+  # JOB 2 : ÉVALUATION AUTOMATISÉE DE L'AGENT IA (LLMOps)
+  # ---------------------------------------------------------------------------
   llm-evaluations:
     name: Automated LLM Evaluations (AI Foundry / Evals)
+    # Dépendance stricte : ne démarre que si le Job 1 est au vert
     needs: lint-and-unit-tests
     runs-on: ubuntu-latest
-    if: true
     steps:
+      # Étape 2.1 : Récupération du code source
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # Étape 2.2 : Configuration de Python 3.11
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
+      # Étape 2.3 : Installation des frameworks d'évaluation d'IA
       - name: Install Eval Dependencies
         run: |
           pip install -r requirements.txt
           pip install deepeval azure-ai-evaluation
 
+      # Étape 2.4 : Authentification sécurisée Zero-Trust sur Azure via OIDC Entra ID
       - name: Azure Login via OIDC
         uses: azure/login@v2
         with:
@@ -62,6 +99,7 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
+      # Étape 2.5 : Exécution de la Quality Gate LLMOps (seuil minimum requis : 85%)
       - name: Run LLM Benchmarks & Evals
         env:
           AZURE_OPENAI_ENDPOINT: ${{ vars.AZURE_OPENAI_ENDPOINT }}
@@ -69,6 +107,7 @@ jobs:
         run: |
           python evals/run_evaluations.py --threshold 0.85
 
+      # Étape 2.6 : Publication du compte-rendu Markdown sur la page du run GitHub
       - name: Publish Test Summary to Job Dashboard
         if: always()
         run: |
@@ -77,6 +116,7 @@ jobs:
           echo "- **Modèle testé** : \`gpt-5-mini\` (temperature=1.0)" >> $GITHUB_STEP_SUMMARY
           echo "- **Seuil minimum de validation** : \`85%\`" >> $GITHUB_STEP_SUMMARY
 
+      # Étape 2.7 : Archivage des résultats d'audit JSON sous forme d'artefact téléchargeable
       - name: Upload Evaluation Artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -86,16 +126,23 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # ---------------------------------------------------------------------------
+  # JOB 3 : DÉPLOIEMENT EN PRODUCTION
+  # ---------------------------------------------------------------------------
   deploy-production:
     name: Deploy to Production
+    # Dépendance stricte : le déploiement exige la réussite des tests et évaluations
     needs: llm-evaluations
+    # Condition de sécurité : déploiement déclenché uniquement sur la branche main
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
     steps:
+      # Étape 3.1 : Récupération du code
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # Étape 3.2 : Authentification OIDC pour le déploiement sur les ressources Azure
       - name: Azure Login via OIDC
         uses: azure/login@v2
         with:
@@ -103,6 +150,7 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
+      # Étape 3.3 : Publication vers l'hébergement cloud
       - name: Deploy Agent (Container App / Web App)
         run: |
           echo "Deploiement de l'image de conteneur ou du package applicatif vers Azure..."
