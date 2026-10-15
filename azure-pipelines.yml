@@ -1,53 +1,123 @@
+# =============================================================================
+# PIPELINE CI/CD & LLMOps : AZURE DEVOPS PIPELINES
+# =============================================================================
+# Fichier : azure-pipelines.yml
+# Rôle    : Équivalent entreprise Microsoft de GitHub Actions (agent-ci-cd.yml).
+#           Orchestre la validation du code, l'évaluation LLMOps de l'agent IA
+#           et le déploiement sécurisé sur Azure via une connexion OIDC.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# 1. DÉCLENCHEUR (TRIGGER)
+# -----------------------------------------------------------------------------
+# Définit quelle branche déclenche automatiquement l'exécution du pipeline.
+# Ici, tout commit ou fusion poussé sur la branche "main" lance le pipeline.
 trigger:
   - main
 
+# -----------------------------------------------------------------------------
+# 2. POOL D'AGENTS D'EXÉCUTION
+# -----------------------------------------------------------------------------
+# Spécifie la machine virtuelle hébergée par Microsoft qui exécutera les tâches.
+# 'ubuntu-latest' installe un environnement Linux standard prêt à l'emploi.
 pool:
   vmImage: 'ubuntu-latest'
 
+# -----------------------------------------------------------------------------
+# 3. ÉTAPES DU PIPELINE (STAGES)
+# -----------------------------------------------------------------------------
+# Azure DevOps organise les pipelines en "Stages" (grandes phases logiques).
+# Chaque Stage peut contenir plusieurs "Jobs", qui contiennent des "Steps" (tâches).
 stages:
+
+  # ===========================================================================
+  # STAGE 1 : QUALIFICATION TECHNIQUE & ÉVALUATION LLMOps
+  # ===========================================================================
   - stage: TestAndEval
     displayName: 'Validation & LLM Evals'
     jobs:
+
+      # -----------------------------------------------------------------------
+      # Job 1.1 : Tests unitaires & validation du code
+      # -----------------------------------------------------------------------
       - job: UnitTests
         displayName: 'Unit Tests & Lint'
         steps:
+          # Tâche native Azure DevOps pour sélectionner la version de Python
           - task: UsePythonVersion@0
             inputs:
               versionSpec: '3.11'
+            displayName: 'Configurer Python 3.11'
+
+          # Installation des dépendances et exécution des tests unitaires Pytest
           - script: |
+              pip install --upgrade pip
               pip install -r requirements.txt pytest
               pytest tests/unit/
-            displayName: 'Exécuter les tests unitaires'
+            displayName: 'Exécuter les tests unitaires (Pytest)'
 
+      # -----------------------------------------------------------------------
+      # Job 1.2 : Évaluation probabiliste de l'Agent IA (Quality Gate)
+      # -----------------------------------------------------------------------
       - job: LLMEvals
         displayName: 'Automated Evals'
+        # Dépendance stricte : ce job ne démarre QUE si les tests unitaires réussissent
         dependsOn: UnitTests
         steps:
+          # Tâche Azure CLI officielle utilisant une connexion de service (Service Connection).
+          # 'Azure-Enterprise-ServiceConnection' utilise la fédération d'identité OIDC
+          # (Workload Identity Federation) avec Microsoft Entra ID : ZÉRO mot de passe stocké.
           - task: AzureCLI@2
+            displayName: 'Exécuter le benchmark LLMOps via OIDC'
             inputs:
-              azureSubscription: 'Azure-Enterprise-ServiceConnection' # Connexion OIDC
+              azureSubscription: 'Azure-Enterprise-ServiceConnection' # Nom de la Service Connection dans Azure DevOps
               scriptType: 'bash'
               scriptLocation: 'inlineScript'
               inlineScript: |
+                # Installation des outils d'évaluation et du SDK Azure AI
                 pip install -r requirements.txt azure-ai-evaluation
+
+                # Exécution de notre runner d'évaluation.
+                # Seuil bloquant (--threshold 0.85) : si l'agent obtient moins de 85%
+                # de conformité (AI Act, format JSON, respect P3), le script fait sys.exit(1),
+                # ce qui fait échouer le pipeline et BLOQUE le passage en production.
                 python evals/run_evaluations.py --threshold 0.85
 
+  # ===========================================================================
+  # STAGE 2 : DÉPLOIEMENT EN PRODUCTION
+  # ===========================================================================
   - stage: DeployProd
     displayName: 'Deploy to Production'
+    # Dépendance : attend la réussite complète du Stage 1 (Tests unitaires + Evals LLM)
     dependsOn: TestAndEval
+    # Condition de sécurité stricte :
+    # 1. succeeded() : tous les tests précédents doivent être passés au vert.
+    # 2. eq(variables['Build.SourceBranch'], 'refs/heads/main') : uniquement sur la branche main.
     condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    
     jobs:
+      # L'utilisation du mot-clé spécial "deployment:" au lieu de "job:" active les
+      # fonctionnalités avancées de gouvernance d'Azure DevOps (audit, traçabilité, historique).
       - deployment: DeployAgent
         displayName: 'Deploy Agent Container'
-        environment: 'production' # Nécessite l'approbation d'un approbateur dans Azure DevOps
+        # 'environment: production' fait référence à un environnement déclaré dans Azure DevOps.
+        # En entreprise, cet environnement peut être configuré avec un "Approval Check" :
+        # le déploiement est mis en pause tant qu'un responsable (Lead Tech/Directeur)
+        # n'a pas cliqué sur "Approuver" dans le portail Azure DevOps.
+        environment: 'production'
+        
+        # Stratégie de déploiement (runOnce = exécute le bloc une seule fois)
         strategy:
           runOnce:
             deploy:
               steps:
+                # Connexion sécurisée sans mot de passe pour déployer sur les ressources Azure
                 - task: AzureCLI@2
+                  displayName: 'Déployer le conteneur sur Azure Container Apps'
                   inputs:
                     azureSubscription: 'Azure-Enterprise-ServiceConnection'
                     scriptType: 'bash'
                     scriptLocation: 'inlineScript'
                     inlineScript: |
-                      echo "Déploiement vers Azure..."
+                      echo "Déploiement du conteneur multi-agents vers Azure Container Apps..."
+                      # Commande réelle : az containerapp up --name app-camion-suivi ...
