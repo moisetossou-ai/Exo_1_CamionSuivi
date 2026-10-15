@@ -40,3 +40,6 @@ pip install --upgrade pip
 pip install -r requirements.txt
 ## Module Météo Routière (En cours de développement par la collaboration)
 Ce module surveillera les alertes verglas et tempête sur les axes autoroutiers majeurs.
+
+### Hotline Astreinte Frigo 24/7
+En cas d'incident P3 non résolu : **+33 1 80 00 00 00** (Support Technique Logistique).
