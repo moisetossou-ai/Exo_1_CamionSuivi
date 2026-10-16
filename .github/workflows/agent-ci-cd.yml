@@ -139,7 +139,7 @@ jobs:
           retention-days: 7
 
   # ---------------------------------------------------------------------------
-  # JOB 3 : DÉPLOIEMENT EN PRODUCTION
+  # JOB 3 : DÉPLOIEMENT EN PRODUCTION (AZURE CONTAINER APPS)
   # ---------------------------------------------------------------------------
   deploy-production:
     name: Deploy to Production
@@ -162,7 +162,19 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      # Étape 3.3 : Publication vers l'hébergement cloud
-      - name: Deploy Agent (Container App / Web App)
-        run: |
-          echo "Deploiement de l'image de conteneur ou du package applicatif vers Azure..."
+      # Étape 3.3 : Publication et injection des variables d'environnement dans Azure Container Apps
+      - name: Deploy to Azure Container Apps
+        uses: azure/CLI@v2
+        with:
+          inlineScript: |
+            az containerapp up \
+              --name app-camion-suivi \
+              --resource-group rg-camion-suivi-prod \
+              --environment env-camion-suivi \
+              --source . \
+              --ingress external \
+              --target-port 8000 \
+              --env-vars \
+                AZURE_OPENAI_ENDPOINT="${{ vars.AZURE_OPENAI_ENDPOINT }}" \
+                AZURE_OPENAI_DEPLOYMENT_NAME="${{ vars.AZURE_OPENAI_DEPLOYMENT_NAME }}" \
+                AZURE_CLIENT_ID="${{ secrets.AZURE_CLIENT_ID }}"
