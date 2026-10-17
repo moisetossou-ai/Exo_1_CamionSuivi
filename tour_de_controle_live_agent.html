@@ -151,22 +151,22 @@
     <div class="border-b border-slate-200 bg-white/80 backdrop-blur sticky top-0 z-40 px-6 py-2.5 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
         <div class="flex items-center gap-2">
-          <span class="w-2 h-2 rounded-full bg-cyan-500"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-cyan-500"></span>
           <span class="text-slate-500">Événements Fabric reçus :</span>
           <span id="total-events-count" class="font-bold text-slate-900 mono">0</span>
         </div>
         <div class="flex items-center gap-2">
-          <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
           <span class="text-slate-500">Résolus automatiquement :</span>
           <span id="auto-resolved-count" class="font-bold text-emerald-600 mono">0</span>
         </div>
         <div class="flex items-center gap-2 cursor-pointer" onclick="switchTab('hitl')">
-          <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
           <span class="text-slate-500">Arbitrages HITL en attente :</span>
           <span id="human-arbitrage-count" class="font-bold text-rose-600 mono">0</span>
         </div>
         <div class="flex items-center gap-2">
-          <span class="w-2 h-2 rounded-full bg-indigo-500"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-indigo-500"></span>
           <span class="text-slate-500">Total Tokens consommés :</span>
           <span id="kpi-total-tokens" class="font-bold text-indigo-700 mono">0</span>
         </div>
@@ -1053,6 +1053,7 @@
       }
     }
 
+    // Mise en évidence visuelle du marqueur géographique
     function updateTruckMarker(t) {
       if (!map) return;
       const lat = t.lat || 46.60;
@@ -1060,21 +1061,28 @@
 
       const isP3 = Number(t.priority) === 3;
       const isCritical = t.status === "critical";
-      const color = (isP3 || isCritical) ? "#e11d48" : (t.status === "warning" || Number(t.priority) === 2 ? "#d97706" : "#059669");
+      
+      // Couleur vive orange/ambre si décision en attente, sinon rose pour P3, ambre pour P2, vert pour P1
+      let color = (isP3 || isCritical) ? "#e11d48" : (t.status === "warning" || Number(t.priority) === 2 ? "#d97706" : "#059669");
+      if (isCritical) {
+        color = "#ea580c"; // Orange alerte HITL pour repérer immédiatement le camion
+      }
+      
+      const pinSize = isCritical ? 18 : 14;
       const haloClass = (isP3 || isCritical) ? "animate-ping" : "";
 
       const iconHtml = `
-        <div style="position: relative; width: 14px; height: 14px;">
-          <span class="${haloClass}" style="position: absolute; width: 100%; height: 100%; border-radius: 9999px; background-color: ${color}; opacity: 0.75;"></span>
-          <span style="position: relative; display: block; width: 14px; height: 14px; border-radius: 9999px; background-color: ${color}; border: 2px solid #ffffff; box-shadow: 0 1px 4px rgba(0,0,0,0.25);"></span>
+        <div style="position: relative; width: ${pinSize}px; height: ${pinSize}px;">
+          <span class="${haloClass}" style="position: absolute; width: 100%; height: 100%; border-radius: 9999px; background-color: ${color}; opacity: 0.85;"></span>
+          <span style="position: relative; display: block; width: ${pinSize}px; height: ${pinSize}px; border-radius: 9999px; background-color: ${color}; border: 2.5px solid #ffffff; box-shadow: 0 2px 8px rgba(0,0,0,0.35);"></span>
         </div>
       `;
 
       const customIcon = L.divIcon({
         className: 'truck-pin',
         html: iconHtml,
-        iconSize: [14, 14],
-        iconAnchor: [7, 7]
+        iconSize: [pinSize, pinSize],
+        iconAnchor: [pinSize / 2, pinSize / 2]
       });
 
       if (markers[t.id]) {
@@ -1100,21 +1108,26 @@
 
       const isP3 = Number(t.priority) === 3;
       const isCritical = t.status === "critical";
-      const color = (isP3 || isCritical) ? "#e11d48" : (t.status === "warning" || Number(t.priority) === 2 ? "#d97706" : "#059669");
+      let color = (isP3 || isCritical) ? "#e11d48" : (t.status === "warning" || Number(t.priority) === 2 ? "#d97706" : "#059669");
+      if (isCritical) {
+        color = "#ea580c";
+      }
+
+      const pinSize = isCritical ? 20 : 16;
       const haloClass = (isP3 || isCritical) ? "animate-ping" : "";
 
       const iconHtml = `
-        <div style="position: relative; width: 16px; height: 16px;">
-          <span class="${haloClass}" style="position: absolute; width: 100%; height: 100%; border-radius: 9999px; background-color: ${color}; opacity: 0.75;"></span>
-          <span style="position: relative; display: block; width: 16px; height: 16px; border-radius: 9999px; background-color: ${color}; border: 2px solid #ffffff; box-shadow: 0 1px 5px rgba(0,0,0,0.3);"></span>
+        <div style="position: relative; width: ${pinSize}px; height: ${pinSize}px;">
+          <span class="${haloClass}" style="position: absolute; width: 100%; height: 100%; border-radius: 9999px; background-color: ${color}; opacity: 0.85;"></span>
+          <span style="position: relative; display: block; width: ${pinSize}px; height: ${pinSize}px; border-radius: 9999px; background-color: ${color}; border: 2.5px solid #ffffff; box-shadow: 0 2px 8px rgba(0,0,0,0.35);"></span>
         </div>
       `;
 
       const customIcon = L.divIcon({
         className: 'truck-pin-fs',
         html: iconHtml,
-        iconSize: [16, 16],
-        iconAnchor: [8, 8]
+        iconSize: [pinSize, pinSize],
+        iconAnchor: [pinSize / 2, pinSize / 2]
       });
 
       if (fsMarkers[t.id]) {
@@ -1399,11 +1412,17 @@
       '</span>';
     }
 
+    // Affichage de la flotte avec mise en évidence du camion nécessitant un arbitrage
     function renderFleet() {
       const container = document.getElementById('fleet-grid');
       if (!container) return;
 
       const sortedFleet = Object.values(FLEET_MAP).sort(function(a, b) {
+        // Met en priorité absolue les camions en attente d'arbitrage HITL
+        const isCriticalA = (a.status === "critical") ? 1 : 0;
+        const isCriticalB = (b.status === "critical") ? 1 : 0;
+        if (isCriticalB !== isCriticalA) return isCriticalB - isCriticalA;
+
         const pA = Number(a.priority) || 1;
         const pB = Number(b.priority) || 1;
         if (pB !== pA) return pB - pA;
@@ -1414,26 +1433,27 @@
         const priority = Number(t.priority) || 1;
         const isP3 = priority === 3;
         const isP2 = priority === 2;
+        const isCritical = (t.status === "critical");
 
         let cardStyle = "bg-white border-slate-200 shadow-sm";
-        if (isP3) {
-          cardStyle = "bg-rose-50/50 border-rose-300 ring-1 ring-rose-200 shadow-sm";
-        } else if (isP2) {
-          cardStyle = "bg-amber-50/40 border-amber-200";
-        }
-
         let statusText = "En transit - Nominal";
         let statusDot = isP3 ? "bg-rose-500 animate-ping" : "bg-emerald-500";
         let iconClass = isP3 ? "fa-truck text-rose-600" : (isP2 ? "fa-truck text-amber-600" : "fa-truck text-emerald-600");
 
-        if (t.status === "warning") {
+        if (isCritical) {
+          // Fond d'écran contrasté et bordure orange d'alerte pour identifier immédiatement le camion à arbitrer
+          cardStyle = "bg-amber-100/90 border-amber-500 ring-2 ring-amber-400 shadow-md";
+          statusText = "Arbitrage HITL en attente";
+          statusDot = "bg-amber-600 animate-ping";
+          iconClass = "fa-hand text-amber-700 animate-bounce";
+        } else if (t.status === "warning") {
           statusText = "Retard en cours de traitement";
           statusDot = "bg-amber-400 animate-pulse";
           iconClass = "fa-triangle-exclamation text-amber-600";
-        } else if (t.status === "critical") {
-          statusText = "Arbitrage HITL en attente";
-          statusDot = "bg-rose-500 animate-ping";
-          iconClass = "fa-hand text-rose-600";
+        } else if (isP3) {
+          cardStyle = "bg-rose-50/50 border-rose-300 ring-1 ring-rose-200 shadow-sm";
+        } else if (isP2) {
+          cardStyle = "bg-amber-50/40 border-amber-200";
         }
 
         const cargoHtml = t.cargo 
@@ -1443,23 +1463,26 @@
         const driverDisplay = t.driver_token || t.driver || "DRV-OVR";
 
         return `<div onclick="focusTruckOnMap('${t.id}')" class="p-3 rounded-xl border ${cardStyle} space-y-1.5 transition-all duration-300 relative overflow-hidden cursor-pointer hover:border-cyan-400">
-          ${isP3 ? '<div class="absolute top-0 right-0 w-20 h-1 bg-gradient-to-l from-rose-500 to-transparent"></div>' : ''}
+          ${isCritical ? '<div class="absolute top-0 right-0 w-28 h-1.5 bg-gradient-to-l from-amber-500 to-amber-300 animate-pulse"></div>' : (isP3 ? '<div class="absolute top-0 right-0 w-20 h-1 bg-gradient-to-l from-rose-500 to-transparent"></div>' : '')}
           <div class="flex items-center justify-between">
-            <span class="font-bold text-slate-900 flex items-center gap-1.5 ${isP3 ? 'text-rose-900' : ''}">
+            <span class="font-bold flex items-center gap-1.5 ${isCritical ? 'text-amber-950 text-xs' : (isP3 ? 'text-rose-900' : 'text-slate-900')}">
               <i class="fa-solid ${iconClass} text-xs"></i> ${t.id}
             </span>
-            ${getPriorityBadge(priority)}
+            <div class="flex items-center gap-1">
+              ${isCritical ? '<span class="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-600 text-white animate-pulse">ACTION</span>' : ''}
+              ${getPriorityBadge(priority)}
+            </div>
           </div>
           <div class="text-[11px] text-slate-700 font-medium truncate">
             <span class="font-mono text-cyan-700 font-bold">${driverDisplay}</span> &bull; <span class="text-slate-500">${t.axis}</span>
           </div>
           ${cargoHtml}
-          <div class="text-[10px] font-medium text-slate-600 flex items-center justify-between pt-1 border-t border-slate-100">
-            <span class="flex items-center gap-1.5">
+          <div class="text-[10px] font-medium text-slate-600 flex items-center justify-between pt-1 border-t ${isCritical ? 'border-amber-300' : 'border-slate-100'}">
+            <span class="flex items-center gap-1.5 ${isCritical ? 'font-bold text-amber-900' : ''}">
               <span class="w-1.5 h-1.5 rounded-full ${statusDot}"></span>
               ${statusText}
             </span>
-            ${isP3 ? '<span class="text-[9px] uppercase font-bold text-rose-600 mono">Tolérance 0</span>' : ''}
+            ${isCritical ? '<span class="text-[9px] uppercase font-bold text-amber-700 mono">Décision requise</span>' : (isP3 ? '<span class="text-[9px] uppercase font-bold text-rose-600 mono">Tolérance 0</span>' : '')}
           </div>
         </div>`;
       }).join('');
@@ -2000,10 +2023,12 @@
       }, 1200));
     }
 
+    // Rendu dynamique de la carte du signal actif avec fond d'écran d'alerte HITL
     function renderActiveEventCard(data) {
       lastVoiceTranscript = data.driver_voice_transcript || "";
       const priority = Number(data.priority) || (FLEET_MAP[data.truck_id] ? FLEET_MAP[data.truck_id].priority : 1);
       const isP3 = priority === 3;
+      const requiresDecision = Boolean(data.requires_hitl);
       const driverRef = data.driver_token || data.driver || "DRV-OVR";
 
       const delayBadge = (data.delay || 0) > 0 
@@ -2042,14 +2067,21 @@
       const cardContainer = document.getElementById('active-event-card');
       if (!cardContainer) return;
 
-      cardContainer.className = "p-4 rounded-xl border text-xs text-slate-700 transition-all " +
-        (isP3 ? "border-rose-300 bg-rose-50/40 shadow-sm ring-1 ring-rose-200" : "border-slate-200 bg-white shadow-sm");
+      // Fond d'écran contrasté et visible si une décision HITL est en attente
+      if (requiresDecision) {
+        cardContainer.className = "p-4 rounded-xl border text-xs text-slate-800 transition-all border-amber-400 bg-amber-50/85 shadow-md ring-2 ring-amber-300";
+      } else if (isP3) {
+        cardContainer.className = "p-4 rounded-xl border text-xs text-slate-700 transition-all border-rose-300 bg-rose-50/40 shadow-sm ring-1 ring-rose-200";
+      } else {
+        cardContainer.className = "p-4 rounded-xl border text-xs text-slate-700 transition-all border-slate-200 bg-white shadow-sm";
+      }
 
       cardContainer.innerHTML = 
         '<div class="space-y-3 not-italic">' +
-          '<div class="flex items-center justify-between border-b border-slate-100 pb-2.5">' +
+          '<div class="flex items-center justify-between border-b ' + (requiresDecision ? 'border-amber-200' : 'border-slate-100') + ' pb-2.5">' +
             '<div class="flex items-center gap-2">' +
-              '<span class="font-bold text-slate-900 text-sm ' + (isP3 ? 'text-rose-900' : '') + '">' + data.truck_id + ' (<span class="text-cyan-700 font-mono">' + driverRef + '</span>) &bull; ' + (data.incident || "Trafic nominal") + '</span>' +
+              '<span class="font-bold text-sm ' + (requiresDecision ? 'text-amber-950 font-extrabold' : (isP3 ? 'text-rose-900' : 'text-slate-900')) + '">' + data.truck_id + ' (<span class="text-cyan-700 font-mono">' + driverRef + '</span>) &bull; ' + (data.incident || "Trafic nominal") + '</span>' +
+              (requiresDecision ? '<span class="mono text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-amber-600 text-white shadow-sm animate-pulse flex items-center gap-1"><i class="fa-solid fa-hand"></i> DÉCISION REQUISE</span>' : '') +
               getPriorityBadge(priority) +
             '</div>' +
             delayBadge +
