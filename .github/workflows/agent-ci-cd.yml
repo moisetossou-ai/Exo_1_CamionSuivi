@@ -169,8 +169,8 @@ jobs:
           inlineScript: |
             az containerapp up \
               --name app-camion-suivi \
-              --resource-group rg-camion-suivi-prod \
-              --environment env-camion-suivi \
+              --resource-group rg-openai-fabric-dev \
+              --environment env-openwebui \
               --source . \
               --ingress external \
               --target-port 8000 \
