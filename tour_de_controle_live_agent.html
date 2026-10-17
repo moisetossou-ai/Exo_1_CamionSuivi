@@ -173,70 +173,113 @@
       </div>
     </div>
 
-    <!-- VUE 1 : TOUR DE CONTRÔLE -->
-    <main id="view-dashboard" class="p-6 flex-1 w-full grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <div class="lg:col-span-7 space-y-6">
-        
-        <!-- Signal Actif -->
-        <section class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2">
-              <span class="w-2.5 h-2.5 rounded-full bg-cyan-500 animate-pulse"></span>
-              <h2 class="text-xs font-bold text-slate-900 uppercase tracking-wider">Dernier Signal Reçu (Télémétrie + Audio STT &amp; Note Quai)</h2>
+    <!-- VUE 1 : TOUR DE CONTRÔLE (AVEC BARRE DE FILTRES DYNAMIQUES) -->
+    <main id="view-dashboard" class="p-6 flex-1 w-full space-y-6">
+
+      <!-- BARRE DE FILTRAGE DYNAMIQUE SUR LE PREMIER ONGLET -->
+      <section class="p-3.5 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col md:flex-row items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 w-full md:w-auto">
+          <div class="w-8 h-8 rounded-lg bg-cyan-50 border border-cyan-200 flex items-center justify-center text-cyan-700 shrink-0">
+            <i class="fa-solid fa-filter"></i>
+          </div>
+          <div>
+            <h2 class="text-xs font-bold text-slate-900 uppercase tracking-wider">Filtres Flotte &amp; Carte</h2>
+            <p class="text-[11px] text-slate-500">Filtrage dynamique de la grille et des marqueurs GPS</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3 w-full md:w-auto text-xs">
+          <!-- Filtre Fret 100% Dynamique alimenté par les données réelles -->
+          <div class="flex items-center gap-1.5">
+            <label for="dash-cargo-filter" class="text-slate-600 font-medium whitespace-nowrap">
+              <i class="fa-solid fa-box text-cyan-600"></i> Fret :
+            </label>
+            <select id="dash-cargo-filter" onchange="applyDashboardFilters()" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-800 font-medium focus:border-cyan-500 outline-none max-w-xs truncate">
+              <option value="ALL">Chargement des catégories...</option>
+            </select>
+          </div>
+
+          <!-- Recherche Nom de Camion / Réf Conducteur -->
+          <div class="flex items-center gap-1.5">
+            <label for="dash-search-input" class="text-slate-600 font-medium whitespace-nowrap">
+              <i class="fa-solid fa-magnifying-glass text-cyan-600"></i> Recherche :
+            </label>
+            <div class="relative">
+              <input type="text" id="dash-search-input" oninput="applyDashboardFilters()" placeholder="Ex: TRUCK-01, DRV-901..." class="bg-slate-50 border border-slate-200 rounded-xl pl-2.5 pr-7 py-1.5 text-slate-800 placeholder-slate-400 focus:border-cyan-500 outline-none w-48 font-mono" />
+              <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-2.5 text-slate-400 text-[10px]"></i>
             </div>
-            <span id="current-badge" class="mono text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">En écoute du Hub...</span>
           </div>
-          <div id="active-event-card" class="p-5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 italic">
-            En attente de messages transmis par Microsoft Fabric Eventstream...
-          </div>
-        </section>
 
-        <!-- MODULE CARTE TEMPS RÉEL (LEAFLET WGS84) -->
-        <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3">
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2">
-              <i class="fa-solid fa-map-location-dot text-cyan-600 text-sm"></i>
-              <h3 class="text-xs font-bold text-slate-900 uppercase tracking-wider">Positionnement GPS en Temps Réel</h3>
+          <button type="button" onclick="resetDashboardFilters()" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-semibold transition cursor-pointer border border-slate-200" title="Réinitialiser les filtres">
+            <i class="fa-solid fa-arrow-rotate-left"></i>
+          </button>
+        </div>
+      </section>
+
+      <!-- Grille Principale (Signal + Carte à gauche, Flotte + Logs à droite) -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-7 space-y-6">
+          
+          <!-- Signal Actif -->
+          <section class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-cyan-500 animate-pulse"></span>
+                <h2 class="text-xs font-bold text-slate-900 uppercase tracking-wider">Dernier Signal Reçu (Télémétrie + Audio STT &amp; Note Quai)</h2>
+              </div>
+              <span id="current-badge" class="mono text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">En écoute du Hub...</span>
             </div>
-            <div class="flex items-center gap-3 text-[10px] font-mono">
-              <span class="flex items-center gap-1 text-rose-600 font-bold"><span class="w-2 h-2 rounded-full bg-rose-500 animate-ping"></span> P3 Critique</span>
-              <span class="flex items-center gap-1 text-amber-600 font-bold"><span class="w-2 h-2 rounded-full bg-amber-400"></span> P2 Prioritaire</span>
-              <span class="flex items-center gap-1 text-emerald-600 font-bold"><span class="w-2 h-2 rounded-full bg-emerald-500"></span> P1 Standard</span>
+            <div id="active-event-card" class="p-5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 italic">
+              En attente de messages transmis par Microsoft Fabric Eventstream...
             </div>
-          </div>
-          <div id="fleet-map" class="w-full h-[400px] rounded-xl overflow-hidden border border-slate-200 shadow-inner bg-slate-100"></div>
-        </section>
+          </section>
 
-      </div>
+          <!-- MODULE CARTE TEMPS RÉEL (LEAFLET WGS84) -->
+          <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <i class="fa-solid fa-map-location-dot text-cyan-600 text-sm"></i>
+                <h3 class="text-xs font-bold text-slate-900 uppercase tracking-wider">Positionnement GPS en Temps Réel</h3>
+              </div>
+              <div class="flex items-center gap-3 text-[10px] font-mono">
+                <span class="flex items-center gap-1 text-rose-600 font-bold"><span class="w-2 h-2 rounded-full bg-rose-500 animate-ping"></span> P3 Critique</span>
+                <span class="flex items-center gap-1 text-amber-600 font-bold"><span class="w-2 h-2 rounded-full bg-amber-400"></span> P2 Prioritaire</span>
+                <span class="flex items-center gap-1 text-emerald-600 font-bold"><span class="w-2 h-2 rounded-full bg-emerald-500"></span> P1 Standard</span>
+              </div>
+            </div>
+            <div id="fleet-map" class="w-full h-[400px] rounded-xl overflow-hidden border border-slate-200 shadow-inner bg-slate-100"></div>
+          </section>
 
-      <div class="lg:col-span-5 space-y-6 flex flex-col">
-        <!-- État de la Flotte (30 camions) -->
-        <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3">
-          <div class="flex items-center justify-between">
-            <h3 class="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-2">
-              <i class="fa-solid fa-truck-moving text-indigo-600"></i> État de la Flotte (30 Véhicules)
-            </h3>
-            <span class="text-[11px] font-normal text-rose-600 mono font-bold">🔴 9 Critiques P3 en tête</span>
-          </div>
-          <div id="fleet-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs max-h-[320px] overflow-y-auto custom-scroll pr-1"></div>
-        </section>
+        </div>
 
-        <!-- Journal d'Activité -->
-        <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3 flex flex-col flex-1 min-h-[360px]">
-          <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
-            <h3 class="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-2">
-              <i class="fa-solid fa-terminal text-cyan-600"></i> Journal d'Activité de l'Agent IA
-            </h3>
-            <button type="button" onclick="clearLogs()" class="text-[10px] text-slate-400 hover:text-slate-600 transition cursor-pointer">Effacer</button>
-          </div>
-          <div id="logs-container" class="space-y-3 overflow-y-auto flex-1 pr-1 custom-scroll text-xs h-0"></div>
-        </section>
+        <div class="lg:col-span-5 space-y-6 flex flex-col">
+          <!-- État de la Flotte (30 camions) -->
+          <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-2">
+                <i class="fa-solid fa-truck-moving text-indigo-600"></i> État de la Flotte (<span id="fleet-visible-count">30</span>/30 Véhicules)
+              </h3>
+              <span class="text-[11px] font-normal text-rose-600 mono font-bold">🔴 9 Critiques P3 en tête</span>
+            </div>
+            <div id="fleet-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs max-h-[320px] overflow-y-auto custom-scroll pr-1"></div>
+          </section>
+
+          <!-- Journal d'Activité -->
+          <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3 flex flex-col flex-1 min-h-[360px]">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 class="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-2">
+                <i class="fa-solid fa-terminal text-cyan-600"></i> Journal d'Activité de l'Agent IA
+              </h3>
+              <button type="button" onclick="clearLogs()" class="text-[10px] text-slate-400 hover:text-slate-600 transition cursor-pointer">Effacer</button>
+            </div>
+            <div id="logs-container" class="space-y-3 overflow-y-auto flex-1 pr-1 custom-scroll text-xs h-0"></div>
+          </section>
+        </div>
       </div>
     </main>
 
     <!-- VUE : CARTE PLEIN ÉCRAN DÉDIÉE -->
     <main id="view-fullscreen-map" class="p-6 flex-1 w-full space-y-3 hidden flex-col">
-      <!-- Zone supérieure avec les filtres demandés (au niveau de la barre d'outils) -->
       <div class="p-3.5 rounded-2xl bg-white border border-slate-200 flex flex-col lg:flex-row items-center justify-between gap-3 shadow-sm relative z-[2000]">
         <div class="flex items-center gap-3 w-full lg:w-auto">
           <div class="w-8 h-8 rounded-lg bg-cyan-50 border border-cyan-200 flex items-center justify-center text-cyan-700 shrink-0">
@@ -249,36 +292,27 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
-          <!-- FILTRE 1 : Type de camion / cargaison -->
+          <!-- Filtres dynamiques sur carte plein écran -->
           <div class="flex items-center gap-1.5">
-            <label for="fs-cargo-filter" class="text-xs text-slate-600 font-medium whitespace-nowrap">
-              <i class="fa-solid fa-box text-cyan-600"></i> Fret :
-            </label>
-            <select id="fs-cargo-filter" onchange="applyMapFilters()" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-800 font-medium focus:border-cyan-500 outline-none">
-              <option value="ALL">📦 Tous les types de fret</option>
-              <option value="Frigo">🧊 Vaccins &amp; Frigo (P3)</option>
-              <option value="Industriel">⚙️ Industriel / Standard</option>
+            <label for="fs-cargo-filter" class="text-xs text-slate-600 font-medium">Fret :</label>
+            <select id="fs-cargo-filter" onchange="applyFsFilters()" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-800 font-medium focus:border-cyan-500 outline-none max-w-xs truncate">
+              <option value="ALL">Chargement des catégories...</option>
             </select>
           </div>
 
-          <!-- FILTRE 2 : Nom d'un camion ou d'une personne (Conducteur) -->
           <div class="flex items-center gap-1.5">
-            <label for="fs-name-search" class="text-xs text-slate-600 font-medium whitespace-nowrap">
-              <i class="fa-solid fa-magnifying-glass text-cyan-600"></i> Recherche :
-            </label>
-            <input type="text" id="fs-name-search" oninput="applyMapFilters()" placeholder="Camion ou Conducteur..." class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:border-cyan-500 outline-none w-44 font-mono" />
+            <label for="fs-name-search" class="text-xs text-slate-600 font-medium">Recherche :</label>
+            <input type="text" id="fs-name-search" oninput="applyFsFilters()" placeholder="Camion ou Conducteur..." class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:border-cyan-500 outline-none w-44 font-mono" />
           </div>
 
           <div class="flex items-center gap-1.5">
-            <label for="fs-truck-select" class="text-xs text-slate-600 font-medium whitespace-nowrap">
-              <i class="fa-solid fa-crosshairs text-cyan-600"></i> Cibler :
-            </label>
+            <label for="fs-truck-select" class="text-xs text-slate-600 font-medium">Cibler :</label>
             <select id="fs-truck-select" onchange="onSelectTruckFullscreen(this.value)" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-800 font-mono font-bold focus:border-cyan-500 outline-none w-40 sm:w-48">
               <option value="ALL">-- Tous les camions --</option>
             </select>
           </div>
 
-          <button type="button" onclick="resetFullscreenMapView()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition flex items-center gap-1.5 cursor-pointer shrink-0" title="Recentrer sur la France entière">
+          <button type="button" onclick="resetFullscreenMapView()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition flex items-center gap-1.5 cursor-pointer shrink-0" title="Recentrer">
             <i class="fa-solid fa-arrows-to-dot text-cyan-600"></i> Centrer France
           </button>
         </div>
@@ -465,7 +499,7 @@
         </div>
       </div>
 
-      <section class="p-4 rounded-2xl bg-white border border-slate-200 space-y-3 shadow-sm">
+      <section class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3 shadow-sm">
         <div class="flex items-center justify-between border-b border-slate-100 pb-2">
           <div class="flex items-center gap-2">
             <i class="fa-solid fa-sliders text-cyan-600 text-sm"></i>
@@ -675,7 +709,7 @@
             </div>
           </div>
 
-          <button type="button" onclick="sendCustomTruckEvent()" id="sim-send-btn" class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white font-bold text-xs transition shadow-sm flex items-center justify-center gap-2 cursor-pointer mt-4">
+          <button type="button" onclick="sendCustomTruckEvent(event)" id="sim-send-btn" class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white font-bold text-xs transition shadow-sm flex items-center justify-center gap-2 cursor-pointer mt-4">
             <i class="fa-solid fa-paper-plane"></i>
             <span>Émettre la trame de Mon Camion vers Fabric &amp; l'IA</span>
           </button>
@@ -746,7 +780,7 @@
 
   </div>
 
-  <!-- SCRIPT LOGIQUE TEMPS RÉEL -->
+  <!-- SCRIPT LOGIQUE TEMPS RÉEL (100% SÉCURISÉ & DYNAMIQUE) -->
   <script>
     const FLEET_MAP = {};
     const AXES = [
@@ -841,9 +875,7 @@
     let fsMap = null;
     const fsMarkers = {};
 
-    const selectedTruckIds = new Set(Object.keys(FLEET_MAP));
-
-    // Initialisation de la carte principale (Dashboard) avec les tuiles Esri stables (zéro erreur 403)
+    // 1. Initialisation Carte Dashboard avec Tuiles Esri Stables
     function initMap() {
       const mapContainer = document.getElementById('fleet-map');
       if (!mapContainer || map) return;
@@ -862,7 +894,7 @@
       Object.values(FLEET_MAP).forEach(t => updateTruckMarker(t));
     }
 
-    // Initialisation de la carte Plein Écran avec les tuiles Esri stables
+    // 2. Initialisation Carte Plein Écran Unique (Zéro Doublon)
     function initFullscreenMap() {
       const container = document.getElementById('fullscreen-fleet-map');
       if (!container || fsMap) return;
@@ -878,59 +910,131 @@
       }).addTo(fsMap);
 
       populateFullscreenSelect();
+      populateCargoFilterDropdown();
       Object.values(FLEET_MAP).forEach(t => updateFullscreenTruckMarker(t));
 
       setTimeout(() => { if (fsMap) fsMap.invalidateSize(); }, 200);
     }
 
-    // Filtrage dynamique de la carte plein écran par type de fret et par nom/conducteur
-    function applyMapFilters() {
+    // 3. Alimentation 100% Dynamique des Menus Déroulants de Fret
+    function populateCargoFilterDropdown() {
+      const dashSelect = document.getElementById('dash-cargo-filter');
+      const fsSelect = document.getElementById('fs-cargo-filter');
+      if (!dashSelect && !fsSelect) return;
+
+      const currentDashVal = dashSelect ? dashSelect.value : "ALL";
+      const currentFsVal = fsSelect ? fsSelect.value : "ALL";
+
+      // Extraction unique et triée de toutes les cargaisons existantes dans FLEET_MAP
+      const categories = new Set();
+      Object.values(FLEET_MAP).forEach(t => {
+        if (t.cargo) categories.add(t.cargo);
+      });
+
+      const sortedCategories = Array.from(categories).sort();
+      const totalTrucks = Object.keys(FLEET_MAP).length;
+
+      let optionsHtml = `<option value="ALL">📦 Tous les types de fret (${totalTrucks})</option>`;
+      sortedCategories.forEach(cat => {
+        const isFrigo = cat.toLowerCase().includes("frigo") || cat.toLowerCase().includes("vaccin") || cat.toLowerCase().includes("surgelé");
+        const icon = isFrigo ? "🧊" : "📦";
+        optionsHtml += `<option value="${cat}">${icon} ${cat}</option>`;
+      });
+
+      if (dashSelect) {
+        dashSelect.innerHTML = optionsHtml;
+        dashSelect.value = categories.has(currentDashVal) ? currentDashVal : "ALL";
+      }
+      if (fsSelect) {
+        fsSelect.innerHTML = optionsHtml;
+        fsSelect.value = categories.has(currentFsVal) ? currentFsVal : "ALL";
+      }
+    }
+
+    // 4. Filtrage Dynamique sur le Premier Onglet (Dashboard)
+    function applyDashboardFilters() {
+      const cargoFilter = document.getElementById('dash-cargo-filter')?.value || "ALL";
+      const search = (document.getElementById('dash-search-input')?.value || "").toLowerCase().trim();
+
+      const visibleTrucks = [];
+
+      Object.values(FLEET_MAP).forEach(t => {
+        // Filtrage dynamique exact par catégorie de fret
+        let matchCargo = true;
+        if (cargoFilter !== "ALL") {
+          matchCargo = (t.cargo === cargoFilter);
+        }
+
+        // Recherche textuelle sur ID camion, DriverToken, axe ou cargaison
+        let matchSearch = true;
+        if (search) {
+          const matchId = t.id.toLowerCase().includes(search);
+          const matchDriver = t.driver_token.toLowerCase().includes(search);
+          const matchAxis = t.axis.toLowerCase().includes(search);
+          const matchCargoText = (t.cargo || "").toLowerCase().includes(search);
+          matchSearch = matchId || matchDriver || matchAxis || matchCargoText;
+        }
+
+        const isVisible = matchCargo && matchSearch;
+        const marker = markers[t.id];
+
+        if (map && marker) {
+          if (isVisible) {
+            if (!map.hasLayer(marker)) marker.addTo(map);
+            visibleTrucks.push(t);
+          } else {
+            if (map.hasLayer(marker)) map.removeLayer(marker);
+          }
+        } else if (isVisible) {
+          visibleTrucks.push(t);
+        }
+      });
+
+      renderFleetFiltered(visibleTrucks);
+    }
+
+    function resetDashboardFilters() {
+      const cargo = document.getElementById('dash-cargo-filter');
+      const search = document.getElementById('dash-search-input');
+      if (cargo) cargo.value = "ALL";
+      if (search) search.value = "";
+      applyDashboardFilters();
+      if (map) map.flyTo([46.6033, 2.20], 6, { duration: 1.2 });
+    }
+
+    // 5. Filtrage Dynamique sur la Carte Plein Écran
+    function applyFsFilters() {
       if (!fsMap) return;
 
       const cargoFilter = document.getElementById('fs-cargo-filter')?.value || "ALL";
-      const searchInput = (document.getElementById('fs-name-search')?.value || "").toLowerCase().trim();
-
+      const search = (document.getElementById('fs-name-search')?.value || "").toLowerCase().trim();
       const visibleBounds = [];
 
       Object.entries(fsMarkers).forEach(([truckId, marker]) => {
         const t = FLEET_MAP[truckId];
         if (!t) return;
 
-        // Condition 1 : Filtre type de cargaison
         let matchCargo = true;
-        if (cargoFilter === "Frigo") {
-          matchCargo = t.priority === 3 || (t.cargo && t.cargo.toLowerCase().includes("frigo"));
-        } else if (cargoFilter === "Industriel") {
-          matchCargo = t.priority < 3 && (!t.cargo || !t.cargo.toLowerCase().includes("frigo"));
+        if (cargoFilter !== "ALL") {
+          matchCargo = (t.cargo === cargoFilter);
         }
 
-        // Condition 2 : Recherche texte (nom du camion ou conducteur)
         let matchSearch = true;
-        if (searchInput) {
-          const matchId = t.id.toLowerCase().includes(searchInput);
-          const matchDriver = t.driver_token.toLowerCase().includes(searchInput);
-          const matchAxis = t.axis.toLowerCase().includes(searchInput);
-          const matchCargoText = t.cargo.toLowerCase().includes(searchInput);
-          matchSearch = matchId || matchDriver || matchAxis || matchCargoText;
+        if (search) {
+          matchSearch = t.id.toLowerCase().includes(search) ||
+                        t.driver_token.toLowerCase().includes(search) ||
+                        t.axis.toLowerCase().includes(search) ||
+                        (t.cargo && t.cargo.toLowerCase().includes(search));
         }
 
-        const isVisible = matchCargo && matchSearch;
-
-        if (isVisible) {
-          if (!fsMap.hasLayer(marker)) {
-            marker.addTo(fsMap);
-          }
-          if (t.lat && t.lng) {
-            visibleBounds.push([t.lat, t.lng]);
-          }
+        if (matchCargo && matchSearch) {
+          if (!fsMap.hasLayer(marker)) marker.addTo(fsMap);
+          if (t.lat && t.lng) visibleBounds.push([t.lat, t.lng]);
         } else {
-          if (fsMap.hasLayer(marker)) {
-            fsMap.removeLayer(marker);
-          }
+          if (fsMap.hasLayer(marker)) fsMap.removeLayer(marker);
         }
       });
 
-      // Recentrage automatique de la carte selon les résultats filtrés
       if (visibleBounds.length === 1) {
         fsMap.flyTo(visibleBounds[0], 10, { duration: 1.2 });
       } else if (visibleBounds.length > 1 && visibleBounds.length < Object.keys(FLEET_MAP).length) {
@@ -1000,7 +1104,7 @@
       if (cargoSel) cargoSel.value = "ALL";
       const searchIn = document.getElementById('fs-name-search');
       if (searchIn) searchIn.value = "";
-      applyMapFilters();
+      applyFsFilters();
       closeFullscreenCard();
     }
 
@@ -1154,8 +1258,9 @@
       if (el) el.value = '';
     }
 
-    async function sendCustomTruckEvent() {
-      if (isRecording) stopRecording();
+async function sendCustomTruckEvent(event) {
+      if (event && event.preventDefault) event.preventDefault();
+      if (typeof isRecording !== 'undefined' && isRecording) stopRecording();
 
       const truckId = (document.getElementById('sim-truck-id')?.value || "MON-CAMION").trim();
       const driverToken = (document.getElementById('sim-driver-token')?.value || "DRV-TEST-999").trim();
@@ -1168,41 +1273,68 @@
       const note = (document.getElementById('sim-note')?.value || "").trim();
 
       const btn = document.getElementById('sim-send-btn');
+      const originalHtml = btn ? btn.innerHTML : '';
       if (btn) {
-        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i> Émission et analyse en cours...';
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i> Inférence IA en cours...';
         btn.disabled = true;
       }
 
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 60000); // 60s max pour le LLM
+
       try {
+        const payload = {
+          truck_id: truckId,
+          driver_token: driverToken,
+          axis: axis,
+          priority: priority,
+          cargo_type: cargo,
+          delay_minutes: delay,
+          incident_reason: incident,
+          driver_voice_transcript: voice,
+          warehouse_text_note: note,
+          initial_eta: "18:00",
+          delayed_eta: "18:45"
+        };
+
         const res = await fetch('/api/simulate/custom-truck', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            truck_id: truckId,
-            driver_token: driverToken,
-            axis: axis,
-            priority: priority,
-            cargo_type: cargo,
-            delay_minutes: delay,
-            incident_reason: incident,
-            driver_voice_transcript: voice,
-            warehouse_text_note: note,
-            initial_eta: "18:00",
-            delayed_eta: "18:45"
-          })
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json'
+          },
+          body: JSON.stringify(payload),
+          signal: controller.signal
         });
 
+        clearTimeout(timeoutId);
+
         if (res.ok) {
-          addLog("info", "🎙️ [SIMULATION MICRO REÇUE] Événement de " + truckId + " (Token: " + driverToken + ") injecté avec succès !");
+          const resData = await res.json().catch(() => ({}));
+          addLog("info", "🎙️ [SIMULATION REÇUE] Événement de " + truckId + " (" + driverToken + ") injecté avec succès !");
+          
+          // Si l'événement a un payload, on met directement à jour l'interface sans attendre le WebSocket
+          if (resData.payload) {
+            processIncomingFabricEvent(resData.payload);
+          }
+          
           switchTab('dashboard');
         } else {
-          alert("Erreur lors de l'envoi de l'événement.");
+          const errData = await res.json().catch(() => ({}));
+          console.error("Erreur serveur :", res.status, errData);
+          alert("Erreur serveur (" + res.status + ") : " + (errData.detail || JSON.stringify(errData)));
         }
-      } catch (e) {
-        console.error("Erreur d'émission :", e);
+      } catch (err) {
+        clearTimeout(timeoutId);
+        console.error("Erreur réseau du navigateur :", err);
+        if (err.name === 'AbortError') {
+          alert("Le traitement par le LLM prend plus de 60s. Veuillez réessayer.");
+        } else {
+          alert("Erreur réseau : " + err.message);
+        }
       } finally {
         if (btn) {
-          btn.innerHTML = '<i class="fa-solid fa-paper-plane mr-2"></i> Émettre la trame de Mon Camion vers Fabric & l\'IA';
+          btn.innerHTML = originalHtml;
           btn.disabled = false;
         }
       }
@@ -1224,14 +1356,17 @@
       '</span>';
     }
 
-    function renderFleet() {
+    function renderFleetFiltered(trucksArray) {
       const container = document.getElementById('fleet-grid');
+      const visibleCount = document.getElementById('fleet-visible-count');
       if (!container) return;
 
-      const sortedFleet = Object.values(FLEET_MAP).sort(function(a, b) {
-        const isCriticalA = (a.status === "critical") ? 1 : 0;
-        const isCriticalB = (b.status === "critical") ? 1 : 0;
-        if (isCriticalB !== isCriticalA) return isCriticalB - isCriticalA;
+      if (visibleCount) visibleCount.innerText = trucksArray.length;
+
+      const sorted = trucksArray.sort((a, b) => {
+        const isCritA = (a.status === "critical") ? 1 : 0;
+        const isCritB = (b.status === "critical") ? 1 : 0;
+        if (isCritB !== isCritA) return isCritB - isCritA;
 
         const pA = Number(a.priority) || 1;
         const pB = Number(b.priority) || 1;
@@ -1239,7 +1374,12 @@
         return a.id.localeCompare(b.id);
       });
 
-      container.innerHTML = sortedFleet.map(function(t) {
+      if (sorted.length === 0) {
+        container.innerHTML = '<div class="col-span-full p-4 rounded-xl bg-slate-50 border border-slate-200 text-center text-slate-400 italic text-xs">Aucun véhicule correspondant au filtre</div>';
+        return;
+      }
+
+      container.innerHTML = sorted.map(t => {
         const priority = Number(t.priority) || 1;
         const isP3 = priority === 3;
         const isP2 = priority === 2;
@@ -1297,8 +1437,13 @@
       }).join('');
     }
 
+    function renderFleet() {
+      applyDashboardFilters();
+    }
+
     async function init() {
       initMap();
+      populateCargoFilterDropdown();
       renderFleet();
       initSpeechRecognition();
 
@@ -1330,6 +1475,7 @@
             const latest = pendingArbitrations[0];
             renderActiveEventCard(latest);
             animateVerticalPipeline(latest);
+            populateCargoFilterDropdown();
             renderFleet();
             renderArbitrageQueue();
           }
@@ -1832,7 +1978,6 @@
       }, 1200));
     }
 
-    // Rendu dynamique de la carte du signal actif avec fond d'écran d'alerte HITL
     function renderActiveEventCard(data) {
       lastVoiceTranscript = data.driver_voice_transcript || "";
       const priority = Number(data.priority) || (FLEET_MAP[data.truck_id] ? FLEET_MAP[data.truck_id].priority : 1);
@@ -1876,7 +2021,6 @@
       const cardContainer = document.getElementById('active-event-card');
       if (!cardContainer) return;
 
-      // Fond d'écran contrasté et visible si une décision HITL est en attente
       if (requiresDecision) {
         cardContainer.className = "p-4 rounded-xl border text-xs text-slate-800 transition-all border-amber-400 bg-amber-50/85 shadow-md ring-2 ring-amber-300";
       } else if (isP3) {
@@ -1906,6 +2050,96 @@
           noteHtml +
           llmReasoningHtml +
         '</div>';
+    }
+
+    function updateTruckMarker(t) {
+      if (!map) return;
+      const lat = t.lat || 46.60;
+      const lng = t.lng || 2.20;
+
+      const isP3 = Number(t.priority) === 3;
+      const isCritical = t.status === "critical";
+      
+      let color = (isP3 || isCritical) ? "#e11d48" : (t.status === "warning" || Number(t.priority) === 2 ? "#d97706" : "#059669");
+      if (isCritical) {
+        color = "#ea580c";
+      }
+      
+      const pinSize = isCritical ? 18 : 14;
+      const haloClass = (isP3 || isCritical) ? "animate-ping" : "";
+
+      const iconHtml = `
+        <div style="position: relative; width: ${pinSize}px; height: ${pinSize}px;">
+          <span class="${haloClass}" style="position: absolute; width: 100%; height: 100%; border-radius: 9999px; background-color: ${color}; opacity: 0.85;"></span>
+          <span style="position: relative; display: block; width: ${pinSize}px; height: ${pinSize}px; border-radius: 9999px; background-color: ${color}; border: 2.5px solid #ffffff; box-shadow: 0 2px 8px rgba(0,0,0,0.35);"></span>
+        </div>
+      `;
+
+      const customIcon = L.divIcon({
+        className: 'truck-pin',
+        html: iconHtml,
+        iconSize: [pinSize, pinSize],
+        iconAnchor: [pinSize / 2, pinSize / 2]
+      });
+
+      if (markers[t.id]) {
+        markers[t.id].setLatLng([lat, lng]);
+        markers[t.id].setIcon(customIcon);
+      } else {
+        const marker = L.marker([lat, lng], { icon: customIcon }).addTo(map);
+        marker.bindPopup(`
+          <div style="font-family: sans-serif; font-size: 11px; color: #0f172a; min-width: 140px;">
+            <strong style="color: #0f172a;">${t.id}</strong> (${t.driver_token})<br/>
+            <span style="color: #64748b;">${t.axis}</span><br/>
+            <strong>P${t.priority}</strong> &bull; ${t.cargo}
+          </div>
+        `);
+        markers[t.id] = marker;
+      }
+    }
+
+    function updateFullscreenTruckMarker(t) {
+      if (!fsMap) return;
+      const lat = t.lat || 46.60;
+      const lng = t.lng || 2.20;
+
+      const isP3 = Number(t.priority) === 3;
+      const isCritical = t.status === "critical";
+      let color = (isP3 || isCritical) ? "#e11d48" : (t.status === "warning" || Number(t.priority) === 2 ? "#d97706" : "#059669");
+      if (isCritical) {
+        color = "#ea580c";
+      }
+
+      const pinSize = isCritical ? 20 : 16;
+      const haloClass = (isP3 || isCritical) ? "animate-ping" : "";
+
+      const iconHtml = `
+        <div style="position: relative; width: ${pinSize}px; height: ${pinSize}px;">
+          <span class="${haloClass}" style="position: absolute; width: 100%; height: 100%; border-radius: 9999px; background-color: ${color}; opacity: 0.85;"></span>
+          <span style="position: relative; display: block; width: ${pinSize}px; height: ${pinSize}px; border-radius: 9999px; background-color: ${color}; border: 2.5px solid #ffffff; box-shadow: 0 2px 8px rgba(0,0,0,0.35);"></span>
+        </div>
+      `;
+
+      const customIcon = L.divIcon({
+        className: 'truck-pin-fs',
+        html: iconHtml,
+        iconSize: [pinSize, pinSize],
+        iconAnchor: [pinSize / 2, pinSize / 2]
+      });
+
+      if (fsMarkers[t.id]) {
+        fsMarkers[t.id].setLatLng([lat, lng]);
+        fsMarkers[t.id].setIcon(customIcon);
+      } else {
+        const marker = L.marker([lat, lng], { icon: customIcon });
+        marker.on('click', () => {
+          const selectEl = document.getElementById('fs-truck-select');
+          if (selectEl) selectEl.value = t.id;
+          showFullscreenTruckCard(t);
+        });
+        fsMarkers[t.id] = marker;
+        marker.addTo(fsMap);
+      }
     }
 
     function processIncomingFabricEvent(data) {
