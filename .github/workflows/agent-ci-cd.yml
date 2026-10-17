@@ -139,22 +139,18 @@ jobs:
           retention-days: 7
 
   # ---------------------------------------------------------------------------
-  # JOB 3 : DÉPLOIEMENT EN PRODUCTION (AZURE CONTAINER APPS)
+  # JOB 3 : DÉPLOIEMENT EN PRODUCTION (BUILD LOCAL GITHUB & AZURE CONTAINER APPS)
   # ---------------------------------------------------------------------------
   deploy-production:
     name: Deploy to Production
-    # Dépendance stricte : le déploiement exige la réussite des tests et évaluations
     needs: llm-evaluations
-    # Condition de sécurité : déploiement déclenché uniquement sur la branche main lors d'un push
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: production
     steps:
-      # Étape 3.1 : Récupération du code
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # Étape 3.2 : Authentification OIDC pour le déploiement sur les ressources Azure
       - name: Azure Login via OIDC
         uses: azure/login@v2
         with:
@@ -162,19 +158,45 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      # Étape 3.3 : Publication et injection des variables d'environnement dans Azure Container Apps
-      - name: Deploy to Azure Container Apps
+      - name: Préparer le registre ACR et déployer l'image
         uses: azure/CLI@v2
         with:
           inlineScript: |
-            az containerapp up \
+            # 1. Récupération ou création d'un registre ACR standard
+            ACR_NAME="acrcamionsuivi$RANDOM"
+            EXISTING_ACR=$(az acr list --resource-group rg-openai-fabric-dev --query "[0].name" -o tsv)
+            if [ -n "$EXISTING_ACR" ]; then
+              ACR_NAME=$EXISTING_ACR
+            else
+              az acr create --resource-group rg-openai-fabric-dev --name $ACR_NAME --sku Basic --admin-enabled true
+            fi
+            
+            # 2. Connexion Docker au registre ACR via les identifiants admin
+            ACR_SERVER="${ACR_NAME}.azurecr.io"
+            ACR_PWD=$(az acr credential show --name $ACR_NAME --query "passwords[0].value" -o tsv)
+            echo "$ACR_PWD" | docker login $ACR_SERVER -u $ACR_NAME --password-stdin
+            
+            # 3. Compilation locale sur le runner GitHub Actions (contourne TasksOperationsNotAllowed)
+            IMAGE_TAG="${ACR_SERVER}/app-camion-suivi:${{ github.sha }}"
+            docker build -t $IMAGE_TAG .
+            docker push $IMAGE_TAG
+            
+            # 4. Déploiement direct de l'image sur Container Apps
+            az containerapp create \
               --name app-camion-suivi \
               --resource-group rg-openai-fabric-dev \
               --environment env-openwebui \
-              --source . \
-              --ingress external \
+              --image $IMAGE_TAG \
               --target-port 8000 \
+              --ingress external \
+              --registry-server $ACR_SERVER \
+              --registry-username $ACR_NAME \
+              --registry-password "$ACR_PWD" \
               --env-vars \
                 AZURE_OPENAI_ENDPOINT="${{ vars.AZURE_OPENAI_ENDPOINT }}" \
                 AZURE_OPENAI_DEPLOYMENT_NAME="${{ vars.AZURE_OPENAI_DEPLOYMENT_NAME }}" \
-                AZURE_CLIENT_ID="${{ secrets.AZURE_CLIENT_ID }}"
+                AZURE_CLIENT_ID="${{ secrets.AZURE_CLIENT_ID }}" || \
+            az containerapp update \
+              --name app-camion-suivi \
+              --resource-group rg-openai-fabric-dev \
+              --image $IMAGE_TAG
