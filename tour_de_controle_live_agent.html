@@ -236,6 +236,7 @@
 
     <!-- VUE : CARTE PLEIN ÉCRAN DÉDIÉE -->
     <main id="view-fullscreen-map" class="p-6 flex-1 w-full space-y-3 hidden flex-col">
+      <!-- Zone supérieure avec les filtres demandés (au niveau de la barre d'outils) -->
       <div class="p-3.5 rounded-2xl bg-white border border-slate-200 flex flex-col lg:flex-row items-center justify-between gap-3 shadow-sm relative z-[2000]">
         <div class="flex items-center gap-3 w-full lg:w-auto">
           <div class="w-8 h-8 rounded-lg bg-cyan-50 border border-cyan-200 flex items-center justify-center text-cyan-700 shrink-0">
@@ -248,48 +249,33 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+          <!-- FILTRE 1 : Type de camion / cargaison -->
+          <div class="flex items-center gap-1.5">
+            <label for="fs-cargo-filter" class="text-xs text-slate-600 font-medium whitespace-nowrap">
+              <i class="fa-solid fa-box text-cyan-600"></i> Fret :
+            </label>
+            <select id="fs-cargo-filter" onchange="applyMapFilters()" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-800 font-medium focus:border-cyan-500 outline-none">
+              <option value="ALL">📦 Tous les types de fret</option>
+              <option value="Frigo">🧊 Vaccins &amp; Frigo (P3)</option>
+              <option value="Industriel">⚙️ Industriel / Standard</option>
+            </select>
+          </div>
+
+          <!-- FILTRE 2 : Nom d'un camion ou d'une personne (Conducteur) -->
+          <div class="flex items-center gap-1.5">
+            <label for="fs-name-search" class="text-xs text-slate-600 font-medium whitespace-nowrap">
+              <i class="fa-solid fa-magnifying-glass text-cyan-600"></i> Recherche :
+            </label>
+            <input type="text" id="fs-name-search" oninput="applyMapFilters()" placeholder="Camion ou Conducteur..." class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:border-cyan-500 outline-none w-44 font-mono" />
+          </div>
+
           <div class="flex items-center gap-1.5">
             <label for="fs-truck-select" class="text-xs text-slate-600 font-medium whitespace-nowrap">
               <i class="fa-solid fa-crosshairs text-cyan-600"></i> Cibler :
             </label>
-            <select id="fs-truck-select" onchange="onSelectTruckFullscreen(this.value)" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-800 font-mono font-bold focus:border-cyan-500 outline-none w-48 sm:w-56">
+            <select id="fs-truck-select" onchange="onSelectTruckFullscreen(this.value)" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-800 font-mono font-bold focus:border-cyan-500 outline-none w-40 sm:w-48">
               <option value="ALL">-- Tous les camions --</option>
             </select>
-          </div>
-
-          <div class="relative inline-block text-left">
-            <button id="multi-filter-btn" type="button" onclick="toggleMultiFilterDropdown()" class="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-cyan-300 text-xs font-semibold text-cyan-800 transition flex items-center gap-2 cursor-pointer shadow-sm">
-              <i class="fa-solid fa-filter text-cyan-600"></i>
-              <span id="multi-filter-label">Filtrer camions (30/30)</span>
-              <i class="fa-solid fa-chevron-down text-[10px] text-slate-400"></i>
-            </button>
-
-            <div id="multi-filter-dropdown" class="absolute right-0 mt-2 w-80 max-w-sm rounded-2xl bg-white border border-slate-200 shadow-xl p-3 space-y-2.5 hidden z-[9999]">
-              <div class="flex items-center justify-between border-b border-slate-100 pb-2">
-                <span class="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                  <i class="fa-solid fa-list-check text-cyan-600"></i> Sélection Multiple
-                </span>
-                <span id="multi-selected-count-badge" class="mono text-[10px] px-2 py-0.5 rounded-full bg-cyan-50 text-cyan-700 border border-cyan-200 font-bold">
-                  30 actifs
-                </span>
-              </div>
-
-              <div class="relative">
-                <input type="text" id="multi-search-input" oninput="onSearchMultiFilter(this.value)" placeholder="Rechercher (ex: TRUCK-01, DRV-901, A1)..." class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-[11px] text-slate-800 placeholder-slate-400 focus:border-cyan-500 outline-none font-mono" />
-                <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-2.5 text-slate-400 text-[10px]"></i>
-              </div>
-
-              <div class="flex items-center gap-2 pt-1 border-t border-slate-100">
-                <button type="button" onclick="selectAllMultiFilter(true)" class="flex-1 py-1 px-2 rounded-lg bg-slate-50 hover:bg-slate-100 text-[10px] font-semibold text-cyan-700 transition border border-slate-200 cursor-pointer text-center">
-                  Tout cocher
-                </button>
-                <button type="button" onclick="selectAllMultiFilter(false)" class="flex-1 py-1 px-2 rounded-lg bg-slate-50 hover:bg-slate-100 text-[10px] font-semibold text-slate-600 hover:text-slate-900 transition border border-slate-200 cursor-pointer text-center">
-                  Tout décocher
-                </button>
-              </div>
-
-              <div id="multi-checkbox-list" class="space-y-1 max-h-60 overflow-y-auto custom-scroll pr-1 text-xs"></div>
-            </div>
           </div>
 
           <button type="button" onclick="resetFullscreenMapView()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition flex items-center gap-1.5 cursor-pointer shrink-0" title="Recentrer sur la France entière">
@@ -760,7 +746,7 @@
 
   </div>
 
-  <!-- SCRIPT LOGIQUE TEMPS RÉEL IDENTIQUE & OPTIMISÉ -->
+  <!-- SCRIPT LOGIQUE TEMPS RÉEL -->
   <script>
     const FLEET_MAP = {};
     const AXES = [
@@ -857,8 +843,9 @@
 
     const selectedTruckIds = new Set(Object.keys(FLEET_MAP));
 
+    // Initialisation de la carte principale (Dashboard) avec les tuiles Esri stables (zéro erreur 403)
     function initMap() {
-     const mapContainer = document.getElementById('fleet-map');
+      const mapContainer = document.getElementById('fleet-map');
       if (!mapContainer || map) return;
 
       map = L.map('fleet-map', {
@@ -866,7 +853,6 @@
         attributionControl: false
       }).setView([46.6033, 2.20], 6);
 
-      // Utilisation du fond Esri World Street Map (Ultra-stable, zéro blocage 403)
       L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
         maxZoom: 18,
         attribution: 'Tiles &copy; Esri'
@@ -876,6 +862,7 @@
       Object.values(FLEET_MAP).forEach(t => updateTruckMarker(t));
     }
 
+    // Initialisation de la carte Plein Écran avec les tuiles Esri stables
     function initFullscreenMap() {
       const container = document.getElementById('fullscreen-fleet-map');
       if (!container || fsMap) return;
@@ -885,39 +872,72 @@
         attributionControl: false
       }).setView([46.6033, 2.20], 6);
 
-      // Même fond Esri stable pour la carte plein écran
       L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
         maxZoom: 18,
         attribution: 'Tiles &copy; Esri'
       }).addTo(fsMap);
 
       populateFullscreenSelect();
-      renderMultiCheckboxList();
       Object.values(FLEET_MAP).forEach(t => updateFullscreenTruckMarker(t));
 
       setTimeout(() => { if (fsMap) fsMap.invalidateSize(); }, 200);
     }
 
-function initFullscreenMap() {
-      const container = document.getElementById('fullscreen-fleet-map');
-      if (!container || fsMap) return;
+    // Filtrage dynamique de la carte plein écran par type de fret et par nom/conducteur
+    function applyMapFilters() {
+      if (!fsMap) return;
 
-      fsMap = L.map('fullscreen-fleet-map', {
-        zoomControl: true,
-        attributionControl: false
-      }).setView([46.6033, 2.20], 6);
+      const cargoFilter = document.getElementById('fs-cargo-filter')?.value || "ALL";
+      const searchInput = (document.getElementById('fs-name-search')?.value || "").toLowerCase().trim();
 
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-        maxZoom: 19,
-        subdomains: 'abcd',
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
-      }).addTo(fsMap);
+      const visibleBounds = [];
 
-      populateFullscreenSelect();
-      renderMultiCheckboxList();
-      Object.values(FLEET_MAP).forEach(t => updateFullscreenTruckMarker(t));
+      Object.entries(fsMarkers).forEach(([truckId, marker]) => {
+        const t = FLEET_MAP[truckId];
+        if (!t) return;
 
-      setTimeout(() => { if (fsMap) fsMap.invalidateSize(); }, 200);
+        // Condition 1 : Filtre type de cargaison
+        let matchCargo = true;
+        if (cargoFilter === "Frigo") {
+          matchCargo = t.priority === 3 || (t.cargo && t.cargo.toLowerCase().includes("frigo"));
+        } else if (cargoFilter === "Industriel") {
+          matchCargo = t.priority < 3 && (!t.cargo || !t.cargo.toLowerCase().includes("frigo"));
+        }
+
+        // Condition 2 : Recherche texte (nom du camion ou conducteur)
+        let matchSearch = true;
+        if (searchInput) {
+          const matchId = t.id.toLowerCase().includes(searchInput);
+          const matchDriver = t.driver_token.toLowerCase().includes(searchInput);
+          const matchAxis = t.axis.toLowerCase().includes(searchInput);
+          const matchCargoText = t.cargo.toLowerCase().includes(searchInput);
+          matchSearch = matchId || matchDriver || matchAxis || matchCargoText;
+        }
+
+        const isVisible = matchCargo && matchSearch;
+
+        if (isVisible) {
+          if (!fsMap.hasLayer(marker)) {
+            marker.addTo(fsMap);
+          }
+          if (t.lat && t.lng) {
+            visibleBounds.push([t.lat, t.lng]);
+          }
+        } else {
+          if (fsMap.hasLayer(marker)) {
+            fsMap.removeLayer(marker);
+          }
+        }
+      });
+
+      // Recentrage automatique de la carte selon les résultats filtrés
+      if (visibleBounds.length === 1) {
+        fsMap.flyTo(visibleBounds[0], 10, { duration: 1.2 });
+      } else if (visibleBounds.length > 1 && visibleBounds.length < Object.keys(FLEET_MAP).length) {
+        fsMap.flyToBounds(visibleBounds, { padding: [40, 40], maxZoom: 11, duration: 1.2 });
+      } else if (visibleBounds.length === Object.keys(FLEET_MAP).length) {
+        fsMap.flyTo([46.6033, 2.20], 6, { duration: 1.2 });
+      }
     }
 
     function populateFullscreenSelect() {
@@ -940,240 +960,6 @@ function initFullscreenMap() {
       select.value = currentVal || "ALL";
     }
 
-    function toggleMultiFilterDropdown() {
-      const dropdown = document.getElementById('multi-filter-dropdown');
-      if (dropdown) dropdown.classList.toggle('hidden');
-    }
-
-    document.addEventListener('click', function(e) {
-      const dropdown = document.getElementById('multi-filter-dropdown');
-      const btn = document.getElementById('multi-filter-btn');
-      if (!dropdown || !btn) return;
-      if (!dropdown.contains(e.target) && !btn.contains(e.target)) {
-        dropdown.classList.add('hidden');
-      }
-    });
-
-    function renderMultiCheckboxList(filterQuery = "") {
-      const listContainer = document.getElementById('multi-checkbox-list');
-      if (!listContainer) return;
-
-      const query = filterQuery.toLowerCase().trim();
-      const sorted = Object.values(FLEET_MAP).sort((a, b) => {
-        const pA = Number(a.priority) || 1;
-        const pB = Number(b.priority) || 1;
-        if (pB !== pA) return pB - pA;
-        return a.id.localeCompare(b.id);
-      });
-
-      const filtered = sorted.filter(t => {
-        if (!query) return true;
-        return t.id.toLowerCase().includes(query) ||
-               t.driver_token.toLowerCase().includes(query) ||
-               t.axis.toLowerCase().includes(query) ||
-               t.cargo.toLowerCase().includes(query);
-      });
-
-      if (filtered.length === 0) {
-        listContainer.innerHTML = '<div class="p-3 text-center text-slate-400 italic text-[11px]">Aucun véhicule correspondant</div>';
-        return;
-      }
-
-      listContainer.innerHTML = filtered.map(t => {
-        const isChecked = selectedTruckIds.has(t.id);
-        const pColor = t.priority === 3 ? "text-rose-600" : (t.priority === 2 ? "text-amber-600" : "text-emerald-600");
-        const pDot = t.priority === 3 ? "bg-rose-500" : (t.priority === 2 ? "bg-amber-400" : "bg-emerald-500");
-
-        return `
-          <label class="flex items-center justify-between p-2 rounded-xl hover:bg-slate-100 cursor-pointer transition select-none ${isChecked ? 'bg-slate-50' : ''}">
-            <div class="flex items-center gap-2.5 min-w-0">
-              <input type="checkbox" value="${t.id}" onchange="onToggleTruckCheckbox('${t.id}', this.checked)" ${isChecked ? 'checked' : ''} class="w-3.5 h-3.5 rounded bg-white border-slate-300 text-cyan-600 focus:ring-0 focus:ring-offset-0 cursor-pointer accent-cyan-600" />
-              <div class="min-w-0">
-                <div class="flex items-center gap-1.5 font-bold text-slate-900 text-[11px] mono">
-                  <span>${t.id}</span>
-                  <span class="text-[10px] text-cyan-700 font-normal">(${t.driver_token})</span>
-                </div>
-                <div class="text-[10px] text-slate-500 truncate">${t.axis}</div>
-              </div>
-            </div>
-            <div class="flex items-center gap-1 shrink-0 ml-2">
-              <span class="w-1.5 h-1.5 rounded-full ${pDot}"></span>
-              <span class="mono text-[10px] font-bold ${pColor}">P${t.priority}</span>
-            </div>
-          </label>
-        `;
-      }).join('');
-
-      updateMultiFilterUI();
-    }
-
-    function onSearchMultiFilter(value) {
-      renderMultiCheckboxList(value);
-    }
-
-    function onToggleTruckCheckbox(truckId, isChecked) {
-      if (isChecked) {
-        selectedTruckIds.add(truckId);
-      } else {
-        selectedTruckIds.delete(truckId);
-      }
-      applyMultiTruckVisibility();
-      updateMultiFilterUI();
-    }
-
-    function selectAllMultiFilter(selectAll) {
-      if (selectAll) {
-        Object.keys(FLEET_MAP).forEach(id => selectedTruckIds.add(id));
-      } else {
-        selectedTruckIds.clear();
-      }
-      renderMultiCheckboxList(document.getElementById('multi-search-input')?.value || "");
-      applyMultiTruckVisibility();
-      updateMultiFilterUI();
-    }
-
-    function updateMultiFilterUI() {
-      const count = selectedTruckIds.size;
-      const total = Object.keys(FLEET_MAP).length;
-      const label = document.getElementById('multi-filter-label');
-      const badge = document.getElementById('multi-selected-count-badge');
-
-      if (label) {
-        label.innerText = count === total ? `Tous les camions (${total})` : `Filtrés (${count}/${total})`;
-      }
-      if (badge) {
-        badge.innerText = `${count} sélectionnés`;
-        badge.className = count === 0
-          ? "mono text-[10px] px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-bold"
-          : "mono text-[10px] px-2 py-0.5 rounded-full bg-cyan-50 text-cyan-700 border border-cyan-200 font-bold";
-      }
-    }
-
-    function applyMultiTruckVisibility() {
-      if (!fsMap) return;
-
-      const visibleBounds = [];
-
-      Object.entries(fsMarkers).forEach(([truckId, marker]) => {
-        if (selectedTruckIds.has(truckId)) {
-          if (!fsMap.hasLayer(marker)) {
-            marker.addTo(fsMap);
-          }
-          const t = FLEET_MAP[truckId];
-          if (t && t.lat && t.lng) {
-            visibleBounds.push([t.lat, t.lng]);
-          }
-        } else {
-          if (fsMap.hasLayer(marker)) {
-            fsMap.removeLayer(marker);
-          }
-        }
-      });
-
-      if (visibleBounds.length === 1) {
-        fsMap.flyTo(visibleBounds[0], 10, { duration: 1.2 });
-      } else if (visibleBounds.length > 1 && visibleBounds.length < Object.keys(FLEET_MAP).length) {
-        fsMap.flyToBounds(visibleBounds, { padding: [40, 40], maxZoom: 11, duration: 1.2 });
-      } else if (visibleBounds.length === Object.keys(FLEET_MAP).length) {
-        fsMap.flyTo([46.6033, 2.20], 6, { duration: 1.2 });
-      }
-    }
-
-    // Mise en évidence visuelle du marqueur géographique
-    function updateTruckMarker(t) {
-      if (!map) return;
-      const lat = t.lat || 46.60;
-      const lng = t.lng || 2.20;
-
-      const isP3 = Number(t.priority) === 3;
-      const isCritical = t.status === "critical";
-      
-      // Couleur vive orange/ambre si décision en attente, sinon rose pour P3, ambre pour P2, vert pour P1
-      let color = (isP3 || isCritical) ? "#e11d48" : (t.status === "warning" || Number(t.priority) === 2 ? "#d97706" : "#059669");
-      if (isCritical) {
-        color = "#ea580c"; // Orange alerte HITL pour repérer immédiatement le camion
-      }
-      
-      const pinSize = isCritical ? 18 : 14;
-      const haloClass = (isP3 || isCritical) ? "animate-ping" : "";
-
-      const iconHtml = `
-        <div style="position: relative; width: ${pinSize}px; height: ${pinSize}px;">
-          <span class="${haloClass}" style="position: absolute; width: 100%; height: 100%; border-radius: 9999px; background-color: ${color}; opacity: 0.85;"></span>
-          <span style="position: relative; display: block; width: ${pinSize}px; height: ${pinSize}px; border-radius: 9999px; background-color: ${color}; border: 2.5px solid #ffffff; box-shadow: 0 2px 8px rgba(0,0,0,0.35);"></span>
-        </div>
-      `;
-
-      const customIcon = L.divIcon({
-        className: 'truck-pin',
-        html: iconHtml,
-        iconSize: [pinSize, pinSize],
-        iconAnchor: [pinSize / 2, pinSize / 2]
-      });
-
-      if (markers[t.id]) {
-        markers[t.id].setLatLng([lat, lng]);
-        markers[t.id].setIcon(customIcon);
-      } else {
-        const marker = L.marker([lat, lng], { icon: customIcon }).addTo(map);
-        marker.bindPopup(`
-          <div style="font-family: sans-serif; font-size: 11px; color: #0f172a; min-width: 140px;">
-            <strong style="color: #0f172a;">${t.id}</strong> (${t.driver_token})<br/>
-            <span style="color: #64748b;">${t.axis}</span><br/>
-            <strong>P${t.priority}</strong> &bull; ${t.cargo}
-          </div>
-        `);
-        markers[t.id] = marker;
-      }
-    }
-
-    function updateFullscreenTruckMarker(t) {
-      if (!fsMap) return;
-      const lat = t.lat || 46.60;
-      const lng = t.lng || 2.20;
-
-      const isP3 = Number(t.priority) === 3;
-      const isCritical = t.status === "critical";
-      let color = (isP3 || isCritical) ? "#e11d48" : (t.status === "warning" || Number(t.priority) === 2 ? "#d97706" : "#059669");
-      if (isCritical) {
-        color = "#ea580c";
-      }
-
-      const pinSize = isCritical ? 20 : 16;
-      const haloClass = (isP3 || isCritical) ? "animate-ping" : "";
-
-      const iconHtml = `
-        <div style="position: relative; width: ${pinSize}px; height: ${pinSize}px;">
-          <span class="${haloClass}" style="position: absolute; width: 100%; height: 100%; border-radius: 9999px; background-color: ${color}; opacity: 0.85;"></span>
-          <span style="position: relative; display: block; width: ${pinSize}px; height: ${pinSize}px; border-radius: 9999px; background-color: ${color}; border: 2.5px solid #ffffff; box-shadow: 0 2px 8px rgba(0,0,0,0.35);"></span>
-        </div>
-      `;
-
-      const customIcon = L.divIcon({
-        className: 'truck-pin-fs',
-        html: iconHtml,
-        iconSize: [pinSize, pinSize],
-        iconAnchor: [pinSize / 2, pinSize / 2]
-      });
-
-      if (fsMarkers[t.id]) {
-        fsMarkers[t.id].setLatLng([lat, lng]);
-        fsMarkers[t.id].setIcon(customIcon);
-      } else {
-        const marker = L.marker([lat, lng], { icon: customIcon });
-        marker.on('click', () => {
-          const selectEl = document.getElementById('fs-truck-select');
-          if (selectEl) selectEl.value = t.id;
-          showFullscreenTruckCard(t);
-        });
-        fsMarkers[t.id] = marker;
-
-        if (selectedTruckIds.has(t.id)) {
-          marker.addTo(fsMap);
-        }
-      }
-    }
-
     function onSelectTruckFullscreen(truckId) {
       if (truckId === "ALL") {
         resetFullscreenMapView();
@@ -1181,11 +967,6 @@ function initFullscreenMap() {
       }
       const t = FLEET_MAP[truckId];
       if (t && fsMap) {
-        if (!selectedTruckIds.has(truckId)) {
-          selectedTruckIds.add(truckId);
-          renderMultiCheckboxList();
-          applyMultiTruckVisibility();
-        }
         fsMap.flyTo([t.lat, t.lng], 10, { duration: 1.4 });
         showFullscreenTruckCard(t);
       }
@@ -1215,6 +996,11 @@ function initFullscreenMap() {
       if (fsMap) fsMap.flyTo([46.6033, 2.20], 6, { duration: 1.2 });
       const selectEl = document.getElementById('fs-truck-select');
       if (selectEl) selectEl.value = "ALL";
+      const cargoSel = document.getElementById('fs-cargo-filter');
+      if (cargoSel) cargoSel.value = "ALL";
+      const searchIn = document.getElementById('fs-name-search');
+      if (searchIn) searchIn.value = "";
+      applyMapFilters();
       closeFullscreenCard();
     }
 
@@ -1438,13 +1224,11 @@ function initFullscreenMap() {
       '</span>';
     }
 
-    // Affichage de la flotte avec mise en évidence du camion nécessitant un arbitrage
     function renderFleet() {
       const container = document.getElementById('fleet-grid');
       if (!container) return;
 
       const sortedFleet = Object.values(FLEET_MAP).sort(function(a, b) {
-        // Met en priorité absolue les camions en attente d'arbitrage HITL
         const isCriticalA = (a.status === "critical") ? 1 : 0;
         const isCriticalB = (b.status === "critical") ? 1 : 0;
         if (isCriticalB !== isCriticalA) return isCriticalB - isCriticalA;
@@ -1467,7 +1251,6 @@ function initFullscreenMap() {
         let iconClass = isP3 ? "fa-truck text-rose-600" : (isP2 ? "fa-truck text-amber-600" : "fa-truck text-emerald-600");
 
         if (isCritical) {
-          // Fond d'écran contrasté et bordure orange d'alerte pour identifier immédiatement le camion à arbitrer
           cardStyle = "bg-amber-100/90 border-amber-500 ring-2 ring-amber-400 shadow-md";
           statusText = "Arbitrage HITL en attente";
           statusDot = "bg-amber-600 animate-ping";
