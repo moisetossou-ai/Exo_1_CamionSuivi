@@ -200,6 +200,7 @@ jobs:
               --registry-username ${{ steps.acr-setup.outputs.acr_name }} \
               --registry-password "${{ steps.acr-setup.outputs.acr_pwd }}" \
               --env-vars \
+                USE_DEFAULT_AZURE_CREDENTIAL="true" \
                 AZURE_OPENAI_ENDPOINT="https://oai-fabric-dev-2026.openai.azure.com/" \
                 AZURE_OPENAI_DEPLOYMENT_NAME="gpt-5-mini" || \
             az containerapp update \
@@ -208,5 +209,6 @@ jobs:
               --image ${{ env.IMAGE_TAG }} \
               --remove-env-vars AZURE_CLIENT_ID \
               --set-env-vars \
+                USE_DEFAULT_AZURE_CREDENTIAL="true" \
                 AZURE_OPENAI_ENDPOINT="https://oai-fabric-dev-2026.openai.azure.com/" \
                 AZURE_OPENAI_DEPLOYMENT_NAME="gpt-5-mini"
