@@ -858,7 +858,7 @@
     const selectedTruckIds = new Set(Object.keys(FLEET_MAP));
 
     function initMap() {
-      const mapContainer = document.getElementById('fleet-map');
+     const mapContainer = document.getElementById('fleet-map');
       if (!mapContainer || map) return;
 
       map = L.map('fleet-map', {
@@ -866,8 +866,10 @@
         attributionControl: false
       }).setView([46.6033, 2.20], 6);
 
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 18
+      // Utilisation du fond Esri World Street Map (Ultra-stable, zéro blocage 403)
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 18,
+        attribution: 'Tiles &copy; Esri'
       }).addTo(map);
 
       setTimeout(() => { map.invalidateSize(); }, 200);
@@ -883,8 +885,32 @@
         attributionControl: false
       }).setView([46.6033, 2.20], 6);
 
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 18
+      // Même fond Esri stable pour la carte plein écran
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 18,
+        attribution: 'Tiles &copy; Esri'
+      }).addTo(fsMap);
+
+      populateFullscreenSelect();
+      renderMultiCheckboxList();
+      Object.values(FLEET_MAP).forEach(t => updateFullscreenTruckMarker(t));
+
+      setTimeout(() => { if (fsMap) fsMap.invalidateSize(); }, 200);
+    }
+
+function initFullscreenMap() {
+      const container = document.getElementById('fullscreen-fleet-map');
+      if (!container || fsMap) return;
+
+      fsMap = L.map('fullscreen-fleet-map', {
+        zoomControl: true,
+        attributionControl: false
+      }).setView([46.6033, 2.20], 6);
+
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        maxZoom: 19,
+        subdomains: 'abcd',
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
       }).addTo(fsMap);
 
       populateFullscreenSelect();
