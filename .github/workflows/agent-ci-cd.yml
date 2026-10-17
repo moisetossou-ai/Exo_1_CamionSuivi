@@ -138,8 +138,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # ---------------------------------------------------------------------------
-  # JOB 3 : DÉPLOIEMENT EN PRODUCTION (BUILD LOCAL GITHUB & AZURE CONTAINER APPS)
+ # ---------------------------------------------------------------------------
+  # JOB 3 : DÉPLOIEMENT EN PRODUCTION (RUNNER NATIF DOCKER + AZURE CONTAINER APPS)
   # ---------------------------------------------------------------------------
   deploy-production:
     name: Deploy to Production
@@ -158,40 +158,46 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Préparer le registre ACR et déployer l'image
+      - name: Obtenir ou créer le registre ACR
+        id: acr-setup
         uses: azure/CLI@v2
         with:
           inlineScript: |
-            # 1. Récupération ou création d'un registre ACR standard
-            ACR_NAME="acrcamionsuivi$RANDOM"
-            EXISTING_ACR=$(az acr list --resource-group rg-openai-fabric-dev --query "[0].name" -o tsv)
-            if [ -n "$EXISTING_ACR" ]; then
-              ACR_NAME=$EXISTING_ACR
-            else
+            ACR_NAME=$(az acr list --resource-group rg-openai-fabric-dev --query "[0].name" -o tsv)
+            if [ -z "$ACR_NAME" ]; then
+              ACR_NAME="acrcamionsuivi$RANDOM"
               az acr create --resource-group rg-openai-fabric-dev --name $ACR_NAME --sku Basic --admin-enabled true
+            else
+              az acr update --resource-group rg-openai-fabric-dev --name $ACR_NAME --admin-enabled true
             fi
-            
-            # 2. Connexion Docker au registre ACR via les identifiants admin
-            ACR_SERVER="${ACR_NAME}.azurecr.io"
             ACR_PWD=$(az acr credential show --name $ACR_NAME --query "passwords[0].value" -o tsv)
-            echo "$ACR_PWD" | docker login $ACR_SERVER -u $ACR_NAME --password-stdin
-            
-            # 3. Compilation locale sur le runner GitHub Actions (contourne TasksOperationsNotAllowed)
-            IMAGE_TAG="${ACR_SERVER}/app-camion-suivi:${{ github.sha }}"
-            docker build -t $IMAGE_TAG .
-            docker push $IMAGE_TAG
-            
-            # 4. Déploiement direct de l'image sur Container Apps
+            echo "acr_name=$ACR_NAME" >> $GITHUB_OUTPUT
+            echo "acr_server=${ACR_NAME}.azurecr.io" >> $GITHUB_OUTPUT
+            echo "::add-mask::$ACR_PWD"
+            echo "acr_pwd=$ACR_PWD" >> $GITHUB_OUTPUT
+
+      - name: Build et Push de l'image Docker (Runner Hôte)
+        run: |
+          echo "${{ steps.acr-setup.outputs.acr_pwd }}" | docker login ${{ steps.acr-setup.outputs.acr_server }} -u ${{ steps.acr-setup.outputs.acr_name }} --password-stdin
+          IMAGE_TAG="${{ steps.acr-setup.outputs.acr_server }}/app-camion-suivi:${{ github.sha }}"
+          docker build -t $IMAGE_TAG .
+          docker push $IMAGE_TAG
+          echo "IMAGE_TAG=$IMAGE_TAG" >> $GITHUB_ENV
+
+      - name: Mettre à jour l'application sur Azure Container Apps
+        uses: azure/CLI@v2
+        with:
+          inlineScript: |
             az containerapp create \
               --name app-camion-suivi \
               --resource-group rg-openai-fabric-dev \
               --environment env-openwebui \
-              --image $IMAGE_TAG \
+              --image ${{ env.IMAGE_TAG }} \
               --target-port 8000 \
               --ingress external \
-              --registry-server $ACR_SERVER \
-              --registry-username $ACR_NAME \
-              --registry-password "$ACR_PWD" \
+              --registry-server ${{ steps.acr-setup.outputs.acr_server }} \
+              --registry-username ${{ steps.acr-setup.outputs.acr_name }} \
+              --registry-password "${{ steps.acr-setup.outputs.acr_pwd }}" \
               --env-vars \
                 AZURE_OPENAI_ENDPOINT="${{ vars.AZURE_OPENAI_ENDPOINT }}" \
                 AZURE_OPENAI_DEPLOYMENT_NAME="${{ vars.AZURE_OPENAI_DEPLOYMENT_NAME }}" \
@@ -199,4 +205,4 @@ jobs:
             az containerapp update \
               --name app-camion-suivi \
               --resource-group rg-openai-fabric-dev \
-              --image $IMAGE_TAG
+              --image ${{ env.IMAGE_TAG }}
