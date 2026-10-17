@@ -1,8 +1,15 @@
 # =============================================================================
 # PIPELINE CI/CD & LLMOps : SUPERVISION LOGISTIQUE MULTI-AGENTS
 # =============================================================================
-# Ce workflow assure l'intégration continue, l'évaluation de conformité IA
-# et la préparation au déploiement sécurisé sur Microsoft Azure.
+# Architecture d'entreprise :
+# 1. Intégration continue : Ruff (linter) + Pytest (tests unitaires déterministes)
+# 2. Qualification LLMOps : Évaluation de conformité EU AI Act (DeepEval / Prompt Evals)
+#    - Mode déconnecté (mock) sur les Pull Requests pour 0 € de coût cloud.
+#    - Mode connecté (OIDC Entra ID) sur les push officiels.
+# 3. Déploiement continu Azure Container Apps :
+#    - Construction native de l'image Docker sur le runner hôte GitHub Actions.
+#    - Enregistrement sécurisé sur Azure Container Registry (ACR).
+#    - Authentification Zero-Trust sans mot de passe via Managed Identity (RBAC).
 # =============================================================================
 
 name: CI/CD Agent IA & LLMOps Pipeline
@@ -11,10 +18,10 @@ name: CI/CD Agent IA & LLMOps Pipeline
 # 1. ÉVÉNEMENTS DÉCLENCHEURS (TRIGGERS)
 # -----------------------------------------------------------------------------
 on:
-  # Exécution automatique à chaque push sur la branche de production ou de développement
+  # Déclenchement automatique lors de tout push sur les branches principales
   push:
     branches: [ main, develop ]
-  # Exécution lors de l'ouverture ou la mise à jour d'une Pull Request ciblant main
+  # Déclenchement lors de l'ouverture ou la mise à jour d'une PR ciblant main
   pull_request:
     branches: [ main ]
 
@@ -22,10 +29,9 @@ on:
 # 2. PERMISSIONS GLOBALES DE SÉCURITÉ (OIDC & ACCÈS AU CODE)
 # -----------------------------------------------------------------------------
 permissions:
-  # Obligatoire pour OpenID Connect (OIDC) : autorise l'émission d'un jeton JWT signé
-  # par GitHub pour s'authentifier auprès de Microsoft Entra ID sans secret statique.
+  # Émission du jeton d'identité OIDC pour l'authentification sans secret Azure
   id-token: write
-  # Autorise le clonage en lecture du code source du dépôt
+  # Droit de lecture pour cloner le code source du dépôt
   contents: read
 
 # -----------------------------------------------------------------------------
@@ -44,14 +50,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # Étape 1.2 : Configuration de l'environnement Python avec cache pip
+      # Étape 1.2 : Mise en place de l'environnement Python 3.11 avec cache pip
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
           cache: 'pip'
 
-      # Étape 1.3 : Installation des dépendances et outils d'analyse
+      # Étape 1.3 : Installation des dépendances applicatives et d'outillage de test
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
@@ -62,20 +68,20 @@ jobs:
       - name: Run Linter (Ruff)
         run: ruff check .
 
-      # Étape 1.5 : Exécution des tests unitaires déterministes locaux
+      # Étape 1.5 : Exécution de la suite de tests unitaires locaux
       - name: Run Unit Tests
         run: pytest tests/unit/
 
   # ---------------------------------------------------------------------------
-  # JOB 2 : ÉVALUATION AUTOMATISÉE DE L'AGENT IA (LLMOps)
+  # JOB 2 : ÉVALUATION AUTOMATISÉE DE L'AGENT IA (LLMOps & AI ACT)
   # ---------------------------------------------------------------------------
   llm-evaluations:
     name: Automated LLM Evaluations (AI Foundry / Evals)
-    # Dépendance stricte : ne démarre que si le Job 1 est au vert
+    # Dépendance stricte : démarre uniquement si la qualité de code est validée
     needs: lint-and-unit-tests
     runs-on: ubuntu-latest
     steps:
-      # Étape 2.1 : Récupération du code source
+      # Étape 2.1 : Récupération du code
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -85,14 +91,14 @@ jobs:
         with:
           python-version: '3.11'
 
-      # Étape 2.3 : Installation des frameworks d'évaluation d'IA
+      # Étape 2.3 : Installation des frameworks de benchmark LLM
       - name: Install Eval Dependencies
         run: |
           pip install -r requirements.txt
           pip install deepeval azure-ai-evaluation
 
-      # Étape 2.4 : Authentification sécurisée Zero-Trust sur Azure via OIDC Entra ID
-      # Exécutée UNIQUEMENT lors d'un Push direct pour éviter les erreurs d'assertion sur PR
+      # Étape 2.4 : Authentification OIDC Azure (exécutée UNIQUEMENT sur Push officiel)
+      # Isole les PRs des requêtes Entra ID pour éviter les erreurs d'assertion
       - name: Azure Login via OIDC (Push uniquement)
         if: github.event_name == 'push'
         uses: azure/login@v2
@@ -101,15 +107,15 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      # Étape 2.5a : Évaluation LLMOps en mode Mock (Pull Request)
-      # Valide le graphe et les règles métier localement à 0 € sans solliciter Azure
+      # Étape 2.5a : Évaluation LLMOps sur Pull Request (mode Mock déterministe)
+      # Valide le graphe d'agents et le schéma JSON sans consommer de tokens Azure
       - name: Run LLM Benchmarks & Evals (Pull Request - Mode Mock)
         if: github.event_name == 'pull_request'
         run: |
           python evals/run_evaluations.py --mock --threshold 0.85
 
-      # Étape 2.5b : Évaluation LLMOps connectée (Push officiel)
-      # Interroge Azure OpenAI en conditions réelles
+      # Étape 2.5b : Évaluation LLMOps sur Push (mode connecté Azure OpenAI)
+      # Interroge le modèle en conditions réelles avec le seuil minimal de 85 %
       - name: Run LLM Benchmarks & Evals (Push - Mode Réel)
         if: github.event_name == 'push'
         env:
@@ -118,7 +124,7 @@ jobs:
         run: |
           python evals/run_evaluations.py --threshold 0.85
 
-      # Étape 2.6 : Publication du compte-rendu Markdown sur la page du run GitHub
+      # Étape 2.6 : Génération du résumé d'audit Markdown dans la vue sommaire du run
       - name: Publish Test Summary to Job Dashboard
         if: always()
         run: |
@@ -128,7 +134,7 @@ jobs:
           echo "- **Modèle testé** : \`gpt-5-mini\` (temperature=1.0)" >> $GITHUB_STEP_SUMMARY
           echo "- **Seuil minimum de validation** : \`85%\`" >> $GITHUB_STEP_SUMMARY
 
-      # Étape 2.7 : Archivage des résultats d'audit JSON sous forme d'artefact téléchargeable
+      # Étape 2.7 : Archivage des métriques d'audit sous forme d'artefact téléchargeable
       - name: Upload Evaluation Artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -144,13 +150,16 @@ jobs:
   deploy-production:
     name: Deploy to Production
     needs: llm-evaluations
+    # Sécurité : déploiement déclenché uniquement sur la branche main après validation
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: production
     steps:
+      # Étape 3.1 : Récupération du code source
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # Étape 3.2 : Authentification OIDC auprès de la souscription Azure
       - name: Azure Login via OIDC
         uses: azure/login@v2
         with:
@@ -158,6 +167,8 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
+      # Étape 3.3 : Résolution et préparation du registre de conteneurs (ACR)
+      # Nettoyage strict des caractères spéciaux et retours à la ligne Windows (\r\n)
       - name: Obtenir ou créer le registre ACR
         id: acr-setup
         uses: azure/CLI@v2
@@ -177,6 +188,8 @@ jobs:
             echo "::add-mask::$ACR_PWD"
             echo "acr_pwd=$ACR_PWD" >> $GITHUB_OUTPUT
 
+      # Étape 3.4 : Compilation et envoi de l'image Docker sur le runner hôte
+      # Évite le problème de Docker imbriqué et contourne la restriction ACR Tasks
       - name: Build et Push de l'image Docker (Runner Hôte)
         run: |
           echo "${{ steps.acr-setup.outputs.acr_pwd }}" | docker login ${{ steps.acr-setup.outputs.acr_server }} -u${{ steps.acr-setup.outputs.acr_name }} --password-stdin
@@ -185,6 +198,8 @@ jobs:
           docker push $IMAGE_TAG
           echo "IMAGE_TAG=$IMAGE_TAG" >> $GITHUB_ENV
 
+      # Étape 3.5 : Déploiement et injection des paramètres de production dans Container Apps
+      # Utilise l'identité managée utilisateur (User-Assigned) et cible le modèle déployé sur Sweden
       - name: Mettre à jour l'application sur Azure Container Apps
         uses: azure/CLI@v2
         with:
@@ -201,14 +216,15 @@ jobs:
               --registry-password "${{ steps.acr-setup.outputs.acr_pwd }}" \
               --env-vars \
                 USE_DEFAULT_AZURE_CREDENTIAL="true" \
-                AZURE_OPENAI_ENDPOINT="https://oai-fabric-dev-2026.openai.azure.com/" \
-                AZURE_OPENAI_DEPLOYMENT_NAME="gpt-5-mini" || \
+                AZURE_CLIENT_ID="d5f76366-97b5-410f-8056-cc0ffaaced71" \
+                AZURE_OPENAI_ENDPOINT="https://proj-ai-fabric-sweden-resource.openai.azure.com/" \
+                AZURE_OPENAI_DEPLOYMENT_NAME="gpt-5-mini-Agent-arbitrage-auditor" || \
             az containerapp update \
               --name app-camion-suivi \
               --resource-group rg-openai-fabric-dev \
               --image ${{ env.IMAGE_TAG }} \
-              --remove-env-vars AZURE_CLIENT_ID \
               --set-env-vars \
                 USE_DEFAULT_AZURE_CREDENTIAL="true" \
-                AZURE_OPENAI_ENDPOINT="https://oai-fabric-dev-2026.openai.azure.com/" \
-                AZURE_OPENAI_DEPLOYMENT_NAME="gpt-5-mini"
+                AZURE_CLIENT_ID="d5f76366-97b5-410f-8056-cc0ffaaced71" \
+                AZURE_OPENAI_ENDPOINT="https://proj-ai-fabric-sweden-resource.openai.azure.com/" \
+                AZURE_OPENAI_DEPLOYMENT_NAME="gpt-5-mini-Agent-arbitrage-auditor"
