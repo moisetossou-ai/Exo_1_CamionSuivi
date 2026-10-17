@@ -138,7 +138,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
- # ---------------------------------------------------------------------------
+  # ---------------------------------------------------------------------------
   # JOB 3 : DÉPLOIEMENT EN PRODUCTION (RUNNER NATIF DOCKER + AZURE CONTAINER APPS)
   # ---------------------------------------------------------------------------
   deploy-production:
@@ -170,7 +170,7 @@ jobs:
             else
               az acr update --resource-group rg-openai-fabric-dev --name $ACR_NAME --admin-enabled true
             fi
-            ACR_PWD=$(az acr credential show --name $ACR_NAME --query "passwords[0].value" -o tsv)
+            ACR_PWD=$(az acr credential show --name$ACR_NAME --query "passwords[0].value" -o tsv)
             echo "acr_name=$ACR_NAME" >> $GITHUB_OUTPUT
             echo "acr_server=${ACR_NAME}.azurecr.io" >> $GITHUB_OUTPUT
             echo "::add-mask::$ACR_PWD"
@@ -178,7 +178,7 @@ jobs:
 
       - name: Build et Push de l'image Docker (Runner Hôte)
         run: |
-          echo "${{ steps.acr-setup.outputs.acr_pwd }}" | docker login ${{ steps.acr-setup.outputs.acr_server }} -u ${{ steps.acr-setup.outputs.acr_name }} --password-stdin
+          echo "${{ steps.acr-setup.outputs.acr_pwd }}" | docker login ${{ steps.acr-setup.outputs.acr_server }} -u${{ steps.acr-setup.outputs.acr_name }} --password-stdin
           IMAGE_TAG="${{ steps.acr-setup.outputs.acr_server }}/app-camion-suivi:${{ github.sha }}"
           docker build -t $IMAGE_TAG .
           docker push $IMAGE_TAG
@@ -199,10 +199,13 @@ jobs:
               --registry-username ${{ steps.acr-setup.outputs.acr_name }} \
               --registry-password "${{ steps.acr-setup.outputs.acr_pwd }}" \
               --env-vars \
-                AZURE_OPENAI_ENDPOINT="${{ vars.AZURE_OPENAI_ENDPOINT }}" \
-                AZURE_OPENAI_DEPLOYMENT_NAME="${{ vars.AZURE_OPENAI_DEPLOYMENT_NAME }}" \
-                AZURE_CLIENT_ID="${{ secrets.AZURE_CLIENT_ID }}" || \
+                AZURE_OPENAI_ENDPOINT="https://oai-fabric-dev-2026.openai.azure.com/" \
+                AZURE_OPENAI_DEPLOYMENT_NAME="gpt-5-mini" || \
             az containerapp update \
               --name app-camion-suivi \
               --resource-group rg-openai-fabric-dev \
-              --image ${{ env.IMAGE_TAG }}
+              --image ${{ env.IMAGE_TAG }} \
+              --remove-env-vars AZURE_CLIENT_ID \
+              --set-env-vars \
+                AZURE_OPENAI_ENDPOINT="https://oai-fabric-dev-2026.openai.azure.com/" \
+                AZURE_OPENAI_DEPLOYMENT_NAME="gpt-5-mini"
