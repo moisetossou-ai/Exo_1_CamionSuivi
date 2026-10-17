@@ -1289,7 +1289,9 @@ async function sendCustomTruckEvent(event) {
           axis: axis,
           priority: priority,
           cargo_type: cargo,
+          delay: delay,
           delay_minutes: delay,
+          incident: incident,
           incident_reason: incident,
           driver_voice_transcript: voice,
           warehouse_text_note: note,
@@ -1297,6 +1299,7 @@ async function sendCustomTruckEvent(event) {
           delayed_eta: "18:45"
         };
 
+        // URL relative propre (compatible local et production)
         const res = await fetch('/api/simulate/custom-truck', {
           method: 'POST',
           headers: {
@@ -1313,7 +1316,6 @@ async function sendCustomTruckEvent(event) {
           const resData = await res.json().catch(() => ({}));
           addLog("info", "🎙️ [SIMULATION REÇUE] Événement de " + truckId + " (" + driverToken + ") injecté avec succès !");
           
-          // Si l'événement a un payload, on met directement à jour l'interface sans attendre le WebSocket
           if (resData.payload) {
             processIncomingFabricEvent(resData.payload);
           }
@@ -1340,11 +1342,11 @@ async function sendCustomTruckEvent(event) {
       }
     }
 
-    function getPriorityBadge(priority) {
+function getPriorityBadge(priority) {
       const p = Number(priority) || 1;
       if (p === 3) {
-        return '<span class="mono text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-600 text-white shadow-sm flex items-center gap-1">' +
-          '<i class="fa-solid fa-triangle-exclamation"></i> P3 CRITIQUE' +
+        return '<span class="mono text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 shadow-sm flex items-center gap-1">' +
+          '<i class="fa-solid fa-snowflake"></i> P3 SENSIBLE' +
         '</span>';
       } else if (p === 2) {
         return '<span class="mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1">' +
@@ -1379,7 +1381,7 @@ async function sendCustomTruckEvent(event) {
         return;
       }
 
-      container.innerHTML = sorted.map(t => {
+container.innerHTML = sorted.map(t => {
         const priority = Number(t.priority) || 1;
         const isP3 = priority === 3;
         const isP2 = priority === 2;
@@ -1387,10 +1389,11 @@ async function sendCustomTruckEvent(event) {
 
         let cardStyle = "bg-white border-slate-200 shadow-sm";
         let statusText = "En transit - Nominal";
-        let statusDot = isP3 ? "bg-rose-500 animate-ping" : "bg-emerald-500";
-        let iconClass = isP3 ? "fa-truck text-rose-600" : (isP2 ? "fa-truck text-amber-600" : "fa-truck text-emerald-600");
+        let statusDot = isP3 ? "bg-indigo-500" : "bg-emerald-500";
+        let iconClass = isP3 ? "fa-truck text-indigo-600" : (isP2 ? "fa-truck text-amber-600" : "fa-truck text-emerald-600");
 
         if (isCritical) {
+          // Fond ambre/orange réservé uniquement aux dossiers nécessitant une décision humaine
           cardStyle = "bg-amber-100/90 border-amber-500 ring-2 ring-amber-400 shadow-md";
           statusText = "Arbitrage HITL en attente";
           statusDot = "bg-amber-600 animate-ping";
@@ -1400,21 +1403,22 @@ async function sendCustomTruckEvent(event) {
           statusDot = "bg-amber-400 animate-pulse";
           iconClass = "fa-triangle-exclamation text-amber-600";
         } else if (isP3) {
-          cardStyle = "bg-rose-50/50 border-rose-300 ring-1 ring-rose-200 shadow-sm";
+          // Teinte douce indigo / ardoise au lieu du fond rouge
+          cardStyle = "bg-indigo-50/40 border-indigo-200 shadow-sm";
         } else if (isP2) {
           cardStyle = "bg-amber-50/40 border-amber-200";
         }
 
         const cargoHtml = t.cargo 
-          ? '<div class="text-[10px] text-cyan-800 truncate italic"><i class="fa-solid fa-box-open mr-1"></i>' + t.cargo + '</div>' 
+          ? '<div class="text-[10px] text-indigo-900 truncate italic"><i class="fa-solid fa-box-open mr-1"></i>' + t.cargo + '</div>' 
           : '';
 
         const driverDisplay = t.driver_token || t.driver || "DRV-OVR";
 
         return `<div onclick="focusTruckOnMap('${t.id}')" class="p-3 rounded-xl border ${cardStyle} space-y-1.5 transition-all duration-300 relative overflow-hidden cursor-pointer hover:border-cyan-400">
-          ${isCritical ? '<div class="absolute top-0 right-0 w-28 h-1.5 bg-gradient-to-l from-amber-500 to-amber-300 animate-pulse"></div>' : (isP3 ? '<div class="absolute top-0 right-0 w-20 h-1 bg-gradient-to-l from-rose-500 to-transparent"></div>' : '')}
+          ${isCritical ? '<div class="absolute top-0 right-0 w-28 h-1.5 bg-gradient-to-l from-amber-500 to-amber-300 animate-pulse"></div>' : (isP3 ? '<div class="absolute top-0 right-0 w-20 h-1 bg-gradient-to-l from-indigo-500 to-transparent"></div>' : '')}
           <div class="flex items-center justify-between">
-            <span class="font-bold flex items-center gap-1.5 ${isCritical ? 'text-amber-950 text-xs' : (isP3 ? 'text-rose-900' : 'text-slate-900')}">
+            <span class="font-bold flex items-center gap-1.5 ${isCritical ? 'text-amber-950 text-xs' : (isP3 ? 'text-indigo-950' : 'text-slate-900')}">
               <i class="fa-solid ${iconClass} text-xs"></i> ${t.id}
             </span>
             <div class="flex items-center gap-1">
@@ -1431,7 +1435,7 @@ async function sendCustomTruckEvent(event) {
               <span class="w-1.5 h-1.5 rounded-full ${statusDot}"></span>
               ${statusText}
             </span>
-            ${isCritical ? '<span class="text-[9px] uppercase font-bold text-amber-700 mono">Décision requise</span>' : (isP3 ? '<span class="text-[9px] uppercase font-bold text-rose-600 mono">Tolérance 0</span>' : '')}
+            ${isCritical ? '<span class="text-[9px] uppercase font-bold text-amber-700 mono">Décision requise</span>' : (isP3 ? '<span class="text-[9px] uppercase font-bold text-indigo-700 mono">Tolérance 0</span>' : '')}
           </div>
         </div>`;
       }).join('');
@@ -2052,7 +2056,7 @@ async function sendCustomTruckEvent(event) {
         '</div>';
     }
 
-    function updateTruckMarker(t) {
+function updateTruckMarker(t) {
       if (!map) return;
       const lat = t.lat || 46.60;
       const lng = t.lng || 2.20;
@@ -2060,18 +2064,19 @@ async function sendCustomTruckEvent(event) {
       const isP3 = Number(t.priority) === 3;
       const isCritical = t.status === "critical";
       
-      let color = (isP3 || isCritical) ? "#e11d48" : (t.status === "warning" || Number(t.priority) === 2 ? "#d97706" : "#059669");
+      // Indigo pour P3 (au lieu de rouge), ambre pour P2, émeraude pour P1, orange vif si arbitrage requis
+      let color = isP3 ? "#4338ca" : (t.status === "warning" || Number(t.priority) === 2 ? "#d97706" : "#059669");
       if (isCritical) {
         color = "#ea580c";
       }
       
       const pinSize = isCritical ? 18 : 14;
-      const haloClass = (isP3 || isCritical) ? "animate-ping" : "";
+      const haloClass = isCritical ? "animate-ping" : "";
 
       const iconHtml = `
         <div style="position: relative; width: ${pinSize}px; height: ${pinSize}px;">
           <span class="${haloClass}" style="position: absolute; width: 100%; height: 100%; border-radius: 9999px; background-color: ${color}; opacity: 0.85;"></span>
-          <span style="position: relative; display: block; width: ${pinSize}px; height: ${pinSize}px; border-radius: 9999px; background-color: ${color}; border: 2.5px solid #ffffff; box-shadow: 0 2px 8px rgba(0,0,0,0.35);"></span>
+          <span style="position: relative; display: block; width: ${pinSize}px; height: ${pinSize}px; border-radius: 9999px; background-color: ${color}; border: 2.5px solid #ffffff; box-shadow: 0 2px 8px rgba(0,0,0,0.3);"></span>
         </div>
       `;
 
@@ -2087,13 +2092,6 @@ async function sendCustomTruckEvent(event) {
         markers[t.id].setIcon(customIcon);
       } else {
         const marker = L.marker([lat, lng], { icon: customIcon }).addTo(map);
-        marker.bindPopup(`
-          <div style="font-family: sans-serif; font-size: 11px; color: #0f172a; min-width: 140px;">
-            <strong style="color: #0f172a;">${t.id}</strong> (${t.driver_token})<br/>
-            <span style="color: #64748b;">${t.axis}</span><br/>
-            <strong>P${t.priority}</strong> &bull; ${t.cargo}
-          </div>
-        `);
         markers[t.id] = marker;
       }
     }
