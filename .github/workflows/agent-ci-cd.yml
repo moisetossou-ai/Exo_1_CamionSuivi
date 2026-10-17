@@ -163,14 +163,15 @@ jobs:
         uses: azure/CLI@v2
         with:
           inlineScript: |
-            ACR_NAME=$(az acr list --resource-group rg-openai-fabric-dev --query "[0].name" -o tsv)
-            if [ -z "$ACR_NAME" ]; then
-              ACR_NAME="acrcamionsuivi$RANDOM"
-              az acr create --resource-group rg-openai-fabric-dev --name $ACR_NAME --sku Basic --admin-enabled true
+            ACR_NAME=$(az acr list --resource-group rg-openai-fabric-dev --query "[0].name" -o tsv | tr -d '\r\n ')
+            if [ -z "$ACR_NAME" ] \vert{}\vert{} [ "$ACR_NAME" = "None" ]; then
+              ACR_NAME="acrcamionsuivi${RANDOM:-98765}"
+              az acr create --resource-group rg-openai-fabric-dev --name "$ACR_NAME" --sku Basic --admin-enabled true
             else
-              az acr update --resource-group rg-openai-fabric-dev --name $ACR_NAME --admin-enabled true
+              az acr update --resource-group rg-openai-fabric-dev --name "$ACR_NAME" --admin-enabled true
             fi
-            ACR_PWD=$(az acr credential show --name$ACR_NAME --query "passwords[0].value" -o tsv)
+            ACR_NAME=$(echo "$ACR_NAME" | tr -d '\r\n ')
+            ACR_PWD=$(az acr credential show --name "$ACR_NAME" --query "passwords[0].value" -o tsv | tr -d '\r\n ')
             echo "acr_name=$ACR_NAME" >> $GITHUB_OUTPUT
             echo "acr_server=${ACR_NAME}.azurecr.io" >> $GITHUB_OUTPUT
             echo "::add-mask::$ACR_PWD"
