@@ -1,3 +1,4 @@
+﻿from __future__ import annotations
 """fabric_kql_service.py - ARCHITECTURE PRODUCTION ENTERPRISE-GRADE
 
 - Authentification : DefaultAzureCredential (Managed Identity / Azure CLI / Token Cache)
@@ -8,7 +9,8 @@
 
 import asyncio
 import os
-from datetime import UTC, datetime
+from datetime import datetime, timezone
+UTC = timezone.utc
 from typing import Any
 
 import pandas as pd
@@ -246,3 +248,4 @@ def auditer_decision_agent(
             print(f"⚠️ [AUDIT KQL QUEUED FAILED] : {q_err}")
 
     print(f"ℹ️ [AUDIT SIMULATION LOCALE] Décision enregistrée en mémoire pour {truck_id}.")
+

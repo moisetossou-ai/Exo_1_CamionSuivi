@@ -1,3 +1,4 @@
+﻿from __future__ import annotations
 """state_store.py
 
 Persistance Enterprise-Grade (Checkpoints AMQP multi-partitions & État HITL / FinOps)
@@ -6,7 +7,8 @@ Stockage transactionnel SQLite (WAL mode) résilient aux redémarrages serveur.
 
 import json
 import sqlite3
-from datetime import UTC, datetime
+from datetime import datetime, timezone
+UTC = timezone.utc
 from typing import Any
 
 DB_PATH = "production_state.db"
@@ -177,3 +179,4 @@ def get_last_100_resolutions() -> list[dict[str, Any]]:
             )
 
         return results
+

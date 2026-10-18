@@ -1,3 +1,4 @@
+﻿from __future__ import annotations
 """fabric_agent_consumer.py
 
 Consommateur Eventstream Fabric en temps réel.

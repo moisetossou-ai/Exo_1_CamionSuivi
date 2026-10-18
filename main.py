@@ -1,3 +1,4 @@
+﻿from __future__ import annotations
 """main.py
 
 API FastAPI et Tour de Contrôle Logistique en temps réel.
@@ -33,6 +34,9 @@ from state_store import (
 logger = logging.getLogger("ControlTower-API")
 load_dotenv(override=True)
 
+# -----------------------------------------------------------------------------
+# Configuration des accès Azure Event Hubs / Microsoft Fabric Eventstream
+# -----------------------------------------------------------------------------
 CONNECTION_STR = os.getenv("FABRIC_CONSUMER_CONNECTION_STRING") or os.getenv(
     "FABRIC_EVENTSTREAM_CONNECTION_STRING"
 )
@@ -46,6 +50,9 @@ BLOB_CONTAINER = os.getenv(
 )
 
 
+# -----------------------------------------------------------------------------
+# Modèles Pydantic pour les requêtes entrantes
+# -----------------------------------------------------------------------------
 class HitlResolutionRequest(BaseModel):
     event_id: str
     choice: str  # "approve" ou "postpone"
@@ -53,7 +60,7 @@ class HitlResolutionRequest(BaseModel):
 
 class CustomTruckSimulationRequest(BaseModel):
     truck_id: str = "MON-CAMION"
-    driver_token: str = "DRV-TEST-999"  # Conforme RGPD
+    driver_token: str = "DRV-TEST-999"  # Anonymisation RGPD
     axis: str = "A1 - Paris-Lille"
     delay_minutes: int = 40
     incident_reason: str = "Incident signalé par radio"
@@ -67,6 +74,9 @@ class CustomTruckSimulationRequest(BaseModel):
     delayed_eta: str = "18:40"
 
 
+# -----------------------------------------------------------------------------
+# Gestionnaire de connexions WebSocket actives (Hub de diffusion temps réel)
+# -----------------------------------------------------------------------------
 class ConnectionManager:
     def __init__(self):
         self.active_connections: list[WebSocket] = []
@@ -92,6 +102,9 @@ class ConnectionManager:
 manager = ConnectionManager()
 
 
+# -----------------------------------------------------------------------------
+# Moteur d'arbitrage cognitif multi-agents (LangGraph + Azure OpenAI)
+# -----------------------------------------------------------------------------
 async def run_multi_agent_arbitration(data: dict) -> dict:
     voice_transcript = (
         data.get("driver_voice_transcript")
@@ -182,6 +195,9 @@ async def run_multi_agent_arbitration(data: dict) -> dict:
         }
 
 
+# -----------------------------------------------------------------------------
+# Callback de réception des événements streaming
+# -----------------------------------------------------------------------------
 async def on_event(partition_context, event):
     if event is None:
         return
@@ -286,6 +302,7 @@ async def on_event(partition_context, event):
         except Exception as chk_err:  # noqa: BLE001
             print(f"⚠️ Échec mise à jour checkpoint: {chk_err}")
 
+    # L'événement est validé, on l'envoie aux navigateurs
     await manager.broadcast(payload)
 
 
@@ -303,6 +320,9 @@ async def on_partition_initialize(partition_context):
     )
 
 
+# -----------------------------------------------------------------------------
+# Tâche d'écoute en arrière-plan (AMQP / Eventstream)
+# -----------------------------------------------------------------------------
 async def fabric_listener_task():
     if not CONNECTION_STR:
         print("⚠️ Aucune chaîne de connexion Fabric trouvée. Écoute désactivée.")
@@ -375,6 +395,9 @@ async def fabric_listener_task():
             await asyncio.sleep(5)
 
 
+# -----------------------------------------------------------------------------
+# Cycle de vie et initialisation de l'application FastAPI
+# -----------------------------------------------------------------------------
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_state_store()
@@ -387,19 +410,34 @@ app = FastAPI(
     title="Tour de Contrôle Logistique - Enterprise Edition", lifespan=lifespan
 )
 
+# Configuration CORS sécurisée et explicite
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+        "https://app-camion-suivi.kindstone-4b0f2cd7.swedencentral.azurecontainerapps.io",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
+# -----------------------------------------------------------------------------
+# Endpoints REST & Configuration Publique
+# -----------------------------------------------------------------------------
 @app.get("/")
 def get_dashboard():
     return FileResponse("tour_de_controle_live_agent.html")
 
+@app.get("/api/config")
+def get_public_config():
+    """Expose les variables Azure publiques pour l'authentification MSAL.js."""
+    return JSONResponse({
+        "azure_client_id": os.getenv("AZURE_CLIENT_ID", "d5f76366-97b5-410f-8056-cc0ffaaced71"),
+        "azure_tenant_id": os.getenv("AZURE_TENANT_ID", "common")
+    })
 
 @app.get("/api/state")
 async def get_persisted_state():
@@ -505,12 +543,18 @@ async def simulate_custom_truck_endpoint(req: CustomTruckSimulationRequest):
     if payload["requires_hitl"]:
         await asyncio.to_thread(save_hitl_dossier, event_id, req.truck_id, payload)
 
+    # Note: On broadcast l'événement de simulation directement pour réactivité.
+    # L'IHM ne le traitera qu'une seule fois.
     await manager.broadcast(payload)
     return JSONResponse(
-        {"status": "ok", "event_id": event_id, "payload": payload}
+        {"status": "ok", "event_id": event_id}
     )
 
 
+# -----------------------------------------------------------------------------
+# Point de terminaison WebSocket bi-directionnel (/api/ws et /ws supportés)
+# -----------------------------------------------------------------------------
+@app.websocket("/api/ws")
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     await manager.connect(websocket)

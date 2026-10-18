@@ -194,7 +194,7 @@ jobs:
       # Étape 3.4 : Compilation et publication de l'image Docker directement sur le runner hôte
       - name: Build et Push de l'image Docker (Runner Hôte)
         run: |
-          echo "${{ steps.acr-setup.outputs.acr_pwd }}" | docker login ${{ steps.acr-setup.outputs.acr_server }} -u${{ steps.acr-setup.outputs.acr_name }} --password-stdin
+          echo "${{ steps.acr-setup.outputs.acr_pwd }}" | docker login ${{ steps.acr-setup.outputs.acr_server }} -u "${{ steps.acr-setup.outputs.acr_name }}" --password-stdin
           IMAGE_TAG="${{ steps.acr-setup.outputs.acr_server }}/app-camion-suivi:${{ github.sha }}"
           docker build -t $IMAGE_TAG .
           docker push $IMAGE_TAG
@@ -207,7 +207,7 @@ jobs:
         with:
           inlineScript: |
             MANAGED_ID="/subscriptions/${{ secrets.AZURE_SUBSCRIPTION_ID }}/resourcegroups/rg-openai-fabric-dev/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-camion-suivi-prod"
-            
+
             az containerapp create \
               --name app-camion-suivi \
               --resource-group rg-openai-fabric-dev \

@@ -1,3 +1,4 @@
+﻿from __future__ import annotations
 """run_multi_agent_arbitration.py
 
 Point d'entrée du flux d'arbitrage multi-agents pour la gestion d'incidents logistiques.

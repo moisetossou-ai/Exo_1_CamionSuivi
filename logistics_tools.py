@@ -1,3 +1,4 @@
+﻿from __future__ import annotations
 """logistics_tools.py
 
 Outils déterministes pour l'architecture multi-agents logistique.

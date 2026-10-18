@@ -1,3 +1,4 @@
+﻿from __future__ import annotations
 """
 agent_graph.py - VERSION CONFORME RGPD & EU AI ACT
 ===============================================================================
@@ -20,8 +21,9 @@ GRAPHE MULTI-AGENTS D'ARBITRAGE LOGISTIQUE TEMPS RÉEL ALIMENTÉ PAR FABRIC KQL
 import asyncio
 import json
 import os
-from datetime import UTC, datetime
-from typing import Any, TypedDict
+from datetime import datetime, timezone
+UTC = timezone.utc
+from typing import Optional, Union, Any, TypedDict
 
 from dotenv import load_dotenv
 from langchain_openai import AzureChatOpenAI
@@ -45,7 +47,7 @@ DEPLOYMENT_NAME = (
 # =============================================================================
 # INITIALISATION RÉSILIENTE DU MODÈLE DE LANGAGE (AZURE OPENAI / APIM)
 # =============================================================================
-def _init_resilient_llm() -> AzureChatOpenAI | None:
+def _init_resilient_llm() -> Optional[AzureChatOpenAI]:
     """Instancie le client AzureChatOpenAI sans bloquer l'import en cas d'absence
 
     de clés ou d'identité gérée (Managed Identity).
@@ -121,16 +123,16 @@ class LogisticsState(TypedDict):
     warehouse_id: str
     incident_reason: str
     priority: int  # 1 (Standard), 2 (Prioritaire), 3 (Critique / Froid)
-    cargo_type: str | None
-    driver_voice_transcript: str | None
-    warehouse_text_note: str | None
-    rse_status: dict[str, Any] | None
-    dock_status: dict[str, Any] | None
-    final_decision: str | None
+    cargo_type: Optional[str]
+    driver_voice_transcript: Optional[str]
+    warehouse_text_note: Optional[str]
+    rse_status: Optional[dict[str, Any]]
+    dock_status: Optional[dict[str, Any]]
+    final_decision: Optional[str]
     requires_hitl: bool
     effective_cost_eur: float
-    arbitration_summary: str | None
-    model_name: str | None
+    arbitration_summary: Optional[str]
+    model_name: Optional[str]
     prompt_tokens: int
     completion_tokens: int
     total_tokens: int
@@ -345,3 +347,6 @@ builder.add_edge("supervisor", END)
 
 # Compilation du graphe multi-agents
 logistics_agent_graph = builder.compile()
+
+
+

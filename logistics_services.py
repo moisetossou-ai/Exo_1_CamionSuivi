@@ -1,3 +1,4 @@
+﻿from __future__ import annotations
 """
 logistics_services.py
 Services d'intégration externes (TMS, WMS, Routing) sans aucune valeur en dur.
