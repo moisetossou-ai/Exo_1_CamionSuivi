@@ -1,19 +1,40 @@
 # Fichiers d'environnement et secrets
 .env
-.env.local
+.env.*
+!.env.example
 
 # Environnement virtuel Python
 .venv/
 venv/
 ENV/
+env/
 
 # Fichiers de cache et compilation Python
 __pycache__/
 *.py[cod]
+*$py.class
+*.so
+
+# Modèles IA locaux lourds & binaires de voix (Kokoro / ONNX)
+models/
+*.onnx
+*.bin
+
+# Fichiers audio générés ou temporaires
+*.wav
+*.mp3
 
 # Base de données locale et fichiers de transaction SQLite (WAL)
-production_state.db*
+production_state.db*[cite: 5]
+*.db
+*.db-wal
+*.db-shm
 
-# Fichiers système
+# Fichiers système et IDE
 .DS_Store
 Thumbs.db
+.vscode/
+.idea/
+
+# Journaux d'exécution
+*.log

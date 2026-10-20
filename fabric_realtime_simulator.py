@@ -1,4 +1,5 @@
-﻿from __future__ import annotations
+from __future__ import annotations
+
 import json
 import os
 import random
@@ -11,8 +12,12 @@ from dotenv import load_dotenv
 
 load_dotenv(override=True)
 
-EVENTSTREAM_CONNECTION_STRING = os.getenv("FABRIC_EVENTSTREAM_CONNECTION_STRING") or os.getenv("FABRIC_CONSUMER_CONNECTION_STRING")
-EVENTSTREAM_NAME = os.getenv("FABRIC_EVENTSTREAM_NAME") or os.getenv("FABRIC_CONSUMER_EVENTHUB_NAME")
+EVENTSTREAM_CONNECTION_STRING = os.getenv(
+    "FABRIC_EVENTSTREAM_CONNECTION_STRING"
+) or os.getenv("FABRIC_CONSUMER_CONNECTION_STRING")
+EVENTSTREAM_NAME = os.getenv("FABRIC_EVENTSTREAM_NAME") or os.getenv(
+    "FABRIC_CONSUMER_EVENTHUB_NAME"
+)
 
 CORRIDOR_COORDS = {
     "A1 - Paris-Lille": {"start": (48.900, 2.350), "end": (50.630, 3.060)},
@@ -44,41 +49,281 @@ CORRIDOR_COORDS = {
     "A29 - Amiens-Le Havre": {"start": (49.890, 2.300), "end": (49.490, 0.110)},
     "A75 - Clermont-Béziers": {"start": (45.780, 3.080), "end": (43.340, 3.220)},
     "A61 - Toulouse-Narbonne": {"start": (43.600, 1.440), "end": (43.180, 3.000)},
-    "A81 - Le Mans-Laval": {"start": (48.000, 0.200), "end": (48.070, -0.770)}
+    "A81 - Le Mans-Laval": {"start": (48.000, 0.200), "end": (48.070, -0.770)},
 }
 
 # Flotte de 30 camions - 100% conforme RGPD (Matricule tokenisé au lieu du nom en clair)
 FLEET = [
-    {"truck_id": "TRUCK-01", "driver_token": "DRV-901", "axis": "A1 - Paris-Lille", "warehouse_id": "WH-LIL", "priority": 3, "cargo": "Vaccins & Produits Frais (Frigo)", "progress": 0.15},
-    {"truck_id": "TRUCK-02", "driver_token": "DRV-902", "axis": "A7 - Lyon-Marseille", "warehouse_id": "WH-MRS", "priority": 1, "cargo": "Marchandise Générale (Palette)", "progress": 0.40},
-    {"truck_id": "TRUCK-03", "driver_token": "DRV-903", "axis": "A10 - Tours-Bordeaux", "warehouse_id": "WH-BDX", "priority": 2, "cargo": "Pièces Aéronautiques (JIT)", "progress": 0.60},
-    {"truck_id": "TRUCK-04", "driver_token": "DRV-904", "axis": "A25 - Dunkerque-Lille", "warehouse_id": "WH-LIL", "priority": 1, "cargo": "Textile & Électroménager", "progress": 0.25},
-    {"truck_id": "TRUCK-05", "driver_token": "DRV-905", "axis": "A4 - Paris-Strasbourg", "warehouse_id": "WH-STR", "priority": 2, "cargo": "Composants Automobiles", "progress": 0.50},
-    {"truck_id": "TRUCK-06", "driver_token": "DRV-906", "axis": "A6 - Paris-Lyon", "warehouse_id": "WH-LYO", "priority": 3, "cargo": "Produits Chimiques Réglementés", "progress": 0.35},
-    {"truck_id": "TRUCK-07", "driver_token": "DRV-907", "axis": "A13 - Paris-Rouen", "warehouse_id": "WH-ROU", "priority": 1, "cargo": "Papeterie & Emballage", "progress": 0.70},
-    {"truck_id": "TRUCK-08", "driver_token": "DRV-908", "axis": "A71 - Orléans-Clermont", "warehouse_id": "WH-CLE", "priority": 2, "cargo": "Pneus & Pièces Usine", "progress": 0.10},
-    {"truck_id": "TRUCK-09", "driver_token": "DRV-909", "axis": "A62 - Bordeaux-Toulouse", "warehouse_id": "WH-TLS", "priority": 3, "cargo": "Composants Spatial & Défense", "progress": 0.45},
-    {"truck_id": "TRUCK-10", "driver_token": "DRV-910", "axis": "A31 - Metz-Nancy", "warehouse_id": "WH-MET", "priority": 1, "cargo": "Matériaux de Construction", "progress": 0.80},
-    {"truck_id": "TRUCK-11", "driver_token": "DRV-911", "axis": "A11 - Paris-Nantes", "warehouse_id": "WH-NTE", "priority": 2, "cargo": "Agroalimentaire Sec", "progress": 0.30},
-    {"truck_id": "TRUCK-12", "driver_token": "DRV-912", "axis": "A9 - Montpellier-Perpignan", "warehouse_id": "WH-MPL", "priority": 3, "cargo": "Fruits & Légumes Primeurs", "progress": 0.55},
-    {"truck_id": "TRUCK-13", "driver_token": "DRV-913", "axis": "A8 - Aix-Nice", "warehouse_id": "WH-NCE", "priority": 1, "cargo": "Boissons & Conserves", "progress": 0.65},
-    {"truck_id": "TRUCK-14", "driver_token": "DRV-914", "axis": "A20 - Vierzon-Limoges", "warehouse_id": "WH-LMG", "priority": 2, "cargo": "Céramique Industrielle", "progress": 0.20},
-    {"truck_id": "TRUCK-15", "driver_token": "DRV-915", "axis": "A28 - Rouen-Le Mans", "warehouse_id": "WH-LMS", "priority": 1, "cargo": "Mobilier & Décoration", "progress": 0.75},
-    {"truck_id": "TRUCK-16", "driver_token": "DRV-916", "axis": "A36 - Beaune-Mulhouse", "warehouse_id": "WH-MLH", "priority": 3, "cargo": "Sérums & Équipements Médicaux", "progress": 0.40},
-    {"truck_id": "TRUCK-17", "driver_token": "DRV-917", "axis": "A89 - Lyon-Bordeaux", "warehouse_id": "WH-BDX", "priority": 1, "cargo": "Bouteilles & Verre", "progress": 0.85},
-    {"truck_id": "TRUCK-18", "driver_token": "DRV-918", "axis": "A84 - Caen-Rennes", "warehouse_id": "WH-RNS", "priority": 2, "cargo": "Produits Laitiers Frais", "progress": 0.15},
-    {"truck_id": "TRUCK-19", "driver_token": "DRV-919", "axis": "A43 - Lyon-Chambéry", "warehouse_id": "WH-CHM", "priority": 1, "cargo": "Équipements de Sport", "progress": 0.50},
-    {"truck_id": "TRUCK-20", "driver_token": "DRV-920", "axis": "A64 - Bayonne-Pau", "warehouse_id": "WH-PAU", "priority": 3, "cargo": "Turbines & Moteurs Hélico", "progress": 0.30},
-    {"truck_id": "TRUCK-21", "driver_token": "DRV-921", "axis": "A1 - Senlis-Arras", "warehouse_id": "WH-LIL", "priority": 2, "cargo": "Grande Distribution J+1", "progress": 0.60},
-    {"truck_id": "TRUCK-22", "driver_token": "DRV-922", "axis": "A6 - Chalon-Mâcon", "warehouse_id": "WH-LYO", "priority": 1, "cargo": "Vins & Spiritueux", "progress": 0.70},
-    {"truck_id": "TRUCK-23", "driver_token": "DRV-923", "axis": "A10 - Blois-Poitiers", "warehouse_id": "WH-BDX", "priority": 2, "cargo": "Matériel Électronique", "progress": 0.25},
-    {"truck_id": "TRUCK-24", "driver_token": "DRV-924", "axis": "A7 - Valence-Avignon", "warehouse_id": "WH-MRS", "priority": 3, "cargo": "Organes & Greffons Médicaux", "progress": 0.45},
-    {"truck_id": "TRUCK-25", "driver_token": "DRV-925", "axis": "A26 - Reims-Calais", "warehouse_id": "WH-LIL", "priority": 1, "cargo": "Bazar & Colis E-commerce", "progress": 0.90},
-    {"truck_id": "TRUCK-26", "driver_token": "DRV-926", "axis": "A4 - Reims-Metz", "warehouse_id": "WH-STR", "priority": 2, "cargo": "Quincaillerie Industrielle", "progress": 0.35},
-    {"truck_id": "TRUCK-27", "driver_token": "DRV-927", "axis": "A29 - Amiens-Le Havre", "warehouse_id": "WH-HAV", "priority": 3, "cargo": "Conteneur Sous Douane Express", "progress": 0.50},
-    {"truck_id": "TRUCK-28", "driver_token": "DRV-928", "axis": "A75 - Clermont-Béziers", "warehouse_id": "WH-MPL", "priority": 1, "cargo": "Alimentation Animale", "progress": 0.10},
-    {"truck_id": "TRUCK-29", "driver_token": "DRV-929", "axis": "A61 - Toulouse-Narbonne", "warehouse_id": "WH-TLS", "priority": 2, "cargo": "Pièces Usinées Aéro", "progress": 0.65},
-    {"truck_id": "TRUCK-30", "driver_token": "DRV-930", "axis": "A81 - Le Mans-Laval", "warehouse_id": "WH-RNS", "priority": 3, "cargo": "Produits Surgelés (-20°C)", "progress": 0.40}
+    {
+        "truck_id": "TRUCK-01",
+        "driver_token": "DRV-901",
+        "axis": "A1 - Paris-Lille",
+        "warehouse_id": "WH-LIL",
+        "priority": 3,
+        "cargo": "Vaccins & Produits Frais (Frigo)",
+        "progress": 0.15,
+    },
+    {
+        "truck_id": "TRUCK-02",
+        "driver_token": "DRV-902",
+        "axis": "A7 - Lyon-Marseille",
+        "warehouse_id": "WH-MRS",
+        "priority": 1,
+        "cargo": "Marchandise Générale (Palette)",
+        "progress": 0.40,
+    },
+    {
+        "truck_id": "TRUCK-03",
+        "driver_token": "DRV-903",
+        "axis": "A10 - Tours-Bordeaux",
+        "warehouse_id": "WH-BDX",
+        "priority": 2,
+        "cargo": "Pièces Aéronautiques (JIT)",
+        "progress": 0.60,
+    },
+    {
+        "truck_id": "TRUCK-04",
+        "driver_token": "DRV-904",
+        "axis": "A25 - Dunkerque-Lille",
+        "warehouse_id": "WH-LIL",
+        "priority": 1,
+        "cargo": "Textile & Électroménager",
+        "progress": 0.25,
+    },
+    {
+        "truck_id": "TRUCK-05",
+        "driver_token": "DRV-905",
+        "axis": "A4 - Paris-Strasbourg",
+        "warehouse_id": "WH-STR",
+        "priority": 2,
+        "cargo": "Composants Automobiles",
+        "progress": 0.50,
+    },
+    {
+        "truck_id": "TRUCK-06",
+        "driver_token": "DRV-906",
+        "axis": "A6 - Paris-Lyon",
+        "warehouse_id": "WH-LYO",
+        "priority": 3,
+        "cargo": "Produits Chimiques Réglementés",
+        "progress": 0.35,
+    },
+    {
+        "truck_id": "TRUCK-07",
+        "driver_token": "DRV-907",
+        "axis": "A13 - Paris-Rouen",
+        "warehouse_id": "WH-ROU",
+        "priority": 1,
+        "cargo": "Papeterie & Emballage",
+        "progress": 0.70,
+    },
+    {
+        "truck_id": "TRUCK-08",
+        "driver_token": "DRV-908",
+        "axis": "A71 - Orléans-Clermont",
+        "warehouse_id": "WH-CLE",
+        "priority": 2,
+        "cargo": "Pneus & Pièces Usine",
+        "progress": 0.10,
+    },
+    {
+        "truck_id": "TRUCK-09",
+        "driver_token": "DRV-909",
+        "axis": "A62 - Bordeaux-Toulouse",
+        "warehouse_id": "WH-TLS",
+        "priority": 3,
+        "cargo": "Composants Spatial & Défense",
+        "progress": 0.45,
+    },
+    {
+        "truck_id": "TRUCK-10",
+        "driver_token": "DRV-910",
+        "axis": "A31 - Metz-Nancy",
+        "warehouse_id": "WH-MET",
+        "priority": 1,
+        "cargo": "Matériaux de Construction",
+        "progress": 0.80,
+    },
+    {
+        "truck_id": "TRUCK-11",
+        "driver_token": "DRV-911",
+        "axis": "A11 - Paris-Nantes",
+        "warehouse_id": "WH-NTE",
+        "priority": 2,
+        "cargo": "Agroalimentaire Sec",
+        "progress": 0.30,
+    },
+    {
+        "truck_id": "TRUCK-12",
+        "driver_token": "DRV-912",
+        "axis": "A9 - Montpellier-Perpignan",
+        "warehouse_id": "WH-MPL",
+        "priority": 3,
+        "cargo": "Fruits & Légumes Primeurs",
+        "progress": 0.55,
+    },
+    {
+        "truck_id": "TRUCK-13",
+        "driver_token": "DRV-913",
+        "axis": "A8 - Aix-Nice",
+        "warehouse_id": "WH-NCE",
+        "priority": 1,
+        "cargo": "Boissons & Conserves",
+        "progress": 0.65,
+    },
+    {
+        "truck_id": "TRUCK-14",
+        "driver_token": "DRV-914",
+        "axis": "A20 - Vierzon-Limoges",
+        "warehouse_id": "WH-LMG",
+        "priority": 2,
+        "cargo": "Céramique Industrielle",
+        "progress": 0.20,
+    },
+    {
+        "truck_id": "TRUCK-15",
+        "driver_token": "DRV-915",
+        "axis": "A28 - Rouen-Le Mans",
+        "warehouse_id": "WH-LMS",
+        "priority": 1,
+        "cargo": "Mobilier & Décoration",
+        "progress": 0.75,
+    },
+    {
+        "truck_id": "TRUCK-16",
+        "driver_token": "DRV-916",
+        "axis": "A36 - Beaune-Mulhouse",
+        "warehouse_id": "WH-MLH",
+        "priority": 3,
+        "cargo": "Sérums & Équipements Médicaux",
+        "progress": 0.40,
+    },
+    {
+        "truck_id": "TRUCK-17",
+        "driver_token": "DRV-917",
+        "axis": "A89 - Lyon-Bordeaux",
+        "warehouse_id": "WH-BDX",
+        "priority": 1,
+        "cargo": "Bouteilles & Verre",
+        "progress": 0.85,
+    },
+    {
+        "truck_id": "TRUCK-18",
+        "driver_token": "DRV-918",
+        "axis": "A84 - Caen-Rennes",
+        "warehouse_id": "WH-RNS",
+        "priority": 2,
+        "cargo": "Produits Laitiers Frais",
+        "progress": 0.15,
+    },
+    {
+        "truck_id": "TRUCK-19",
+        "driver_token": "DRV-919",
+        "axis": "A43 - Lyon-Chambéry",
+        "warehouse_id": "WH-CHM",
+        "priority": 1,
+        "cargo": "Équipements de Sport",
+        "progress": 0.50,
+    },
+    {
+        "truck_id": "TRUCK-20",
+        "driver_token": "DRV-920",
+        "axis": "A64 - Bayonne-Pau",
+        "warehouse_id": "WH-PAU",
+        "priority": 3,
+        "cargo": "Turbines & Moteurs Hélico",
+        "progress": 0.30,
+    },
+    {
+        "truck_id": "TRUCK-21",
+        "driver_token": "DRV-921",
+        "axis": "A1 - Senlis-Arras",
+        "warehouse_id": "WH-LIL",
+        "priority": 2,
+        "cargo": "Grande Distribution J+1",
+        "progress": 0.60,
+    },
+    {
+        "truck_id": "TRUCK-22",
+        "driver_token": "DRV-922",
+        "axis": "A6 - Chalon-Mâcon",
+        "warehouse_id": "WH-LYO",
+        "priority": 1,
+        "cargo": "Vins & Spiritueux",
+        "progress": 0.70,
+    },
+    {
+        "truck_id": "TRUCK-23",
+        "driver_token": "DRV-923",
+        "axis": "A10 - Blois-Poitiers",
+        "warehouse_id": "WH-BDX",
+        "priority": 2,
+        "cargo": "Matériel Électronique",
+        "progress": 0.25,
+    },
+    {
+        "truck_id": "TRUCK-24",
+        "driver_token": "DRV-924",
+        "axis": "A7 - Valence-Avignon",
+        "warehouse_id": "WH-MRS",
+        "priority": 3,
+        "cargo": "Organes & Greffons Médicaux",
+        "progress": 0.45,
+    },
+    {
+        "truck_id": "TRUCK-25",
+        "driver_token": "DRV-925",
+        "axis": "A26 - Reims-Calais",
+        "warehouse_id": "WH-LIL",
+        "priority": 1,
+        "cargo": "Bazar & Colis E-commerce",
+        "progress": 0.90,
+    },
+    {
+        "truck_id": "TRUCK-26",
+        "driver_token": "DRV-926",
+        "axis": "A4 - Reims-Metz",
+        "warehouse_id": "WH-STR",
+        "priority": 2,
+        "cargo": "Quincaillerie Industrielle",
+        "progress": 0.35,
+    },
+    {
+        "truck_id": "TRUCK-27",
+        "driver_token": "DRV-927",
+        "axis": "A29 - Amiens-Le Havre",
+        "warehouse_id": "WH-HAV",
+        "priority": 3,
+        "cargo": "Conteneur Sous Douane Express",
+        "progress": 0.50,
+    },
+    {
+        "truck_id": "TRUCK-28",
+        "driver_token": "DRV-928",
+        "axis": "A75 - Clermont-Béziers",
+        "warehouse_id": "WH-MPL",
+        "priority": 1,
+        "cargo": "Alimentation Animale",
+        "progress": 0.10,
+    },
+    {
+        "truck_id": "TRUCK-29",
+        "driver_token": "DRV-929",
+        "axis": "A61 - Toulouse-Narbonne",
+        "warehouse_id": "WH-TLS",
+        "priority": 2,
+        "cargo": "Pièces Usinées Aéro",
+        "progress": 0.65,
+    },
+    {
+        "truck_id": "TRUCK-30",
+        "driver_token": "DRV-930",
+        "axis": "A81 - Le Mans-Laval",
+        "warehouse_id": "WH-RNS",
+        "priority": 3,
+        "cargo": "Produits Surgelés (-20°C)",
+        "progress": 0.40,
+    },
 ]
 
 VOICE_SCENARIOS = [
@@ -86,37 +331,41 @@ VOICE_SCENARIOS = [
         "incident": "Ralentissement important sur chaussée inondée",
         "delay": 40,
         "voice": "Le poste de conduite signale un ralentissement à 35 km/h suite aux intempéries et un camion en portefeuille.",
-        "note": "Clause météo exceptionnelle : tolérance de 45 minutes accordée sans frais de retard."
+        "note": "Clause météo exceptionnelle : tolérance de 45 minutes accordée sans frais de retard.",
     },
     {
         "incident": "Accrochage matériel devant le véhicule",
         "delay": 45,
         "voice": "Le poste de conduite signale un accrochage devant le véhicule et un filtrage de voie par les gendarmes.",
-        "note": "L'entrepôt accepte le déchargement tardif jusqu'à 19h00 sans pénalité."
+        "note": "L'entrepôt accepte le déchargement tardif jusqu'à 19h00 sans pénalité.",
     },
     {
         "incident": "Alerte de température sur groupe frigorifique",
         "delay": 50,
         "voice": "Le poste de conduite signale un voyant frigo orange clignotant avec +7°C sur les palettes de produits frais.",
-        "note": "Priorité absolue : déchargement d'urgence requis dès l'arrivée au quai."
+        "note": "Priorité absolue : déchargement d'urgence requis dès l'arrivée au quai.",
     },
     {
         "incident": "Ralentissement dense aux abords de l'agglomération",
         "delay": 35,
         "voice": "Le poste de conduite signale un bouchon dense en accordéon sur 8 kilomètres suite aux travaux de nuit.",
-        "note": "Aucune clause dérogatoire signalée par le quai récepteur."
-    }
+        "note": "Aucune clause dérogatoire signalée par le quai récepteur.",
+    },
 ]
 
 stop_event = threading.Event()
+
 
 def wait_for_enter():
     input()
     stop_event.set()
 
+
 def calculate_dynamic_gps(truck: dict) -> tuple:
     axis = truck["axis"]
-    corridor = CORRIDOR_COORDS.get(axis, {"start": (48.856, 2.352), "end": (45.764, 4.835)})
+    corridor = CORRIDOR_COORDS.get(
+        axis, {"start": (48.856, 2.352), "end": (45.764, 4.835)}
+    )
 
     step = random.uniform(0.03, 0.06)
     truck["progress"] = (truck.get("progress", 0.0) + step) % 1.0
@@ -132,6 +381,7 @@ def calculate_dynamic_gps(truck: dict) -> tuple:
     current_lng = round(start_lng + (end_lng - start_lng) * p + noise_lng, 5)
 
     return current_lat, current_lng
+
 
 def main():
     if not EVENTSTREAM_CONNECTION_STRING or not EVENTSTREAM_NAME:
@@ -150,8 +400,7 @@ def main():
     input_thread.start()
 
     producer = EventHubProducerClient.from_connection_string(
-        conn_str=EVENTSTREAM_CONNECTION_STRING,
-        eventhub_name=EVENTSTREAM_NAME
+        conn_str=EVENTSTREAM_CONNECTION_STRING, eventhub_name=EVENTSTREAM_NAME
     )
 
     with producer:
@@ -165,7 +414,9 @@ def main():
 
             payload = {
                 "TruckId": truck["truck_id"],
-                "DriverToken": truck["driver_token"],  # Pseudonymisation conforme RGPD Art. 5
+                "DriverToken": truck[
+                    "driver_token"
+                ],  # Pseudonymisation conforme RGPD Art. 5
                 "CurrentAxis": truck["axis"],
                 "WarehouseId": truck["warehouse_id"],
                 "Priority": truck["priority"],
@@ -179,7 +430,7 @@ def main():
                 "WarehouseTextNote": scenario["note"],
                 "InitialEta": "18:00",
                 "DelayedEta": f"18:{delay:02d}",
-                "Timestamp": now.strftime("%Y-%m-%d %H:%M:%S")
+                "Timestamp": now.strftime("%Y-%m-%d %H:%M:%S"),
             }
 
             event_data = EventData(json.dumps(payload, ensure_ascii=False))
@@ -190,11 +441,15 @@ def main():
             priority_label = {
                 1: "🟢 [P1 - STANDARD]",
                 2: "🟡 [P2 - PRIORITAIRE]",
-                3: "🔴 [P3 - CRITIQUE]"
+                3: "🔴 [P3 - CRITIQUE]",
             }[truck["priority"]]
 
-            print(f"[{now.strftime('%H:%M:%S')}] 📡 Trame : {truck['truck_id']} (Token: {truck['driver_token']}) | {priority_label}")
-            print(f"   📍 GPS : ({lat}, {lng}) -> Avancement : {payload['ProgressPct']}%")
+            print(
+                f"[{now.strftime('%H:%M:%S')}] 📡 Trame : {truck['truck_id']} (Token: {truck['driver_token']}) | {priority_label}"
+            )
+            print(
+                f"   📍 GPS : ({lat}, {lng}) -> Avancement : {payload['ProgressPct']}%"
+            )
             print(f"   📦 Fret : {truck['cargo']} | Retard : +{delay} min")
 
             for _ in range(30):
@@ -203,6 +458,7 @@ def main():
                 time.sleep(1)
 
     print("\n🛑 Simulateur arrêté proprement.")
+
 
 if __name__ == "__main__":
     main()

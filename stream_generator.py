@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 """stream_generator.py
 
@@ -61,7 +61,9 @@ INCIDENTS = [
     "Météo dégradée",
 ]
 
-print("🛰️ Démarrage du générateur télématique bridé (2 pings/min avec incidents) vers Fabric...")
+print(
+    "🛰️ Démarrage du générateur télématique bridé (2 pings/min avec incidents) vers Fabric..."
+)
 
 driver_index = 0
 
@@ -82,7 +84,7 @@ while True:
     # 4. Ingestion unitaire dans la table Fabric KQL
     query = f"""
     .ingest inline into table TelemetrieChauffeursStream <|
-    {now_utc},{d['truck']},{d['name']},{speed:.1f},{d['drive_min']},{delay},{d['axis']},{d['wh']},{incident}
+    {now_utc},{d["truck"]},{d["name"]},{speed:.1f},{d["drive_min"]},{delay},{d["axis"]},{d["wh"]},{incident}
     """
     try:
         client.execute(KQL_DATABASE, query)
@@ -97,4 +99,3 @@ while True:
 
     # 5. Pause exacte de 30 secondes = 2 événements par minute maximum
     time.sleep(30)
-

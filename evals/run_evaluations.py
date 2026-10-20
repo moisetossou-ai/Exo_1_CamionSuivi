@@ -146,7 +146,9 @@ TEST_BENCHMARKS = [
 # =============================================================================
 # ZONE 3 : EXÉCUTION D'INFÉRENCE AVEC ROUTAGE & REPLI GRACIEUX
 # =============================================================================
-async def run_single_inference(payload: dict[str, Any], use_mock: bool) -> dict[str, Any]:
+async def run_single_inference(
+    payload: dict[str, Any], use_mock: bool
+) -> dict[str, Any]:
     """Exécute l'inférence décisionnelle selon le mode actif.
 
     - Si use_mock = True :

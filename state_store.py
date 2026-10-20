@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 """state_store.py
 
@@ -63,7 +63,7 @@ def init_state_store():
         if cur.fetchone()[0] == 0:
             now_iso = datetime.now(UTC).isoformat()
             default_seeds = [
-      (
+                (
                     "admin@moisetossounattyhotmail.onmicrosoft.com",
                     "USER",
                     json.dumps(["Admin.All"]),
@@ -216,7 +216,9 @@ def get_last_100_resolutions() -> list[dict[str, Any]]:
                     "id": event_id,
                     "truck_id": truck_id,
                     "license_plate": payload.get("license_plate", "XX-000-XX"),
-                    "driver_token": payload.get("driver_token", payload.get("driver", "Chauffeur")),
+                    "driver_token": payload.get(
+                        "driver_token", payload.get("driver", "Chauffeur")
+                    ),
                     "delay": payload.get("delay", 0),
                     "cost": payload.get("cost", 0.0),
                     "choice": operator_choice,

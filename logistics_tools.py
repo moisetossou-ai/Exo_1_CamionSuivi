@@ -1,4 +1,5 @@
-﻿from __future__ import annotations
+from __future__ import annotations
+
 """logistics_tools.py
 
 Outils déterministes pour l'architecture multi-agents logistique.
@@ -58,9 +59,7 @@ def check_driver_compliance(driver_name: str, delay_minutes: int) -> dict[str, A
     }
 
 
-def check_dock_availability(
-    warehouse_id: str, delayed_eta_str: str
-) -> dict[str, Any]:
+def check_dock_availability(warehouse_id: str, delayed_eta_str: str) -> dict[str, Any]:
     """Vérifie si le quai de l'entrepôt peut accueillir le camion à la nouvelle heure d'arrivée."""
     wh = WAREHOUSE_DOCKS.get(warehouse_id, WAREHOUSE_DOCKS["WH-GEN"])
     closing_hour, closing_min = map(int, wh["closing_time"].split(":"))

@@ -1,4 +1,5 @@
-﻿from __future__ import annotations
+from __future__ import annotations
+
 """fabric_agent_consumer.py
 
 Consommateur Eventstream Fabric en temps réel.
@@ -133,7 +134,9 @@ async def on_event(partition_context, event):
                 )
                 print(f"👉 Décision Agent :\n{res['decision']}")
             else:
-                print(f"✅ [RÉSOLU EN AUTONOMIE] Coût calculé : {res['cost']} € (<= 200 €)")
+                print(
+                    f"✅ [RÉSOLU EN AUTONOMIE] Coût calculé : {res['cost']} € (<= 200 €)"
+                )
                 print(f"👉 Décision Agent :\n{res['decision']}")
         except Exception as err:  # noqa: BLE001
             print(f"❌ Erreur lors de l'appel agentique : {err}")

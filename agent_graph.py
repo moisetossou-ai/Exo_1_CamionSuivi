@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 """
 agent_graph.py - VERSION CONFORME RGPD & EU AI ACT
@@ -53,13 +53,9 @@ def _init_resilient_llm() -> AzureChatOpenAI | None:
     de clés ou d'identité gérée (Managed Identity).
     Garantit que le serveur FastAPI/Uvicorn démarre toujours sur le port 8000.
     """
-    endpoint = (
-        os.getenv("AZURE_OPENAI_ENDPOINT")
-        or os.getenv("AZURE_APIM_ENDPOINT")
-    )
-    api_key = (
-        os.getenv("AZURE_OPENAI_API_KEY")
-        or os.getenv("AZURE_APIM_SUBSCRIPTION_KEY")
+    endpoint = os.getenv("AZURE_OPENAI_ENDPOINT") or os.getenv("AZURE_APIM_ENDPOINT")
+    api_key = os.getenv("AZURE_OPENAI_API_KEY") or os.getenv(
+        "AZURE_APIM_SUBSCRIPTION_KEY"
     )
     api_version = os.getenv("AZURE_OPENAI_API_VERSION", "2024-08-01-preview")
 
@@ -82,7 +78,10 @@ def _init_resilient_llm() -> AzureChatOpenAI | None:
             return None
 
     # Cas 2 : Authentification sans secret via Managed Identity / Entra ID
-    if os.getenv("AZURE_CLIENT_ID") or os.getenv("USE_DEFAULT_AZURE_CREDENTIAL") == "true":
+    if (
+        os.getenv("AZURE_CLIENT_ID")
+        or os.getenv("USE_DEFAULT_AZURE_CREDENTIAL") == "true"
+    ):
         try:
             from azure.identity import DefaultAzureCredential, get_bearer_token_provider
 
@@ -215,17 +214,19 @@ async def supervisor_node(state: LogisticsState) -> dict[str, Any]:
     priority = int(state.get("priority") or 1)
     cargo = state.get("cargo_type") or "Marchandise standard"
     voice_msg = state.get("driver_voice_transcript") or "Aucun message audio transmis."
-    wh_note = state.get("warehouse_text_note") or "Aucune note transmise par l'entrepôt."
+    wh_note = (
+        state.get("warehouse_text_note") or "Aucune note transmise par l'entrepôt."
+    )
 
     prompt = f"""Tu es le Superviseur IA d'une Tour de Contrôle Fret et Logistique.
 Ton rôle est d'analyser EXCLUSIVEMENT la faisabilité opérationnelle de livraison (gestion des quais et chaîne du froid),
 SANS porter de jugement d'évaluation de performance sur le travail du personnel roulant (Conformité EU AI Act).
 
 1. TÉLÉMÉTRIE MATÉRIELLE & PSEUDONYMISÉE :
-- Véhicule : {state['truck_id']} (Réf Conducteur : {state['driver_token']}) sur {state['current_axis']}
+- Véhicule : {state["truck_id"]} (Réf Conducteur : {state["driver_token"]}) sur {state["current_axis"]}
 - Niveau de priorité fret : NIVEAU {priority}/3 {"(CRITIQUE - TOLÉRANCE ZÉRO)" if priority == 3 else "(PRIORITAIRE)" if priority == 2 else "(STANDARD)"}
 - Type de chargement : {cargo}
-- Retard constaté : +{state['delay_minutes']} min | Motif incident : {state['incident_reason']}
+- Retard constaté : +{state["delay_minutes"]} min | Motif incident : {state["incident_reason"]}
 - Pause réglementaire CE 561/2006 : {break_needed} ({break_min} min de coupure obligatoire)
 - Pénalité théorique quai (WMS) : {theoretical_fee} €
 
@@ -265,14 +266,34 @@ Format de réponse JSON strict (sans markdown) :
             summary_text = str(parsed.get("arbitration_summary", raw_content))
 
             usage_meta = getattr(response, "usage_metadata", None) or {}
-            resp_meta = getattr(response, "response_metadata", {}).get("token_usage", {})
-            p_tokens = int(usage_meta.get("input_tokens") or resp_meta.get("prompt_tokens", 0))
-            c_tokens = int(usage_meta.get("output_tokens") or resp_meta.get("completion_tokens", 0))
-            t_tokens = int(usage_meta.get("total_tokens") or resp_meta.get("total_tokens", (p_tokens + c_tokens)))
+            resp_meta = getattr(response, "response_metadata", {}).get(
+                "token_usage", {}
+            )
+            p_tokens = int(
+                usage_meta.get("input_tokens") or resp_meta.get("prompt_tokens", 0)
+            )
+            c_tokens = int(
+                usage_meta.get("output_tokens") or resp_meta.get("completion_tokens", 0)
+            )
+            t_tokens = int(
+                usage_meta.get("total_tokens")
+                or resp_meta.get("total_tokens", (p_tokens + c_tokens))
+            )
         except Exception as e:  # noqa: BLE001
-            print(f"⚠️ [SUPERVISOR FALLBACK] Inférence distante échouée ({e}), passage en arbitrage local.")
-            needs_hitl = (priority == 3) or ("panne" in voice_msg.lower()) or (theoretical_fee > 100.0) or break_needed
-            effective_cost = 0.0 if "dérogation" in wh_note.lower() and not break_needed else theoretical_fee
+            print(
+                f"⚠️ [SUPERVISOR FALLBACK] Inférence distante échouée ({e}), passage en arbitrage local."
+            )
+            needs_hitl = (
+                (priority == 3)
+                or ("panne" in voice_msg.lower())
+                or (theoretical_fee > 100.0)
+                or break_needed
+            )
+            effective_cost = (
+                0.0
+                if "dérogation" in wh_note.lower() and not break_needed
+                else theoretical_fee
+            )
             summary_text = f"[Secours local] Arbitrage déterministe suite à indisponibilité du LLM cloud ({e})."
             used_model = "Moteur de secours local (Résilience)"
     else:
@@ -340,13 +361,12 @@ builder.add_node("supervisor", supervisor_node)
 
 # Définition des flux
 builder.set_entry_point("monitor")
-builder.add_conditional_edges("monitor", should_continue, {END: END, "dispatcher": "dispatcher"})
+builder.add_conditional_edges(
+    "monitor", should_continue, {END: END, "dispatcher": "dispatcher"}
+)
 builder.add_edge("dispatcher", "router")
 builder.add_edge("router", "supervisor")
 builder.add_edge("supervisor", END)
 
 # Compilation du graphe multi-agents
 logistics_agent_graph = builder.compile()
-
-
-

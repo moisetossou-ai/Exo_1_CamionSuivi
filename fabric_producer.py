@@ -1,4 +1,5 @@
-﻿from __future__ import annotations
+from __future__ import annotations
+
 import json
 import os
 import random
@@ -17,26 +18,47 @@ FLEET = [
     {"id": "TRUCK-75", "driver": "Marc Dubois", "axis": "A1 - Paris-Lille"},
     {"id": "TRUCK-13", "driver": "Sophie Martin", "axis": "A7 - Lyon-Marseille"},
     {"id": "TRUCK-33", "driver": "Yassine Benali", "axis": "A10 - Tours-Bordeaux"},
-    {"id": "TRUCK-59", "driver": "Thomas Leroy", "axis": "A25 - Dunkerque-Lille"}
+    {"id": "TRUCK-59", "driver": "Thomas Leroy", "axis": "A25 - Dunkerque-Lille"},
 ]
 
 WAREHOUSES = [
-    {"name": "Carrefour Entrepôt Lille", "id": "WH-LIL", "email": "quai@carrefour-lille.fr"},
-    {"name": "Plateforme Amazon Corbas", "id": "WH-LYO", "email": "dock-ops@amazon-corbas.com"},
-    {"name": "Hub Cdiscount Cestas", "id": "WH-BDX", "email": "reception@cdiscount.fr"}
+    {
+        "name": "Carrefour Entrepôt Lille",
+        "id": "WH-LIL",
+        "email": "quai@carrefour-lille.fr",
+    },
+    {
+        "name": "Plateforme Amazon Corbas",
+        "id": "WH-LYO",
+        "email": "dock-ops@amazon-corbas.com",
+    },
+    {"name": "Hub Cdiscount Cestas", "id": "WH-BDX", "email": "reception@cdiscount.fr"},
 ]
 
 INCIDENTS = [
-    {"type": "Bouchon accidentel", "delay": 25, "reason": "Ralentissement 15 km suite collision mineure"},
-    {"type": "Chantier autoroutier", "delay": 35, "reason": "Circulation sur une seule voie"},
-    {"type": "Panne mécanique / Pneu", "delay": 110, "reason": "Remplacement de roue d'urgence sur bande d'arrêt"}
+    {
+        "type": "Bouchon accidentel",
+        "delay": 25,
+        "reason": "Ralentissement 15 km suite collision mineure",
+    },
+    {
+        "type": "Chantier autoroutier",
+        "delay": 35,
+        "reason": "Circulation sur une seule voie",
+    },
+    {
+        "type": "Panne mécanique / Pneu",
+        "delay": 110,
+        "reason": "Remplacement de roue d'urgence sur bande d'arrêt",
+    },
 ]
+
 
 def generate_telematics_payload():
     truck = random.choice(FLEET)
     warehouse = random.choice(WAREHOUSES)
     incident = random.choice(INCIDENTS)
-    
+
     now = datetime.now()
     initial_eta = now + timedelta(minutes=45)
     delayed_eta = initial_eta + timedelta(minutes=incident["delay"])
@@ -53,8 +75,9 @@ def generate_telematics_payload():
         "delay_minutes": incident["delay"],
         "incident_reason": incident["reason"],
         "initial_eta": initial_eta.strftime("%H:%M"),
-        "delayed_eta": delayed_eta.strftime("%H:%M")
+        "delayed_eta": delayed_eta.strftime("%H:%M"),
     }
+
 
 def main():
     if not EVENT_HUB_CONNECTION_STR:
@@ -62,8 +85,7 @@ def main():
         return
 
     producer = EventHubProducerClient.from_connection_string(
-        conn_str=EVENT_HUB_CONNECTION_STR,
-        eventhub_name=EVENT_HUB_NAME
+        conn_str=EVENT_HUB_CONNECTION_STR, eventhub_name=EVENT_HUB_NAME
     )
     print("Démarrage du producteur télématique vers Microsoft Fabric Eventstream…")
 
@@ -72,15 +94,18 @@ def main():
             while True:
                 payload = generate_telematics_payload()
                 event_data = EventData(json.dumps(payload))
-                
+
                 batch = producer.create_batch()
                 batch.add(event_data)
                 producer.send_batch(batch)
-                
-                print(f"[FABRIC HUB INGESTION] Événement envoyé pour {payload['truck_id']} (+{payload['delay_minutes']}m)")
+
+                print(
+                    f"[FABRIC HUB INGESTION] Événement envoyé pour {payload['truck_id']} (+{payload['delay_minutes']}m)"
+                )
                 time.sleep(15)
     except KeyboardInterrupt:
         print("\nArrêt du simulateur.")
+
 
 if __name__ == "__main__":
     main()

@@ -1,28 +1,28 @@
-# Tour de Contrôle Logistique & Arbitrage Agentique (Microsoft Fabric + LangGraph)
+# Tour de ContrÃ´le Logistique & Arbitrage Agentique (Microsoft Fabric + LangGraph)
 
-Système d'arbitrage autonome de flotte de transport connecté à Microsoft Fabric Eventstream, avec supervision HITL (*Human-in-the-Loop*) et persistance d'état SQLite.
+SystÃ¨me d'arbitrage autonome de flotte de transport connectÃ© Ã  Microsoft Fabric Eventstream, avec supervision HITL (*Human-in-the-Loop*) et persistance d'Ã©tat SQLite.
 
 ---
 
-## 1. Prérequis
+## 1. PrÃ©requis
 
 ### Environnement local
-- **Python 3.11** impératif (support natif de `datetime.UTC`, typage moderne et compatibilité des binaires C).
-- **Azure CLI** (`az`) installé sur le poste pour l'authentification Entra ID silencieuse via `DefaultAzureCredential`.
+- **Python 3.11** impÃ©ratif (support natif de `datetime.UTC`, typage moderne et compatibilitÃ© des binaires C).
+- **Azure CLI** (`az`) installÃ© sur le poste pour l'authentification Entra ID silencieuse via `DefaultAzureCredential`.
 
 ### Infrastructure Cloud (Microsoft Fabric & Azure)
-- **Espace de travail Microsoft Fabric** avec un **Eventstream** actif configuré en sortie AMQP (compatible Event Hubs).
-- **Microsoft Fabric KQL Database (Eventhouse)** opérationnelle, avec les droits de lecture/écriture attribués au compte Entra ID utilisé.
-- **Passerelle Azure API Management (APIM)** ou ressource **Azure OpenAI** déployée avec le modèle GPT cible configuré et accessible.
+- **Espace de travail Microsoft Fabric** avec un **Eventstream** actif configurÃ© en sortie AMQP (compatible Event Hubs).
+- **Microsoft Fabric KQL Database (Eventhouse)** opÃ©rationnelle, avec les droits de lecture/Ã©criture attribuÃ©s au compte Entra ID utilisÃ©.
+- **Passerelle Azure API Management (APIM)** ou ressource **Azure OpenAI** dÃ©ployÃ©e avec le modÃ¨le GPT cible configurÃ© et accessible.
 
 ---
 
 ## 2. Installation Rapide
 
-Clonez le dépôt, créez l'environnement virtuel et installez l'ensemble des dépendances stabilisées :
+Clonez le dÃ©pÃ´t, crÃ©ez l'environnement virtuel et installez l'ensemble des dÃ©pendances stabilisÃ©es :
 
 ```bash
-# Cloner le dépôt
+# Cloner le dÃ©pÃ´t
 git clone <URL_DU_DEPOT>
 cd Exo_1_CamionSuivi
 
@@ -35,11 +35,11 @@ py -3.11 -m venv .venv
 python3.11 -m venv .venv
 source .venv/bin/activate
 
-# Installer les dépendances
+# Installer les dÃ©pendances
 pip install --upgrade pip
 pip install -r requirements.txt
-## Module M�t�o Routi�re (En cours de d�veloppement par la collaboration)
-Ce module surveillera les alertes verglas et temp�te sur les axes autoroutiers majeurs.
+## Module Météo Routière (En cours de développement par la collaboration)
+Ce module surveillera les alertes verglas et tempête sur les axes autoroutiers majeurs.
 
 ### Hotline Astreinte Frigo 24/7
-En cas d'incident P3 non r�solu : **+33 1 80 00 00 00** (Support Technique Logistique).
+En cas d'incident P3 non résolu : **+33 1 80 00 00 00** (Support Technique Logistique).

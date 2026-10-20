@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 """fabric_kql_service.py - ARCHITECTURE PRODUCTION ENTERPRISE-GRADE
 
@@ -48,7 +48,10 @@ def _init_production_kusto_clients():
         return None, None, None
 
     try:
-        if os.getenv("AZURE_CLIENT_ID") or os.getenv("USE_DEFAULT_AZURE_CREDENTIAL") == "true":
+        if (
+            os.getenv("AZURE_CLIENT_ID")
+            or os.getenv("USE_DEFAULT_AZURE_CREDENTIAL") == "true"
+        ):
             credential = DefaultAzureCredential()
             kcsb_engine = KustoConnectionStringBuilder.with_azure_token_credential(
                 KQL_URI, credential
@@ -60,7 +63,9 @@ def _init_production_kusto_clients():
                 if KQL_INGEST_URI
                 else kcsb_engine
             )
-            print("🔐 [KUSTO PROD] Authentification Managed Identity / DefaultAzureCredential.")
+            print(
+                "🔐 [KUSTO PROD] Authentification Managed Identity / DefaultAzureCredential."
+            )
         else:
             kcsb_engine = KustoConnectionStringBuilder.with_interactive_login(KQL_URI)
             kcsb_dm = (
@@ -90,7 +95,9 @@ AUDIT_INGEST_PROPS = IngestionProperties(
 )
 
 
-async def query_driver_rse_fabric(driver_name: str, delay_minutes: int) -> dict[str, Any]:
+async def query_driver_rse_fabric(
+    driver_name: str, delay_minutes: int
+) -> dict[str, Any]:
     """Interroge la fonction KQL CheckDriverRSE de manière asynchrone."""
     if client is None:
         return {
@@ -188,20 +195,24 @@ def auditer_decision_agent(
     3. QueuedIngestClient en cas de repli sur file d'attente
     """
     now_utc = datetime.now(UTC)
-    full_justification = f"[Retard +{delay_minutes}m | {incident_reason}] {justification}"
+    full_justification = (
+        f"[Retard +{delay_minutes}m | {incident_reason}] {justification}"
+    )
     clean_justification = full_justification.replace("\n", " ").replace("\r", " ")
 
-    audit_df = pd.DataFrame([
-        {
-            "Timestamp": now_utc.isoformat(),
-            "TruckId": str(truck_id),
-            "DriverName": str(driver_name),
-            "PromptTokens": int(prompt_tokens),
-            "CompletionTokens": int(completion_tokens),
-            "DecisionAgent": str(decision_agent),
-            "JustificationArbitrage": clean_justification,
-        }
-    ])
+    audit_df = pd.DataFrame(
+        [
+            {
+                "Timestamp": now_utc.isoformat(),
+                "TruckId": str(truck_id),
+                "DriverName": str(driver_name),
+                "PromptTokens": int(prompt_tokens),
+                "CompletionTokens": int(completion_tokens),
+                "DecisionAgent": str(decision_agent),
+                "JustificationArbitrage": clean_justification,
+            }
+        ]
+    )
 
     # Niveau 1 : Streaming Ingestion SDK via DataFrame
     if streaming_ingest_client is not None:
@@ -223,7 +234,9 @@ def auditer_decision_agent(
             csv_payload = audit_df.to_csv(
                 index=False, header=False, lineterminator="\n"
             ).strip()
-            ingest_query = f".ingest inline into table AgentDecisionsAudit <|\n{csv_payload}"
+            ingest_query = (
+                f".ingest inline into table AgentDecisionsAudit <|\n{csv_payload}"
+            )
             client.execute_mgmt(KQL_DATABASE, ingest_query)
             print(
                 f"📝 [AUDIT KQL DIRECT] Décision pour {truck_id} ({decision_agent}) "
@@ -247,5 +260,6 @@ def auditer_decision_agent(
         except Exception as q_err:  # noqa: BLE001
             print(f"⚠️ [AUDIT KQL QUEUED FAILED] : {q_err}")
 
-    print(f"ℹ️ [AUDIT SIMULATION LOCALE] Décision enregistrée en mémoire pour {truck_id}.")
-
+    print(
+        f"ℹ️ [AUDIT SIMULATION LOCALE] Décision enregistrée en mémoire pour {truck_id}."
+    )

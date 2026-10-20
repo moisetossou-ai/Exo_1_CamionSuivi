@@ -30,3 +30,7 @@ numpy>=1.26.0
 pytest>=8.0.0
 pytest-asyncio>=0.23.0
 ruff>=0.8.0
+
+# --- Synthèse Vocale Locale (0 Token / FinOps) ---
+kokoro-onnx>=0.6.1
+soundfile>=0.13.0

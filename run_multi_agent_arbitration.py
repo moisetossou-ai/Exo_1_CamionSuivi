@@ -1,4 +1,5 @@
-﻿from __future__ import annotations
+from __future__ import annotations
+
 """run_multi_agent_arbitration.py
 
 Point d'entrée du flux d'arbitrage multi-agents pour la gestion d'incidents logistiques.
@@ -18,7 +19,8 @@ def run_arbitration(data: dict[str, Any] | None = None) -> dict[str, Any]:
         "delay_minutes": int(data.get("delay_minutes") or data.get("DelayMinutes", 0)),
         "current_axis": data.get("axis") or data.get("CurrentAxis", "Axe standard"),
         "warehouse_id": data.get("warehouse_id") or data.get("WarehouseId", "WH-LIL"),
-        "incident_reason": data.get("incident_reason") or data.get("IncidentReason", "Trafic nominal"),
+        "incident_reason": data.get("incident_reason")
+        or data.get("IncidentReason", "Trafic nominal"),
         "driver_voice_transcript": data.get("driver_voice_transcript", ""),
         "warehouse_text_note": data.get("warehouse_text_note", ""),
         "rse_status": None,
