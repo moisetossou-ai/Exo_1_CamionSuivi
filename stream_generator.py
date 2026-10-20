@@ -1,4 +1,5 @@
 ﻿from __future__ import annotations
+
 """stream_generator.py
 
 Générateur de télématique en direct injectant dans Microsoft Fabric KQL.
@@ -8,8 +9,7 @@ Cadence bridée : 2 événements par minute (pause de 30s) avec incidents garant
 import os
 import random
 import time
-from datetime import datetime, timezone
-UTC = timezone.utc
+from datetime import UTC, datetime
 
 from azure.core.exceptions import AzureError
 from azure.kusto.data import KustoClient, KustoConnectionStringBuilder

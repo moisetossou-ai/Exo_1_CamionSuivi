@@ -1,21 +1,21 @@
 ﻿from __future__ import annotations
+
 """state_store.py
 
-Persistance Enterprise-Grade (Checkpoints AMQP multi-partitions & État HITL / FinOps)
+Persistance Enterprise-Grade (Checkpoints AMQP multi-partitions, État HITL / FinOps & Gouvernance RBAC).
 Stockage transactionnel SQLite (WAL mode) résilient aux redémarrages serveur.
 """
 
 import json
 import sqlite3
-from datetime import datetime, timezone
-UTC = timezone.utc
+from datetime import UTC, datetime
 from typing import Any
 
 DB_PATH = "production_state.db"
 
 
 def init_state_store():
-    """Initialise les tables de persistance de production (Offsets EventHub + File HITL + Index de tri)."""
+    """Initialise les tables de persistance de production (Offsets EventHub + File HITL + RBAC Entra ID)."""
     with sqlite3.connect(DB_PATH) as conn:
         conn.execute("PRAGMA journal_mode=WAL;")
 
@@ -42,14 +42,62 @@ def init_state_store():
             )
         """)
 
+        # 3. Table de gouvernance RBAC de production (Utilisateurs et Groupes Entra ID)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS rbac_assignments (
+                identifier TEXT PRIMARY KEY,
+                entity_type TEXT NOT NULL,
+                roles_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+
         # Index pour accélérer le filtrage des pending et la lecture de l'historique
         conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_hitl_status_resolved 
             ON hitl_arbitrations(status, resolved_at DESC)
         """)
 
+        # Seeding initial de sécurité si la table RBAC est vide
+        cur = conn.execute("SELECT COUNT(*) FROM rbac_assignments")
+        if cur.fetchone()[0] == 0:
+            now_iso = datetime.now(UTC).isoformat()
+            default_seeds = [
+      (
+                    "admin@moisetossounattyhotmail.onmicrosoft.com",
+                    "USER",
+                    json.dumps(["Admin.All"]),
+                    now_iso,
+                ),
+                (
+                    "sg-fleet-globaladmins",
+                    "GROUP",
+                    json.dumps(["Admin.All"]),
+                    now_iso,
+                ),
+                (
+                    "utilisateur01@moisetossounattyhotmail.onmicrosoft.com",
+                    "USER",
+                    json.dumps(["Dispatcher.Approver"]),
+                    now_iso,
+                ),
+                (
+                    "exploitant@easycenter.corp",
+                    "USER",
+                    json.dumps(["Operations.Manager", "Dispatcher.Approver"]),
+                    now_iso,
+                ),
+            ]
+            conn.executemany(
+                """
+                INSERT INTO rbac_assignments (identifier, entity_type, roles_json, updated_at)
+                VALUES (?, ?, ?, ?)
+            """,
+                default_seeds,
+            )
+
     print(
-        "💾 [STATE STORE] Base de persistance transactionnelle 'production_state.db' prête."
+        "💾 [STATE STORE] Base de persistance transactionnelle 'production_state.db' prête (AMQP, HITL & RBAC)."
     )
 
 
@@ -136,7 +184,6 @@ def resolve_hitl_dossier(event_id: str, choice: str) -> dict[str, Any] | None:
 
 def get_last_100_resolutions() -> list[dict[str, Any]]:
     """Extrait les 100 dernières décisions d'arbitrage exploitant ('approve' ou 'postpone')
-
     pour alimenter le 4e onglet de l'historique sur la Tour de Contrôle.
     """
     with sqlite3.connect(DB_PATH) as conn:
@@ -156,7 +203,6 @@ def get_last_100_resolutions() -> list[dict[str, Any]]:
             except (json.JSONDecodeError, TypeError):
                 payload = {}
 
-            # Formatage de l'heure pour l'affichage (HH:MM:SS) si ISO
             time_display = resolved_at
             if resolved_at and "T" in resolved_at:
                 try:
@@ -169,7 +215,8 @@ def get_last_100_resolutions() -> list[dict[str, Any]]:
                 {
                     "id": event_id,
                     "truck_id": truck_id,
-                    "driver": payload.get("driver", "Chauffeur"),
+                    "license_plate": payload.get("license_plate", "XX-000-XX"),
+                    "driver_token": payload.get("driver_token", payload.get("driver", "Chauffeur")),
                     "delay": payload.get("delay", 0),
                     "cost": payload.get("cost", 0.0),
                     "choice": operator_choice,
@@ -180,3 +227,55 @@ def get_last_100_resolutions() -> list[dict[str, Any]]:
 
         return results
 
+
+# -----------------------------------------------------------------------------
+# Fonctions de gestion de la gouvernance RBAC (Utilisateurs et Groupes Entra ID)
+# -----------------------------------------------------------------------------
+def get_all_rbac_assignments() -> list[dict[str, Any]]:
+    """Récupère l'intégralité des affectations RBAC persistées en base SQLite."""
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        cur = conn.execute(
+            "SELECT identifier, entity_type, roles_json FROM rbac_assignments ORDER BY identifier ASC"
+        )
+        rows = cur.fetchall()
+        return [
+            {
+                "identifier": row["identifier"],
+                "type": row["entity_type"],
+                "roles": json.loads(row["roles_json"]),
+            }
+            for row in rows
+        ]
+
+
+def save_rbac_assignment(identifier: str, entity_type: str, roles: list[str]):
+    """Enregistre ou met à jour de façon atomique les rôles d'une entité (utilisateur ou groupe)."""
+    now_iso = datetime.now(UTC).isoformat()
+    clean_id = identifier.strip().lower()
+    clean_type = entity_type.strip().upper()
+
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            """
+            INSERT INTO rbac_assignments (identifier, entity_type, roles_json, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(identifier) DO UPDATE SET
+                entity_type = excluded.entity_type,
+                roles_json = excluded.roles_json,
+                updated_at = excluded.updated_at
+        """,
+            (clean_id, clean_type, json.dumps(roles, ensure_ascii=False), now_iso),
+        )
+
+
+def delete_rbac_assignment(identifier: str) -> bool:
+    """Supprime définitivement une affectation RBAC de la base SQLite."""
+    clean_id = identifier.strip().lower()
+    with sqlite3.connect(DB_PATH) as conn:
+        cur = conn.execute(
+            "DELETE FROM rbac_assignments WHERE identifier = ?",
+            (clean_id,),
+        )
+        conn.commit()
+        return cur.rowcount > 0

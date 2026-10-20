@@ -1,4 +1,5 @@
 ﻿from __future__ import annotations
+
 """fabric_kql_service.py - ARCHITECTURE PRODUCTION ENTERPRISE-GRADE
 
 - Authentification : DefaultAzureCredential (Managed Identity / Azure CLI / Token Cache)
@@ -9,8 +10,7 @@
 
 import asyncio
 import os
-from datetime import datetime, timezone
-UTC = timezone.utc
+from datetime import UTC, datetime
 from typing import Any
 
 import pandas as pd
