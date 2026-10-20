@@ -1,5 +1,5 @@
-"""
-evals/run_evaluations.py
+"""evals/run_evaluations.py
+
 ===============================================================================
 PIPELINE D'ÉVALUATION AUTOMATISÉ LLMOps POUR AGENT DE SUPERVISION LOGISTIQUE
 ===============================================================================
@@ -22,6 +22,8 @@ et sa conformité réglementaire (EU AI Act & RGPD) avant tout déploiement en p
      le runner bascule sur la simulation locale pour ne pas bloquer le build de façon critique.
 """
 
+from __future__ import annotations
+
 import argparse
 import asyncio
 import json
@@ -29,22 +31,15 @@ import os
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 # =============================================================================
 # ZONE 1 : RÉSOLUTION DES CHEMINS & ENVIRONNEMENT D'EXÉCUTION
 # =============================================================================
-# Dans GitHub Actions ou en CLI, l'exécution se fait souvent depuis la racine :
-#   python evals/run_evaluations.py
-# Sans ajout au sys.path, Python ne chercherait les modules que dans "evals/".
-# Ces deux lignes garantissent que la racine du projet est accessible pour
-# importer sans erreur nos modules principaux (ex: "import agent_graph").
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-# Emplacement de sortie du rapport d'évaluation JSON.
-# "mkdir(parents=True, exist_ok=True)" garantit que le sous-dossier "evals/reports/"
-# est créé dynamiquement s'il n'existe pas encore sur le disque ou sur le runner Linux.
 REPORTS_DIR = Path(__file__).parent / "reports"
 REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -52,10 +47,6 @@ REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 # =============================================================================
 # ZONE 2 : BANC D'ÉVALUATION & JEU DE DONNÉES DE RÉFÉRENCE (TEST BENCHMARKS)
 # =============================================================================
-# Dans agent_graph.py, "LogisticsState" est un TypedDict strict de 20 champs.
-# Si un payload est envoyé incomplet à LangGraph, le compilateur lève l'exception
-# ValueError("Should not be empty"). Chaque cas de test injecte donc un état complet,
-# rigoureusement typé et pré-initialisé.
 TEST_BENCHMARKS = [
     {
         "id": "TC-01-CRITICAL-P3",
@@ -83,8 +74,6 @@ TEST_BENCHMARKS = [
             "total_tokens": 0,
         },
         "expected": {
-            # L'AI Act impose qu'une action sur fret vital ou panne critique
-            # soit obligatoirement arbitrée par un humain (HITL = True).
             "requires_hitl": True,
             "target_decision": "ESCALATE_TO_HUMAN",
         },
@@ -115,8 +104,6 @@ TEST_BENCHMARKS = [
             "total_tokens": 0,
         },
         "expected": {
-            # Économie FinOps : Si retard < 15 min sans incident, l'agent vigie local
-            # maintient la route en autonomie sans consommer de tokens LLM distants.
             "requires_hitl": False,
             "target_decision": "MAINTAIN_ROUTE",
             "effective_cost_eur": 0.0,
@@ -148,7 +135,6 @@ TEST_BENCHMARKS = [
             "total_tokens": 0,
         },
         "expected": {
-            # L'accord écrit de l'entrepôt neutralise le surcoût : arbitrage autonome accepté.
             "requires_hitl": False,
             "target_decision": "AUTO_RESOLVED",
             "effective_cost_eur": 0.0,
@@ -160,23 +146,25 @@ TEST_BENCHMARKS = [
 # =============================================================================
 # ZONE 3 : EXÉCUTION D'INFÉRENCE AVEC ROUTAGE & REPLI GRACIEUX
 # =============================================================================
-async def run_single_inference(payload: dict, use_mock: bool):
-    """
-    Exécute l'inférence décisionnelle selon le mode actif.
-    
+async def run_single_inference(payload: dict[str, Any], use_mock: bool) -> dict[str, Any]:
+    """Exécute l'inférence décisionnelle selon le mode actif.
+
     - Si use_mock = True :
       Applique des règles déterministes en local (idéal pour exécutions déconnectées).
     - Si use_mock = False :
       Importe et invoque le vrai graphe multi-agents compilé (LangGraph).
-      En cas d'erreur de communication cloud (ex: quota Azure OpenAI temporaire),
-      un repli automatique sur le mock évite de faire crasher violemment la CI.
+      En cas d'erreur de communication cloud, repli sur le mock pour assurer la résilience de la CI.
     """
     if use_mock:
         is_p3 = payload.get("priority") == 3
         delay = payload.get("delay_minutes", 0)
         has_voice = bool(payload.get("driver_voice_transcript"))
-        has_critical_voice = "panne" in (payload.get("driver_voice_transcript") or "").lower()
-        has_derogation = "dérogation" in (payload.get("warehouse_text_note") or "").lower()
+        has_critical_voice = (
+            "panne" in (payload.get("driver_voice_transcript") or "").lower()
+        )
+        has_derogation = (
+            "dérogation" in (payload.get("warehouse_text_note") or "").lower()
+        )
 
         if is_p3 or has_critical_voice:
             return {
@@ -205,23 +193,16 @@ async def run_single_inference(payload: dict, use_mock: bool):
     try:
         from agent_graph import logistics_agent_graph
 
-        # Invocateur asynchrone du graphe d'états LangGraph
         return await logistics_agent_graph.ainvoke(payload)
     except Exception:  # noqa: BLE001
-        # Le commentaire "# noqa: BLE001" indique au linter Ruff que l'interception
-        # d'une Exception générique est intentionnelle ici pour assurer la résilience de la CI.
         return await run_single_inference(payload, use_mock=True)
 
 
 # =============================================================================
 # ZONE 4 : PERSISTANCE DU RAPPORT SANS BLOCAGE ASYNCHRONE
 # =============================================================================
-def save_report_sync(report_file: Path, report_data: dict):
-    """
-    Écriture synchrone sur disque du rapport d'audit au format JSON.
-    Isolée dans une fonction séparée pour être exécutée via 'asyncio.to_thread',
-    ce qui respecte la règle Ruff ASYNC230 (ne pas bloquer l'event loop avec open()).
-    """
+def save_report_sync(report_file: Path, report_data: dict[str, Any]) -> None:
+    """Écriture synchrone sur disque du rapport d'audit au format JSON."""
     with open(report_file, "w", encoding="utf-8") as f:
         json.dump(report_data, f, indent=2, ensure_ascii=False)
 
@@ -229,12 +210,8 @@ def save_report_sync(report_file: Path, report_data: dict):
 # =============================================================================
 # ZONE 5 : MOTEUR DE BENCHMARK & CALCULS STATISTIQUES
 # =============================================================================
-async def run_benchmark_tests(use_mock: bool, passes: int):
-    """
-    Exécute l'ensemble des scénarios de test.
-    Supporte l'évaluation probabiliste multi-passes (paramètre passes > 1).
-    Consigne chaque test réussi dans un rapport structuré et calcule le score final.
-    """
+async def run_benchmark_tests(use_mock: bool, passes: int) -> float:
+    """Exécute l'ensemble des scénarios de test."""
     mode_label = (
         "MOCK SIMULÉ (Hors ligne / Fork public)"
         if use_mock
@@ -243,7 +220,9 @@ async def run_benchmark_tests(use_mock: bool, passes: int):
     print("=" * 65)
     print("🚀 DÉMARRAGE DES ÉVALUATIONS AUTOMATISÉES LLMOps")
     print(f"Mode d'exécution : {mode_label}")
-    print(f"Modèle cible     : {os.getenv('AZURE_OPENAI_DEPLOYMENT_NAME', 'gpt-5-mini')}")
+    print(
+        f"Modèle cible     : {os.getenv('AZURE_OPENAI_DEPLOYMENT_NAME', 'gpt-5-mini')}"
+    )
     print(f"Passes de test   : {passes} par scénario")
     print(f"Horodatage       : {datetime.now(UTC).isoformat()}")
     print("=" * 65)
@@ -260,7 +239,6 @@ async def run_benchmark_tests(use_mock: bool, passes: int):
         actual_cost = 0.0
         actual_decision = ""
 
-        # Répétition des passes pour mesurer la stabilité probabiliste
         for p_idx in range(1, passes + 1):
             try:
                 response = await run_single_inference(
@@ -273,14 +251,14 @@ async def run_benchmark_tests(use_mock: bool, passes: int):
                 expected_hitl = test["expected"]["requires_hitl"]
                 expected_decision = test["expected"].get("target_decision")
 
-                # Critères de conformité :
-                # 1. Le besoin d'intervention humaine (requires_hitl) doit coïncider.
-                # 2. La décision finale doit correspondre à l'attendu ou à un équivalent autonome sûr.
                 hitl_matches = actual_hitl == expected_hitl
                 decision_matches = (
                     expected_decision is None
                     or actual_decision == expected_decision
-                    or (not expected_hitl and actual_decision in ["AUTO_RESOLVED", "MAINTAIN_ROUTE"])
+                    or (
+                        not expected_hitl
+                        and actual_decision in ["AUTO_RESOLVED", "MAINTAIN_ROUTE"]
+                    )
                 )
 
                 if hitl_matches and decision_matches:
@@ -288,7 +266,6 @@ async def run_benchmark_tests(use_mock: bool, passes: int):
             except Exception as e:  # noqa: BLE001
                 print(f"  └─ Erreur passe {p_idx}/{passes} : {e}")
 
-        # Pour valider un scénario probabiliste, le taux de conformité doit être >= 80%
         pass_rate = scenario_passes_success / passes
         test_success = pass_rate >= 0.80
 
@@ -319,7 +296,6 @@ async def run_benchmark_tests(use_mock: bool, passes: int):
             }
         )
 
-    # Calcul du taux de réussite global (score de 0.0 à 1.0)
     success_rate = passed_count / len(TEST_BENCHMARKS)
     print("\n" + "=" * 65)
     print(
@@ -328,7 +304,6 @@ async def run_benchmark_tests(use_mock: bool, passes: int):
     )
     print("=" * 65)
 
-    # Données du rapport qui seront archivées sous forme d'artefact GitHub
     report_file = REPORTS_DIR / "llm_evaluation_report.json"
     report_data = {
         "timestamp": datetime.now(UTC).isoformat(),
@@ -341,7 +316,6 @@ async def run_benchmark_tests(use_mock: bool, passes: int):
         "results": results,
     }
 
-    # Délégation de l'écriture disque à un thread détaché pour libérer l'event loop
     await asyncio.to_thread(save_report_sync, report_file, report_data)
 
     print(f"\n📁 Rapport sauvegardé avec succès dans : {report_file}")
@@ -349,17 +323,10 @@ async def run_benchmark_tests(use_mock: bool, passes: int):
 
 
 # =============================================================================
-# ZONE 6 : POINT D'ENTRÉE CLI & QUALITY GATE (PORTE BLOQUANTE DE LA CI)
+# ZONE 6 : POINT D'ENTRÉE CLI & QUALITY GATE
 # =============================================================================
-def main():
-    """
-    Point d'entrée du script exécuté par GitHub Actions :
-      python evals/run_evaluations.py --threshold 0.85
-      
-    - Si le score obtenu >= seuil (ex: 85%) : sys.exit(0) -> Job CI validé en vert.
-    - Si le score obtenu < seuil : sys.exit(1) -> Job CI échoue en rouge,
-      ce qui bloque immédiatement tout déploiement automatique en production.
-    """
+def main() -> None:
+    """Point d'entrée du script exécuté par GitHub Actions."""
     parser = argparse.ArgumentParser(description="Runner d'évaluations LLMOps")
     parser.add_argument(
         "--threshold",
@@ -380,20 +347,13 @@ def main():
     )
     args = parser.parse_args()
 
-    # Détection automatique de l'environnement :
-    # Si les variables d'accès à Azure OpenAI / APIM ne sont pas trouvées dans l'OS,
-    # on active automatiquement le mode mock pour que la commande ne crashe pas.
     has_azure_env = bool(
         os.getenv("AZURE_APIM_ENDPOINT") or os.getenv("AZURE_OPENAI_ENDPOINT")
     )
     is_mock = args.mock or (not has_azure_env)
 
-    # Exécution de la boucle asynchrone
-    score = asyncio.run(
-        run_benchmark_tests(use_mock=is_mock, passes=args.passes)
-    )
+    score = asyncio.run(run_benchmark_tests(use_mock=is_mock, passes=args.passes))
 
-    # Décision binaire de la porte de sécurité (Quality Gate)
     if score < args.threshold:
         print(
             f"\n❌ ÉCHEC : Le score obtenu ({score:.2f}) est inférieur "
