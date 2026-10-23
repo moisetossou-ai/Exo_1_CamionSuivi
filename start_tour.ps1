@@ -4,7 +4,7 @@ Set-Location $PSScriptRoot
 Start-Process powershell -ArgumentList "-NoExit", "-Command", "Set-Location '$PSScriptRoot'; .\.venv\Scripts\Activate.ps1; uvicorn main:app --reload --port 8000"
 
 # 2. Pause de 3 secondes
-Start-Sleep -Seconds 3
+Start-Sleep -Seconds 6
 
 # 3. Ouverture du navigateur
 Start-Process "http://localhost:8000"

@@ -1,0 +1,1462 @@
+// js/main.js
+import { state } from './state.js';
+import { showNotification, parseEventDate, formatDisplayDateTime, formatRoleLabel, speakText } from './utils.js';
+import {
+  initMap, initFullscreenMap, initHitlMap, changeMapStyle,
+  resetDashMapView, resetFullscreenMapView, resetHitlMapView,
+  focusTruckOnMap, focusTruckOnHitlMap, updateTruckMarker,
+  updateFullscreenTruckMarker, updateHitlTruckMarker,
+  removeHitlTruckMarker, showHitlTruckCard, closeHitlCard,
+  showFullscreenTruckCard, closeFullscreenCard,
+  setHighlightFullscreenTruck, setHighlightDashTruck, setHighlightHitlTruck
+} from './map.js';
+import { initAuth, handleAuthAction, loadRbacUsersFromApi, assignRole, revokeRole } from './auth.js';
+
+// ==========================================
+// 1. ÉVÉNEMENTS GLOBAUX & INITIALISATION
+// ==========================================
+document.addEventListener('brandingLoaded', loadCompanyBranding);
+document.addEventListener('renderAdminUsers', renderAdminUsers);
+document.addEventListener('truckFocused', (e) => {
+  renderActiveEventCard(e.detail);
+  const badge = document.getElementById('current-badge');
+  if (badge) {
+    badge.innerText = "Sélection manuelle";
+    badge.className = "mono text-xs px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200";
+  }
+});
+
+window.addEventListener('DOMContentLoaded', async () => {
+  setupEventListeners();
+  loadCompanyBranding();
+  
+  if (document.getElementById('fleet-map')) initMap();
+  populateCargoFilterDropdown();
+  connectWebSocket();
+  initSpeechRecognition();
+
+  try {
+    const res = await fetch('/api/state');
+    if (res.ok) {
+      const stateData = await res.json();
+      if (stateData.pending_arbitrations && Array.isArray(stateData.pending_arbitrations)) {
+        state.pendingArbitrations = stateData.pending_arbitrations;
+      }
+    }
+  } catch (e) {}
+
+  try {
+    const res = await fetch('/api/hitl/history');
+    if (res.ok) {
+        const histData = await res.json();
+        if (Array.isArray(histData)) state.resolvedHistory = histData;
+    }
+  } catch (e) {}
+
+  rebuildFleetFromHistory();
+  
+  await loadRbacUsersFromApi();
+  await loadUsageHistory();
+  await initAuth();
+});
+
+// ==========================================
+// 2. ENREGISTREMENT DES ÉCOUTEURS D'ÉVÉNEMENTS
+// ==========================================
+function setupEventListeners() {
+  document.querySelectorAll('.nav-tab-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => switchTab(e.currentTarget.dataset.target));
+  });
+
+  document.getElementById('auth-action-btn')?.addEventListener('click', handleAuthAction);
+
+  // --- BRANDING ---
+  document.getElementById('company-logo-container')?.addEventListener('click', openBrandingSettings);
+  document.getElementById('company-title')?.addEventListener('click', openBrandingSettings);
+  document.getElementById('company-edit-btn')?.addEventListener('click', openBrandingSettings);
+
+  document.getElementById('modal-branding-title')?.addEventListener('input', (e) => {
+    const pt = document.getElementById('modal-branding-preview-title');
+    if (pt) pt.innerText = e.target.value.trim() || "Tour de Contrôle";
+  });
+  
+  document.getElementById('modal-branding-url')?.addEventListener('input', (e) => {
+    const val = e.target.value.trim();
+    if (val) {
+      tempBrandingLogoData = val;
+      const pi = document.getElementById('modal-branding-preview');
+      const pIcon = document.getElementById('modal-branding-preview-icon');
+      if (pi) { pi.src = val; pi.classList.remove('hidden'); }
+      if (pIcon) pIcon.classList.add('hidden');
+    }
+  });
+
+  document.getElementById('modal-branding-file')?.addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function(evt) {
+      tempBrandingLogoData = evt.target.result;
+      const pi = document.getElementById('modal-branding-preview');
+      const pIcon = document.getElementById('modal-branding-preview-icon');
+      if (pi) { pi.src = tempBrandingLogoData; pi.classList.remove('hidden'); }
+      if (pIcon) pIcon.classList.add('hidden');
+    };
+    reader.readAsDataURL(file);
+  });
+
+  document.getElementById('btn-close-branding-top')?.addEventListener('click', closeBrandingModal);
+  document.getElementById('btn-close-branding')?.addEventListener('click', closeBrandingModal);
+  document.getElementById('btn-save-branding')?.addEventListener('click', saveBrandingModal);
+  document.getElementById('btn-reset-branding')?.addEventListener('click', resetBrandingDefault);
+  // -----------------
+
+  document.getElementById('pause-btn')?.addEventListener('click', () => {
+    state.isPaused = !state.isPaused;
+    const lbl = document.getElementById('pause-label');
+    if (lbl) lbl.innerText = state.isPaused ? "Reprendre" : "Pause";
+  });
+  document.getElementById('btn-reconnect-ws')?.addEventListener('click', () => {
+    if (state.ws) { try { state.ws.close(); } catch(e){} }
+    connectWebSocket();
+  });
+
+  document.getElementById('btn-view-fleet')?.addEventListener('click', () => setRightColumnView('fleet'));
+  document.getElementById('btn-view-split')?.addEventListener('click', () => setRightColumnView('split'));
+  document.getElementById('btn-view-logs')?.addEventListener('click', () => setRightColumnView('logs'));
+  document.getElementById('btn-clear-logs')?.addEventListener('click', () => { document.getElementById('logs-container').innerHTML = ''; });
+  
+  document.getElementById('dash-limit-filter')?.addEventListener('change', applyDashboardFilters);
+  document.getElementById('dash-cargo-filter')?.addEventListener('change', applyDashboardFilters);
+  document.getElementById('dash-search-input')?.addEventListener('input', applyDashboardFilters);
+  document.getElementById('btn-reset-dash-filters')?.addEventListener('click', () => { 
+    document.getElementById('dash-search-input').value = ''; document.getElementById('dash-cargo-filter').value = 'ALL'; 
+    applyDashboardFilters(); resetDashMapView(); 
+  });
+  
+  document.getElementById('map-style-dash')?.addEventListener('change', (e) => changeMapStyle(e.target.value));
+  document.getElementById('btn-reset-dash-map')?.addEventListener('click', resetDashMapView);
+
+  document.getElementById('fs-limit-filter')?.addEventListener('change', applyFsFilters);
+  document.getElementById('fs-cargo-filter')?.addEventListener('change', applyFsFilters);
+  document.getElementById('fs-name-search')?.addEventListener('input', applyFsFilters);
+  
+  document.getElementById('fs-truck-select')?.addEventListener('change', (e) => {
+    const truckId = e.target.value;
+    if (truckId === "ALL") {
+      resetFullscreenMapView();
+    } else {
+      const t = state.FLEET_MAP[truckId];
+      if (t && state.maps.fullscreen) {
+        state.maps.fullscreen.flyTo([t.lat, t.lng], 10, { duration: 1.2 });
+        setHighlightFullscreenTruck(truckId);
+        showFullscreenTruckCard(t);
+      }
+    }
+  });
+
+  document.getElementById('fs-map-style')?.addEventListener('change', (e) => changeMapStyle(e.target.value));
+  document.getElementById('btn-reset-fs-map')?.addEventListener('click', resetFullscreenMapView);
+  document.getElementById('btn-close-fs-card')?.addEventListener('click', closeFullscreenCard);
+
+  document.getElementById('hitl-filter-period')?.addEventListener('change', () => { toggleCustomDateVisibility('hitl'); renderArbitrageQueue(); });
+  document.getElementById('hitl-filter-time')?.addEventListener('change', () => { toggleCustomTimeVisibility('hitl'); renderArbitrageQueue(); });
+  document.getElementById('hitl-filter-truck')?.addEventListener('change', renderArbitrageQueue);
+  document.getElementById('hitl-filter-priority')?.addEventListener('change', renderArbitrageQueue);
+  document.getElementById('hitl-sort-col')?.addEventListener('change', (e) => { state.sortParams.hitl.col = e.target.value; renderArbitrageQueue(); });
+  document.getElementById('hitl-sort-dir-btn')?.addEventListener('click', () => { 
+    state.sortParams.hitl.desc = !state.sortParams.hitl.desc; 
+    const icon = document.getElementById('hitl-sort-dir-icon');
+    if (icon) icon.className = `fa-solid fa-sort-${state.sortParams.hitl.desc ? 'down' : 'up'}`;
+    renderArbitrageQueue(); 
+  });
+  document.getElementById('hitl-filter-search')?.addEventListener('input', renderArbitrageQueue);
+  document.getElementById('btn-reset-hitl-filters')?.addEventListener('click', () => { 
+    ['hitl-filter-period', 'hitl-filter-date-start', 'hitl-filter-date-end', 'hitl-filter-time', 'hitl-filter-time-start', 'hitl-filter-time-end', 'hitl-filter-truck', 'hitl-filter-priority', 'hitl-filter-search'].forEach(id => { const el = document.getElementById(id); if (el) el.value = (id.includes('search') || id.includes('date') || id.includes('time-start') || id.includes('time-end')) ? "" : "ALL"; });
+    toggleCustomDateVisibility('hitl'); toggleCustomTimeVisibility('hitl'); renderArbitrageQueue(); 
+  });
+  document.getElementById('hitl-select-all')?.addEventListener('change', (e) => document.querySelectorAll('.hitl-item-checkbox').forEach(cb => cb.checked = e.target.checked));
+  document.getElementById('btn-bulk-valider')?.addEventListener('click', () => bulkResolveHitl('valider'));
+  document.getElementById('btn-bulk-reporter')?.addEventListener('click', () => bulkResolveHitl('reporter'));
+  document.getElementById('hitl-map-style')?.addEventListener('change', (e) => changeMapStyle(e.target.value));
+  document.getElementById('btn-center-hitl-map')?.addEventListener('click', resetHitlMapView);
+  document.getElementById('btn-close-hitl-card')?.addEventListener('click', closeHitlCard);
+  document.getElementById('kpi-hitl-btn')?.addEventListener('click', () => switchTab('hitl'));
+
+  document.getElementById('history-limit-filter')?.addEventListener('change', applyFilters);
+  document.getElementById('filter-period')?.addEventListener('change', () => { toggleCustomDateVisibility('history'); applyFilters(); });
+  document.getElementById('filter-time')?.addEventListener('change', () => { toggleCustomTimeVisibility('history'); applyFilters(); });
+  document.getElementById('filter-truck')?.addEventListener('change', applyFilters);
+  document.getElementById('filter-delay')?.addEventListener('change', applyFilters);
+  document.getElementById('filter-choice')?.addEventListener('change', applyFilters);
+  document.getElementById('filter-search-text')?.addEventListener('input', applyFilters);
+  document.getElementById('btn-reset-history-filters')?.addEventListener('click', () => {
+    ['history-limit-filter', 'filter-period', 'filter-date-start', 'filter-date-end', 'filter-time', 'filter-time-start', 'filter-time-end', 'filter-truck', 'filter-choice', 'filter-search-text'].forEach(id => { const el = document.getElementById(id); if (el) el.value = (id.includes('search') || id.includes('date') || id.includes('time-start') || id.includes('time-end')) ? "" : "ALL"; });
+    const elDelay = document.getElementById('filter-delay'); if (elDelay) elDelay.value = "0";
+    const elLimit = document.getElementById('history-limit-filter'); if (elLimit) elLimit.value = "100";
+    toggleCustomDateVisibility('history'); toggleCustomTimeVisibility('history'); applyFilters(); 
+  });
+  document.getElementById('btn-export-history')?.addEventListener('click', () => exportTableToCSV('history-table-body', 'Export_Historique.csv'));
+  
+  document.querySelectorAll('.history-sortable').forEach(th => {
+    th.addEventListener('click', (e) => {
+      state.sortParams.history.col = e.currentTarget.dataset.col;
+      state.sortParams.history.desc = !state.sortParams.history.desc;
+      applyFilters();
+    });
+  });
+
+  document.getElementById('fleet-filter-origin')?.addEventListener('change', renderFleetManagerTable);
+  document.getElementById('fleet-filter-axis')?.addEventListener('change', renderFleetManagerTable);
+  document.getElementById('fleet-filter-search')?.addEventListener('input', renderFleetManagerTable);
+  document.getElementById('btn-reset-fleet-filters')?.addEventListener('click', () => {
+      document.getElementById('fleet-filter-origin').value = "ALL"; document.getElementById('fleet-filter-axis').value = "ALL"; document.getElementById('fleet-filter-search').value = "";
+      state.sortParams.fleet.col = 'id'; state.sortParams.fleet.desc = false; renderFleetManagerTable();
+  });
+  document.getElementById('btn-export-fleet')?.addEventListener('click', () => exportTableToCSV('fleet-manager-table-body', 'Export_Flotte.csv'));
+  document.getElementById('btn-download-csv-template')?.addEventListener('click', downloadCsvTemplate);
+  document.getElementById('fleet-csv-input')?.addEventListener('change', handleCsvImport);
+  document.getElementById('btn-cancel-edit')?.addEventListener('click', cancelEditTruck);
+  document.getElementById('form-add-truck')?.addEventListener('submit', addNewTruck);
+
+  document.querySelectorAll('.fleet-sortable').forEach(th => {
+    th.addEventListener('click', (e) => {
+      state.sortParams.fleet.col = e.currentTarget.dataset.col;
+      state.sortParams.fleet.desc = !state.sortParams.fleet.desc;
+      renderFleetManagerTable();
+    });
+  });
+
+  document.getElementById('usage-limit-filter')?.addEventListener('change', applyUsageFilters);
+  document.getElementById('usage-filter-period')?.addEventListener('change', () => { toggleCustomDateVisibility('usage'); applyUsageFilters(); });
+  document.getElementById('usage-filter-time')?.addEventListener('change', () => { toggleCustomTimeVisibility('usage'); applyUsageFilters(); });
+  document.getElementById('usage-filter-truck')?.addEventListener('change', applyUsageFilters);
+  document.getElementById('usage-filter-status')?.addEventListener('change', applyUsageFilters);
+  document.getElementById('usage-filter-search')?.addEventListener('input', applyUsageFilters);
+  document.getElementById('btn-reset-usage-filters')?.addEventListener('click', () => {
+    ['usage-limit-filter', 'usage-filter-period', 'usage-filter-date-start', 'usage-filter-date-end', 'usage-filter-time', 'usage-filter-time-start', 'usage-filter-time-end', 'usage-filter-truck', 'usage-filter-status', 'usage-filter-search'].forEach(id => { const el = document.getElementById(id); if (el) el.value = (id.includes('search') || id.includes('date') || id.includes('time-start') || id.includes('time-end')) ? "" : "ALL"; });
+    const elLimit = document.getElementById('usage-limit-filter'); if (elLimit) elLimit.value = "100";
+    toggleCustomDateVisibility('usage'); toggleCustomTimeVisibility('usage'); applyUsageFilters();
+  });
+  document.getElementById('btn-export-usage')?.addEventListener('click', () => exportTableToCSV('usage-table-body', 'Export_Usage_IA.csv'));
+
+  document.querySelectorAll('.usage-sortable').forEach(th => {
+    th.addEventListener('click', (e) => {
+      state.sortParams.usage.col = e.currentTarget.dataset.col;
+      state.sortParams.usage.desc = !state.sortParams.usage.desc;
+      applyUsageFilters();
+    });
+  });
+
+  document.getElementById('new-admin-type')?.addEventListener('change', () => {
+      const type = document.getElementById('new-admin-type')?.value; const label = document.getElementById('new-admin-label'); const input = document.getElementById('new-admin-identifier');
+      if (!label || !input) return;
+      if (type === "GROUP") { label.innerText = "Nom du Groupe :"; input.placeholder = "Ex: SG-Fleet-Admins"; } 
+      else { label.innerText = "Email Utilisateur :"; input.placeholder = "collaborateur@domaine.com"; }
+  });
+  document.getElementById('btn-assign-role')?.addEventListener('click', () => {
+    const type = document.getElementById('new-admin-type')?.value || "USER";
+    const identifier = document.getElementById('new-admin-identifier')?.value.trim();
+    const role = document.getElementById('new-admin-role')?.value;
+    assignRole(type, identifier, role);
+  });
+  document.getElementById('admin-filter-type')?.addEventListener('change', renderAdminUsers);
+  document.getElementById('admin-filter-role')?.addEventListener('change', renderAdminUsers);
+  document.getElementById('admin-filter-search')?.addEventListener('input', renderAdminUsers);
+
+  document.getElementById('mic-toggle-btn')?.addEventListener('click', toggleMicrophone);
+  document.getElementById('btn-clear-sim-transcript')?.addEventListener('click', () => { const el = document.getElementById('sim-voice-text'); if (el) el.value = ''; });
+  document.getElementById('sim-send-btn')?.addEventListener('click', sendCustomTruckEvent);
+
+  document.addEventListener('click', (e) => {
+    const actionTarget = e.target.closest('[data-action]');
+    if (!actionTarget) return;
+
+    const action = actionTarget.dataset.action;
+    const id = actionTarget.dataset.id;
+    const idx = actionTarget.dataset.idx;
+
+    if (action === 'focus-map') {
+        focusTruckOnMap(id);
+    }
+    else if (action === 'focus-hitl') focusTruckOnHitlMap(id);
+    else if (action === 'resolve-valider') { e.stopPropagation(); resolveArbitrage(parseInt(idx, 10), 'valider'); }
+    else if (action === 'resolve-reporter') { e.stopPropagation(); resolveArbitrage(parseInt(idx, 10), 'reporter'); }
+    else if (action === 'edit-truck') editTruck(id);
+    else if (action === 'toggle-maint') toggleMaintenance(id);
+    else if (action === 'remove-truck') removeTruck(id);
+    else if (action === 'revoke-role') revokeRole(id);
+    else if (action === 'speak-text') speakText(actionTarget.dataset.text);
+  });
+}
+
+// ==========================================
+// LOGIQUE DE BRANDING (MODAL LOGO)
+// ==========================================
+let tempBrandingLogoData = "";
+
+function openBrandingSettings() {
+  const isSuperAdmin = state.userRoles && state.userRoles.some(r => r === "Admin.All" || r === "Fleet.Admin.All");
+  if (!isSuperAdmin) {
+    showNotification("Accès refusé : Privilèges Administrateur requis pour modifier l'identité visuelle.", "error");
+    return;
+  }
+
+  const modal = document.getElementById('modal-branding');
+  const titleInput = document.getElementById('modal-branding-title');
+  const urlInput = document.getElementById('modal-branding-url');
+  const previewImg = document.getElementById('modal-branding-preview');
+  const previewIcon = document.getElementById('modal-branding-preview-icon');
+  const previewTitle = document.getElementById('modal-branding-preview-title');
+
+  const currentTitle = localStorage.getItem('company_title') || "Tour de Contrôle";
+  const currentLogo = localStorage.getItem('company_logo') || "";
+
+  if (titleInput) titleInput.value = currentTitle;
+  if (urlInput) urlInput.value = currentLogo.startsWith("data:") ? "" : currentLogo;
+  tempBrandingLogoData = currentLogo;
+
+  if (previewTitle) previewTitle.innerText = currentTitle;
+  
+  if (currentLogo) {
+    if (previewImg) { previewImg.src = currentLogo; previewImg.classList.remove('hidden'); }
+    if (previewIcon) previewIcon.classList.add('hidden');
+  } else {
+    if (previewImg) previewImg.classList.add('hidden');
+    if (previewIcon) previewIcon.classList.remove('hidden');
+  }
+
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closeBrandingModal() {
+  document.getElementById('modal-branding')?.classList.add('hidden');
+}
+
+function saveBrandingModal() {
+  const newTitle = document.getElementById('modal-branding-title')?.value.trim();
+  const newUrl = document.getElementById('modal-branding-url')?.value.trim();
+  
+  if (newTitle) localStorage.setItem('company_title', newTitle);
+  
+  const finalLogo = newUrl || tempBrandingLogoData;
+  if (finalLogo) {
+    localStorage.setItem('company_logo', finalLogo);
+  }
+
+  loadCompanyBranding();
+  closeBrandingModal();
+  showNotification("Identité de l'application mise à jour.", "success");
+}
+
+function resetBrandingDefault() {
+  localStorage.removeItem('company_title');
+  localStorage.removeItem('company_logo');
+  loadCompanyBranding();
+  closeBrandingModal();
+  showNotification("Paramètres visuels réinitialisés.", "info");
+}
+
+function loadCompanyBranding() {
+  const savedTitle = localStorage.getItem('company_title') || "Tour de Contrôle";
+  const savedLogo = localStorage.getItem('company_logo');
+
+  const titleEl = document.getElementById('company-title');
+  const defaultIcon = document.getElementById('company-default-icon');
+  const customLogo = document.getElementById('company-custom-logo');
+  const container = document.getElementById('company-logo-container');
+
+  if (titleEl) {
+    titleEl.innerText = savedTitle;
+    document.title = `${savedTitle} - Agent IA Transport`;
+  }
+
+  if (savedLogo && customLogo && defaultIcon && container) {
+    customLogo.src = savedLogo;
+    customLogo.classList.remove('hidden');
+    defaultIcon.classList.add('hidden');
+    container.className = "w-10 h-10 rounded-xl bg-transparent flex items-center justify-center shrink-0 overflow-hidden cursor-pointer hover:ring-2 hover:ring-cyan-400 transition-all p-1";
+  } else if (container && defaultIcon && customLogo) {
+    customLogo.classList.add('hidden');
+    defaultIcon.classList.remove('hidden');
+    container.className = "w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center shadow-sm shrink-0 overflow-hidden cursor-pointer hover:ring-2 hover:ring-cyan-400 transition-all p-1";
+  }
+}
+
+// ==========================================
+// OUTILS DE FILTRAGE DES DATES
+// ==========================================
+// FIX : LA FONCTION MANQUANTE EST DE RETOUR ICI !
+function matchDateFilterLocal(dateString, periodVal, customStart, customEnd) {
+  if (!dateString || periodVal === 'ALL') return true;
+  const eventDate = parseEventDate(dateString);
+  if (isNaN(eventDate.getTime())) return true;
+
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const evDay = new Date(eventDate); evDay.setHours(0, 0, 0, 0);
+
+  if (periodVal === 'today') return evDay.getTime() === today.getTime();
+  if (periodVal === 'yesterday') {
+    const yesterday = new Date(today); yesterday.setDate(yesterday.getDate() - 1);
+    return evDay.getTime() === yesterday.getTime();
+  }
+  if (periodVal === 'week') {
+    const firstDayOfWeek = new Date(today);
+    const day = today.getDay();
+    const diff = today.getDate() - day + (day === 0 ? -6 : 1);
+    firstDayOfWeek.setDate(diff); firstDayOfWeek.setHours(0, 0, 0, 0);
+    return eventDate >= firstDayOfWeek;
+  }
+  if (periodVal === 'month') return eventDate.getMonth() === today.getMonth() && eventDate.getFullYear() === today.getFullYear();
+  if (periodVal === 'custom') {
+    if (customStart) { const startDt = new Date(customStart); startDt.setHours(0, 0, 0, 0); if (eventDate < startDt) return false; }
+    if (customEnd) { const endDt = new Date(customEnd); endDt.setHours(23, 59, 59, 999); if (eventDate > endDt) return false; }
+  }
+  return true;
+}
+
+// ==========================================
+// 3. LOGIQUE RÉSEAU & WEBSOCKET
+// ==========================================
+function connectWebSocket() {
+  const wsUrl = `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/api/ws`;
+  try {
+    state.ws = new WebSocket(wsUrl);
+    state.ws.onopen = () => { 
+      const st = document.getElementById('ws-status');
+      if (st) { st.innerText = "Connecté (Live)"; st.className = "mono font-bold text-emerald-600"; }
+    };
+    state.ws.onmessage = (e) => { 
+      if (!state.isPaused) processIncomingFabricEvent(JSON.parse(e.data)); 
+    };
+    state.ws.onclose = () => { 
+      const st = document.getElementById('ws-status');
+      if (st) { st.innerText = "Déconnecté"; st.className = "mono font-bold text-rose-600"; }
+      setTimeout(connectWebSocket, 4000); 
+    };
+  } catch (e) {}
+}
+
+function processIncomingFabricEvent(data) {
+  state.stats.total++; 
+  const totEl = document.getElementById('total-events-count');
+  if (totEl) totEl.innerText = state.stats.total;
+
+  const isNew = !state.FLEET_MAP[data.truck_id];
+  const truck = state.FLEET_MAP[data.truck_id] || { 
+    id: data.truck_id, license_plate: data.license_plate || "XX-000-XX",
+    driver_token: data.driver_token, axis: data.axis, priority: data.priority, 
+    cargo: data.cargo_type, lat: 49.80, lng: 2.70, status: "ok", origin: "FABRIC_STREAM" 
+  };
+  
+  if (truck.status === "maintenance") return;
+
+  truck.priority = Number(data.priority); 
+  truck.delay = Number(data.delay); 
+  truck.cost = Number(data.cost);
+  truck.license_plate = data.license_plate || truck.license_plate;
+  truck.last_update = Date.now();
+  if (data.requires_hitl) truck.status = "critical";
+
+  if (data.latitude && data.longitude) {
+    truck.lat = Number(data.latitude); truck.lng = Number(data.longitude);
+  } else if (isNew) {
+    const baseCenter = state.CORRIDOR_CENTERS[data.axis] || [49.80, 2.70];
+    truck.lat = baseCenter[0] + (Math.random() - 0.5) * 0.6; truck.lng = baseCenter[1] + (Math.random() - 0.5) * 0.6;
+  }
+
+  state.FLEET_MAP[data.truck_id] = truck;
+  if (isNew) { populateCargoFilterDropdown(); populateFullscreenSelect(); }
+
+  updateTruckMarker(truck); updateFullscreenTruckMarker(truck); 
+  renderFleet(); renderFleetManagerTable(); renderActiveEventCard(data);
+
+  updateUsageView({
+    timestamp: new Date().toLocaleTimeString('fr-FR'), iso_time: new Date().toISOString(), 
+    truck_id: data.truck_id, model_name: data.model_name || "gpt-5-mini", 
+    prompt_tokens: data.prompt_tokens || 0, completion_tokens: data.completion_tokens || 0, 
+    total_tokens: data.total_tokens || 0, requires_hitl: data.requires_hitl
+  });
+
+  if (data.requires_hitl) {
+    if (!data.timestamp) data.timestamp = new Date().toISOString();
+    state.pendingArbitrations.unshift(data); 
+    populateHitlTruckDropdown(); renderArbitrageQueue(); updateHitlTruckMarker(data);
+    addLog("warn", `[ESCALADE] ${truck.id} [${truck.license_plate}] (P${truck.priority}) : ${data.decision || "Intervention requise."}`);
+  } else {
+    addLog("info", `[RÉSOLUTION AUTO] ${truck.id} [${truck.license_plate}] : ${data.decision || "Trafic nominal."}`);
+  }
+}
+
+async function resolveArbitrage(idx, action, skipRender = false) {
+  const item = state.pendingArbitrations.splice(idx, 1)[0];
+  if (!item) return;
+
+  const choice = action === 'valider' ? 'approve' : 'postpone';
+  state.resolvedHistory.unshift({
+    id: item.id || Date.now().toString(), truck_id: item.truck_id, license_plate: item.license_plate || "XX-000-XX",
+    driver_token: item.driver_token || "DRV-OVR", delay: item.delay, cost: item.cost, choice: choice, decision: item.decision,
+    resolved_at: new Date().toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }), 
+    timestamp: new Date().toISOString()
+  });
+
+  try { await fetch('/api/hitl/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event_id: item.id || "sim", choice: choice }) }); } 
+  catch (e) {}
+
+  if (state.FLEET_MAP[item.truck_id]) state.FLEET_MAP[item.truck_id].status = "ok";
+  removeHitlTruckMarker(item.truck_id); closeHitlCard();
+
+  const elHitl = document.getElementById('human-arbitrage-count'); if (elHitl) elHitl.innerText = state.pendingArbitrations.length;
+  const elAuto = document.getElementById('auto-resolved-count'); if (elAuto) elAuto.innerText = parseInt(elAuto.innerText, 10) + 1;
+
+  addLog(choice === "approve" ? "success" : "info", `[ARBITRAGE ${action.toUpperCase()}] ${item.truck_id} : ${item.decision || "Dossier traité."}`);
+
+  if (!skipRender) { populateFilterDropdowns(); populateHitlTruckDropdown(); applyFilters(); renderArbitrageQueue(); renderFleet(); }
+}
+
+async function bulkResolveHitl(action) {
+  const checkboxes = document.querySelectorAll('.hitl-item-checkbox:checked');
+  if (checkboxes.length === 0) return addLog("warn", "Action annulée : Sélectionnez au moins un dossier HITL.");
+  
+  const activeBtn = action === 'valider' ? document.getElementById('btn-bulk-valider') : document.getElementById('btn-bulk-reporter');
+  const originalHtml = activeBtn ? activeBtn.innerHTML : '';
+  if (activeBtn) { activeBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> En cours...'; activeBtn.classList.add('opacity-75', 'cursor-not-allowed'); }
+
+  const indices = Array.from(checkboxes).map(cb => parseInt(cb.value, 10)).sort((a, b) => b - a);
+  for (const idx of indices) await resolveArbitrage(idx, action, true); 
+  
+  populateFilterDropdowns(); populateHitlTruckDropdown(); applyFilters(); renderArbitrageQueue(); renderFleet();
+  if (activeBtn) { activeBtn.innerHTML = originalHtml; activeBtn.classList.remove('opacity-75', 'cursor-not-allowed'); }
+}
+
+// ==========================================
+// 5. RESTAURATION ET LOGIQUE MÉTIER
+// ==========================================
+function rebuildFleetFromHistory() {
+  const logsContainer = document.getElementById('logs-container');
+  if (logsContainer) logsContainer.innerHTML = '';
+  const nowMs = Date.now();
+
+  state.pendingArbitrations.slice().reverse().forEach((item, index) => {
+    if (!item.timestamp && !item.created_at && !item.iso_time) item.timestamp = new Date(nowMs - (state.pendingArbitrations.length - index) * 60000).toISOString();
+    const baseCenter = state.CORRIDOR_CENTERS[item.axis] || [46.60, 2.20];
+    item.latitude = Number(item.latitude || item.lat) || (baseCenter[0] + (Math.random() - 0.5) * 2.5);
+    item.longitude = Number(item.longitude || item.lng) || (baseCenter[1] + (Math.random() - 0.5) * 2.5);
+
+    if (!state.FLEET_MAP[item.truck_id]) {
+      state.FLEET_MAP[item.truck_id] = {
+        id: item.truck_id, license_plate: item.license_plate || "XX-HIST-XX", driver_token: item.driver_token || "DRV-STREAM",
+        axis: item.axis || "Axe inconnu", priority: Number(item.priority) || 3, cargo: item.cargo_type || "Fret",
+        lat: item.latitude, lng: item.longitude, delay: Number(item.delay) || 0, cost: Number(item.cost) || 0,
+        status: "critical", origin: "FABRIC_STREAM", comment: item.incident || "", last_update: Date.now()
+      };
+    }
+    const timeStr = formatDisplayDateTime(item.timestamp).split(' ')[1];
+    addLog("warn", `[ESCALADE EN ATTENTE] ${item.truck_id} [${item.license_plate || 'XX-000-XX'}] (P${item.priority || 3}) : ${item.decision || "En attente d'intervention humaine."}`, timeStr);
+  });
+
+  state.resolvedHistory.slice().reverse().forEach(item => {
+    const baseCenter = state.CORRIDOR_CENTERS[item.axis] || [46.60, 2.20];
+    const lat = Number(item.latitude || item.lat) || (baseCenter[0] + (Math.random() - 0.5) * 4);
+    const lng = Number(item.longitude || item.lng) || (baseCenter[1] + (Math.random() - 0.5) * 4);
+
+    if (!state.FLEET_MAP[item.truck_id]) {
+      state.FLEET_MAP[item.truck_id] = {
+        id: item.truck_id, license_plate: item.license_plate || "XX-HIST-XX", driver_token: item.driver_token || "DRV-HIST",
+        axis: item.axis || "Axe historique", priority: Number(item.priority) || 1, cargo: item.cargo_type || "Fret Historique",
+        lat: lat, lng: lng, delay: Number(item.delay) || 0, cost: 0, status: "ok", origin: "FABRIC_STREAM",
+        comment: "", last_update: parseEventDate(item.timestamp || item.resolved_at).getTime() || (Date.now() - 100000)
+      };
+    }
+    const action = item.choice === 'approve' ? 'VALIDÉ' : 'REPORTÉ';
+    const timeStr = formatDisplayDateTime(item.resolved_at || item.timestamp).split(' ')[1];
+    addLog("info", `[HISTORIQUE - ${action}] ${item.truck_id} : ${item.decision || `Arbitrage ${action}`}`, timeStr);
+  });
+
+  populateCargoFilterDropdown(); populateFullscreenSelect(); populateFilterDropdowns();
+  populateHitlTruckDropdown(); populateUsageTruckDropdown(); populateFleetAxisDropdown();
+  
+  Object.values(state.FLEET_MAP).forEach(t => {
+    updateTruckMarker(t); updateFullscreenTruckMarker(t);
+    if (t.status === "critical") updateHitlTruckMarker(t);
+  });
+  
+  renderFleet(); renderFleetManagerTable(); renderArbitrageQueue(); applyFilters();
+
+  state.stats.total = state.pendingArbitrations.length + state.resolvedHistory.length;
+  const elTotal = document.getElementById('total-events-count'); if (elTotal) elTotal.innerText = state.stats.total;
+  const elAuto = document.getElementById('auto-resolved-count'); if (elAuto) elAuto.innerText = state.resolvedHistory.length;
+}
+
+// ==========================================
+// 6. GESTION DES VUES ET FILTRES (Moteur de rendu UI)
+// ==========================================
+function switchTab(tab) {
+  if (tab === 'admin-roles' && !state.userRoles.some(r => r === "Admin.All" || r === "Fleet.Admin.All")) {
+    return showNotification("Accès refusé : Privilèges Administrateur requis.", "error");
+  }
+  
+  ['dashboard', 'fullscreen-map', 'hitl', 'history', 'simulator', 'fleet-manager', 'usage', 'admin-roles'].forEach(v => {
+    const viewEl = document.getElementById(`view-${v}`);
+    const btnEl = document.querySelector(`.nav-tab-btn[data-target="${v}"]`);
+    if (viewEl) { viewEl.classList.add('hidden'); viewEl.classList.remove('flex'); }
+    if (btnEl) btnEl.className = "nav-tab-btn w-full px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition flex items-center justify-between cursor-pointer";
+  });
+  
+  const targetView = document.getElementById(`view-${tab}`);
+  if(targetView) targetView.classList.remove('hidden');
+  if (tab === 'fullscreen-map' || tab === 'hitl') targetView.classList.add('flex');
+  
+  const activeBtn = document.querySelector(`.nav-tab-btn[data-target="${tab}"]`);
+  if (activeBtn) {
+    if (tab === 'admin-roles') activeBtn.className = "nav-tab-btn w-full px-3 py-2.5 rounded-xl text-xs font-semibold bg-rose-600 text-white shadow-sm flex items-center justify-between cursor-pointer";
+    else activeBtn.className = "nav-tab-btn w-full px-3 py-2.5 rounded-xl text-xs font-semibold bg-cyan-600 text-white shadow-sm flex items-center justify-between cursor-pointer";
+  }
+
+  if (tab === 'dashboard' && state.maps.main) setTimeout(() => state.maps.main.invalidateSize(), 150);
+  if (tab === 'fullscreen-map') { if (!state.maps.fullscreen) initFullscreenMap(); else setTimeout(() => state.maps.fullscreen.invalidateSize(), 150); applyFsFilters(); }
+  if (tab === 'hitl') { if (!state.maps.hitl) initHitlMap(); else setTimeout(() => state.maps.hitl.invalidateSize(), 150); populateHitlTruckDropdown(); renderArbitrageQueue(); }
+  if (tab === 'fleet-manager') renderFleetManagerTable();
+  if (tab === 'history') applyFilters();
+  if (tab === 'usage') { populateUsageTruckDropdown(); applyUsageFilters(); }
+  if (tab === 'admin-roles') document.dispatchEvent(new Event('renderAdminUsers'));
+}
+
+function setRightColumnView(mode) {
+  const secFleet = document.getElementById('section-fleet'); const secLogs = document.getElementById('section-logs');
+  const inactiveClass = "px-3 py-1 rounded-md text-slate-500 hover:text-slate-800 transition-colors cursor-pointer";
+  const activeClass = "px-3 py-1 rounded-md bg-white shadow text-cyan-700 transition-colors cursor-pointer";
+  
+  document.getElementById('btn-view-fleet').className = inactiveClass;
+  document.getElementById('btn-view-split').className = inactiveClass;
+  document.getElementById('btn-view-logs').className = inactiveClass;
+
+  if (mode === 'fleet') { secFleet.classList.remove('hidden'); secLogs.classList.add('hidden'); document.getElementById('btn-view-fleet').className = activeClass; } 
+  else if (mode === 'logs') { secFleet.classList.add('hidden'); secLogs.classList.remove('hidden'); document.getElementById('btn-view-logs').className = activeClass; } 
+  else { secFleet.classList.remove('hidden'); secLogs.classList.remove('hidden'); document.getElementById('btn-view-split').className = activeClass; }
+}
+
+function renderFleet() { applyDashboardFilters(); }
+
+function applyDashboardFilters() {
+  const cargo = document.getElementById('dash-cargo-filter')?.value || "ALL";
+  const search = (document.getElementById('dash-search-input')?.value || "").toLowerCase().trim();
+  const limitVal = document.getElementById('dash-limit-filter')?.value || "ALL";
+
+  let allTrucks = Object.values(state.FLEET_MAP).filter(t => t.status !== "maintenance");
+  allTrucks.sort((a, b) => (b.last_update || 0) - (a.last_update || 0));
+
+  let allowedIds = new Set();
+  if (limitVal !== "ALL") allTrucks.slice(0, parseInt(limitVal, 10)).forEach(t => allowedIds.add(t.id));
+  else allTrucks.forEach(t => allowedIds.add(t.id));
+
+  const visible = [];
+  Object.values(state.FLEET_MAP).forEach(t => {
+    if (t.status === "maintenance") { if (state.markers[t.id]) state.markers[t.id].remove(); return; }
+    const ok = allowedIds.has(t.id) && (cargo === "ALL" || t.cargo === cargo) && (!search || t.id.toLowerCase().includes(search) || (t.driver_token && t.driver_token.toLowerCase().includes(search)) || (t.license_plate && t.license_plate.toLowerCase().includes(search)));
+
+    if (!state.markers[t.id] && state.maps.main) updateTruckMarker(t);
+    if (state.markers[t.id] && state.maps.main) {
+      if (ok && !state.maps.main.hasLayer(state.markers[t.id])) state.markers[t.id].addTo(state.maps.main);
+      if (!ok && state.maps.main.hasLayer(state.markers[t.id])) state.maps.main.removeLayer(state.markers[t.id]);
+    }
+    if (ok) visible.push(t);
+  });
+  renderFleetFiltered(visible);
+}
+
+function renderFleetFiltered(trucks) {
+  const container = document.getElementById('fleet-grid');
+  const active = trucks.filter(t => t.status !== "maintenance");
+  const visibleCountEl = document.getElementById('fleet-visible-count');
+  if (visibleCountEl) visibleCountEl.innerText = active.length;
+  if (!container) return;
+
+  if (active.length === 0) {
+    container.innerHTML = '<div class="col-span-full p-4 rounded-xl bg-slate-50 border border-slate-200 text-center text-slate-400 italic">Aucun véhicule actif détecté.</div>';
+    syncFleetCounters(); return;
+  }
+
+  container.innerHTML = active.map(t => {
+    const isCritical = t.status === "critical"; const isP3 = Number(t.priority) === 3;
+    const cardStyle = isCritical ? "bg-amber-100/90 border-amber-500 ring-2 ring-amber-400 shadow-md" : (isP3 ? "bg-indigo-50/40 border-indigo-200 shadow-sm" : "bg-white border-slate-200 shadow-sm");
+    const cargoHtml = t.cargo ? `<div class="text-[10px] text-indigo-900 truncate italic"><i class="fa-solid fa-box-open mr-1"></i>${t.cargo}</div>` : '';
+    const criticalDot = isCritical ? "bg-amber-600 animate-ping" : (isP3 ? "bg-indigo-500" : "bg-emerald-500");
+
+    return `<div data-action="focus-map" data-id="${t.id}" class="p-3 rounded-xl border ${cardStyle} cursor-pointer hover:border-cyan-400 transition-all flex flex-col justify-between gap-1.5 relative overflow-hidden min-h-[125px] shrink-0" title="Plaque: ${t.license_plate || '-'}">
+      ${isCritical ? '<div class="absolute top-0 right-0 w-28 h-1.5 bg-gradient-to-l from-amber-500 to-amber-300 animate-pulse"></div>' : ''}
+      <div class="flex items-center justify-between">
+        <span class="font-bold text-xs flex items-center gap-1.5 ${isCritical ? 'text-amber-950 font-extrabold' : 'text-slate-900'}"><i class="fa-solid fa-truck"></i> ${t.id}</span>
+        <div class="flex items-center gap-1">${isCritical ? '<span class="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-600 text-white animate-pulse">ACTION</span>' : ''}${getPriorityBadge(t.priority)}</div>
+      </div>
+      <div class="text-[11px] text-slate-600 truncate"><span class="font-mono text-slate-500 font-bold border border-slate-200 bg-slate-100 rounded px-1">${t.license_plate || 'XX-000-XX'}</span> &bull; <span class="font-mono text-cyan-700 font-bold">${t.driver_token}</span> &bull; ${t.axis}</div>
+      ${cargoHtml}
+      <div class="text-[10px] text-slate-500 flex justify-between pt-1 border-t ${isCritical ? 'border-amber-300' : 'border-slate-100'}">
+        <span class="flex items-center gap-1.5 ${isCritical ? 'font-bold text-amber-900' : ''}"><span class="w-1.5 h-1.5 rounded-full ${criticalDot}"></span>${isCritical ? 'Arbitrage HITL' : 'En transit'}</span>
+        <span class="mono font-bold ${t.delay > 0 ? 'text-amber-600' : ''}">${t.delay ? `+${t.delay}m` : 'Nominal'}</span>
+      </div>
+    </div>`;
+  }).join('');
+  syncFleetCounters();
+}
+
+function applyFsFilters() {
+  if (!state.maps.fullscreen) return;
+  const cargo = document.getElementById('fs-cargo-filter')?.value || "ALL";
+  const search = (document.getElementById('fs-name-search')?.value || "").toLowerCase().trim();
+  const limitVal = document.getElementById('fs-limit-filter')?.value || "ALL";
+
+  let allTrucks = Object.values(state.FLEET_MAP).filter(t => t.status !== "maintenance");
+  allTrucks.sort((a, b) => (b.last_update || 0) - (a.last_update || 0));
+
+  let allowedIds = new Set();
+  if (limitVal !== "ALL") allTrucks.slice(0, parseInt(limitVal, 10)).forEach(t => allowedIds.add(t.id));
+  else allTrucks.forEach(t => allowedIds.add(t.id));
+
+  Object.values(state.FLEET_MAP).forEach(t => {
+    if (t.status === "maintenance") return;
+    const match = allowedIds.has(t.id) && (cargo === "ALL" || t.cargo === cargo) && (!search || t.id.toLowerCase().includes(search) || (t.driver_token && t.driver_token.toLowerCase().includes(search)) || (t.license_plate && t.license_plate.toLowerCase().includes(search)));
+    if (state.fsMarkers[t.id]) {
+      if (match) state.fsMarkers[t.id].addTo(state.maps.fullscreen);
+      else state.fsMarkers[t.id].remove();
+    }
+  });
+}
+
+function renderArbitrageQueue() {
+  const container = document.getElementById('arbitrage-queue-container');
+  const costEl = document.getElementById('hitl-total-cost');
+  const countEl = document.getElementById('hitl-filtered-count');
+  
+  const navBadge = document.getElementById('nav-hitl-badge');
+  if (navBadge) navBadge.innerText = state.pendingArbitrations.length;
+  const humCount = document.getElementById('human-arbitrage-count');
+  if (humCount) humCount.innerText = state.pendingArbitrations.length;
+  if (!container) return;
+
+  if (state.pendingArbitrations.length === 0) {
+    if (costEl) costEl.innerText = "0 €";
+    if (countEl) countEl.innerText = "0 / 0";
+    closeHitlCard();
+    container.innerHTML = '<div class="p-8 rounded-2xl bg-white text-slate-500 text-center italic border border-slate-200 shadow-sm">Aucun arbitrage en attente.</div>';
+    return;
+  }
+
+  const filterPrio = document.getElementById('hitl-filter-priority')?.value || "ALL";
+  const filterTruck = document.getElementById('hitl-filter-truck')?.value || "ALL";
+  const searchVal = (document.getElementById('hitl-filter-search')?.value || "").toLowerCase().trim();
+  const fPeriod = document.getElementById('hitl-filter-period')?.value || "ALL";
+  const fStart = document.getElementById('hitl-filter-date-start')?.value || "";
+  const fEnd = document.getElementById('hitl-filter-date-end')?.value || "";
+  const fTime = document.getElementById('hitl-filter-time')?.value || "ALL";
+  const fTimeStart = document.getElementById('hitl-filter-time-start')?.value || "";
+  const fTimeEnd = document.getElementById('hitl-filter-time-end')?.value || "";
+
+  const matchedEntries = [];
+
+  state.pendingArbitrations.forEach((item, originalIdx) => {
+    const matchPrio = filterPrio === "ALL" || String(item.priority) === filterPrio;
+    const matchTruck = filterTruck === "ALL" || item.truck_id === filterTruck;
+    const idStr = String(item.truck_id || "").toLowerCase();
+    const matchSearch = !searchVal || idStr.includes(searchVal) || String(item.driver_token || "").toLowerCase().includes(searchVal);
+
+    const dateSource = item.timestamp || item.created_at || item.iso_time;
+    let matchDate = (!dateSource || fPeriod === "ALL") ? true : matchDateFilterLocal(dateSource, fPeriod, fStart, fEnd);
+
+    let matchTime = true;
+    if (fTime !== "ALL" && dateSource) {
+      const evDate = parseEventDate(dateSource);
+      if (!isNaN(evDate.getTime())) {
+        const diffMs = new Date().getTime() - evDate.getTime();
+        if (fTime === 'last_hour' && (diffMs < 0 || diffMs > 3600000)) matchTime = false;
+        if (fTime === 'half_day' && (diffMs < 0 || diffMs > 43200000)) matchTime = false;
+      }
+    }
+
+    if (matchPrio && matchTruck && matchSearch && matchDate && matchTime) {
+      matchedEntries.push({ item, originalIdx });
+      updateHitlTruckMarker(item);
+    } else {
+      removeHitlTruckMarker(item.truck_id);
+    }
+  });
+
+  matchedEntries.sort((entryA, entryB) => {
+    const a = entryA.item; const b = entryB.item; let valA, valB;
+    if (state.sortParams.hitl.col === 'date') { valA = parseEventDate(a.timestamp || a.created_at || a.iso_time).getTime() || (state.pendingArbitrations.length - entryA.originalIdx); valB = parseEventDate(b.timestamp || b.created_at || b.iso_time).getTime() || (state.pendingArbitrations.length - entryB.originalIdx); } 
+    else if (state.sortParams.hitl.col === 'delay') { valA = Number(a.delay || a.delay_minutes) || 0; valB = Number(b.delay || b.delay_minutes) || 0; } 
+    else if (state.sortParams.hitl.col === 'cost') { valA = Number(a.cost) || 0; valB = Number(b.cost) || 0; }
+    else if (state.sortParams.hitl.col === 'priority') { valA = Number(a.priority) || 0; valB = Number(b.priority) || 0; }
+    else if (state.sortParams.hitl.col === 'truck') { valA = (a.truck_id || "").toLowerCase(); valB = (b.truck_id || "").toLowerCase(); }
+    
+    if (valA < valB) return state.sortParams.hitl.desc ? 1 : -1;
+    if (valA > valB) return state.sortParams.hitl.desc ? -1 : 1;
+    return 0;
+  });
+
+  let totalCost = 0;
+  const htmlOutput = matchedEntries.map(({ item, originalIdx }) => {
+    totalCost += Number(item.cost) || 0;
+    let prioLabel = item.priority == 3 ? '<span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold">P3</span>' : (item.priority == 2 ? '<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-bold">P2</span>' : '<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 font-bold">P1</span>');
+    const displayDate = formatDisplayDateTime(item.timestamp || item.created_at || item.iso_time);
+    const delayMin = Number(item.delay || item.delay_minutes) || 0;
+
+    return `
+      <div data-action="focus-hitl" data-id="${item.truck_id}" class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2 hover:border-cyan-400 hover:ring-2 hover:ring-cyan-100 transition-all cursor-pointer">
+        <div class="flex justify-between items-start gap-2">
+          <div class="flex items-center gap-2 flex-wrap">
+            <input type="checkbox" value="${originalIdx}" class="hitl-item-checkbox w-4 h-4 rounded border-slate-300 text-cyan-600 cursor-pointer">
+            <span class="font-bold text-sm text-slate-900">${item.truck_id} <span class="text-slate-500 text-[10px] font-mono border border-slate-200 px-1 rounded bg-slate-50">${item.license_plate || 'XX-000-XX'}</span></span>
+            ${prioLabel}
+            ${delayMin > 0 ? `<span class="mono text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-bold">+${delayMin} min</span>` : ''}
+          </div>
+          <div class="text-right shrink-0">
+            <span class="text-rose-600 font-mono font-bold text-sm block">${item.cost || 0} €</span>
+            <span class="text-[10px] font-mono text-slate-400 block"><i class="fa-regular fa-clock mr-1"></i>${displayDate}</span>
+          </div>
+        </div>
+        <p class="text-xs text-slate-600 leading-relaxed">${item.decision || "Escalade requise"}</p>
+        <div class="flex gap-2 pt-2">
+          <button data-action="resolve-valider" data-idx="${originalIdx}" class="flex-1 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer transition">Valider</button>
+          <button data-action="resolve-reporter" data-idx="${originalIdx}" class="flex-1 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold border cursor-pointer transition">Reporter</button>
+        </div>
+      </div>
+    `;
+  });
+
+  if (costEl) costEl.innerText = totalCost + " €";
+  if (countEl) countEl.innerText = `${matchedEntries.length} / ${state.pendingArbitrations.length}`;
+  container.innerHTML = htmlOutput.length === 0 ? '<div class="p-8 rounded-2xl bg-white text-slate-500 text-center italic border border-slate-200 shadow-sm">Aucun dossier trouvé.</div>' : htmlOutput.join('');
+}
+
+function applyFilters() {
+  const fTruck = document.getElementById('filter-truck')?.value || "ALL";
+  const fDelay = parseInt(document.getElementById('filter-delay')?.value || 0, 10);
+  const fChoice = document.getElementById('filter-choice')?.value || "ALL";
+  const fPeriod = document.getElementById('filter-period')?.value || "ALL";
+  const fStart = document.getElementById('filter-date-start')?.value || "";
+  const fEnd = document.getElementById('filter-date-end')?.value || "";
+  const fSearch = (document.getElementById('filter-search-text')?.value || "").toLowerCase().trim();
+  const fTime = document.getElementById('filter-time')?.value || "ALL";
+  const fTimeStart = document.getElementById('filter-time-start')?.value || "";
+  const fTimeEnd = document.getElementById('filter-time-end')?.value || "";
+  const limitVal = document.getElementById('history-limit-filter')?.value || "100";
+
+  let filtered = state.resolvedHistory.filter(r => {
+    if (fTruck !== "ALL" && r.truck_id !== fTruck) return false;
+    if ((r.delay || 0) < fDelay) return false;
+    if (fChoice !== "ALL" && r.choice !== fChoice) return false;
+    
+    const dateSource = r.timestamp || r.resolved_at;
+    if (!matchDateFilterLocal(dateSource, fPeriod, fStart, fEnd)) return false;
+    if (fSearch && !`${r.truck_id} ${r.license_plate || ''} ${r.driver_token || ''} ${r.decision || ''}`.toLowerCase().includes(fSearch)) return false;
+
+    if (fTime !== "ALL" && dateSource) {
+      const evDate = parseEventDate(dateSource);
+      if (!isNaN(evDate.getTime())) {
+        const diffMs = new Date().getTime() - evDate.getTime();
+        if (fTime === 'last_hour' && (diffMs < 0 || diffMs > 3600000)) return false;
+        if (fTime === 'half_day' && (diffMs < 0 || diffMs > 43200000)) return false;
+      }
+    }
+    return true;
+  });
+
+  filtered.sort((a, b) => {
+    let valA, valB;
+    if (state.sortParams.history.col === 'date') { valA = parseEventDate(a.timestamp || a.resolved_at).getTime() || 0; valB = parseEventDate(b.timestamp || b.resolved_at).getTime() || 0; }
+    else if (state.sortParams.history.col === 'truck') { valA = (a.truck_id || "").toLowerCase(); valB = (b.truck_id || "").toLowerCase(); }
+    else if (state.sortParams.history.col === 'delay') { valA = Number(a.delay) || 0; valB = Number(b.delay) || 0; }
+    else if (state.sortParams.history.col === 'cost') { valA = Number(a.cost) || 0; valB = Number(b.cost) || 0; }
+    if (valA < valB) return state.sortParams.history.desc ? 1 : -1;
+    if (valA > valB) return state.sortParams.history.desc ? -1 : 1;
+    return 0;
+  });
+
+  if (limitVal !== "ALL") {
+    filtered = filtered.slice(0, parseInt(limitVal, 10));
+  }
+
+  ['date', 'truck', 'delay', 'cost'].forEach(c => {
+    const icon = document.getElementById(`sort-icon-${c}`);
+    if (icon) icon.className = state.sortParams.history.col === c ? `fa-solid fa-sort-${state.sortParams.history.desc ? 'down' : 'up'} ml-1 text-cyan-600` : `fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400`;
+  });
+
+  let totalDelay = 0; let totalCostApproved = 0; let totalCostSaved = 0;
+  filtered.forEach(r => {
+    totalDelay += Number(r.delay) || 0;
+    if (r.choice === 'approve') totalCostApproved += Number(r.cost) || 0;
+    else totalCostSaved += (Number(r.cost) > 0 ? Number(r.cost) : 120);
+  });
+
+  document.getElementById('kpi-total-delay').innerText = totalDelay + " min";
+  document.getElementById('kpi-total-cost-approved').innerText = totalCostApproved + " €";
+  document.getElementById('kpi-total-cost-saved').innerText = totalCostSaved + " €";
+  document.getElementById('kpi-filtered-count').innerText = filtered.length + " / " + state.resolvedHistory.length;
+  document.getElementById('nav-history-badge').innerText = state.resolvedHistory.length;
+
+  const tbody = document.getElementById('history-table-body');
+  if (!tbody) return;
+
+  if (filtered.length === 0) { tbody.innerHTML = '<tr><td colspan="6" class="py-6 text-center text-slate-400 italic">Aucun arbitrage résolu ne correspond aux filtres.</td></tr>'; return; }
+
+  tbody.innerHTML = filtered.map(row => {
+    const isApprove = row.choice === 'approve';
+    const badge = isApprove ? '<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">VALIDÉ</span>' : '<span class="px-2 py-0.5 rounded bg-amber-50 text-amber-700 font-bold border border-amber-200">REPORTÉ</span>';
+    const displayDate = formatDisplayDateTime(row.timestamp || row.resolved_at);
+
+    return `<tr class="hover:bg-slate-50 align-top">
+      <td class="py-3 px-4 text-slate-500 font-bold whitespace-nowrap">${displayDate}</td>
+      <td class="py-3 px-4 font-bold whitespace-nowrap">${row.truck_id} <br><span class="text-slate-500 text-[9px] font-mono border border-slate-200 px-0.5 rounded bg-slate-100">${row.license_plate || 'XX-000-XX'}</span> <span class="text-cyan-700 text-[9px] font-mono">(${row.driver_token})</span></td>
+      <td class="py-3 px-4 font-bold text-amber-700 whitespace-nowrap">+${row.delay}m</td>
+      <td class="py-3 px-4 text-right font-bold whitespace-nowrap ${isApprove ? 'text-rose-600' : 'text-emerald-700'}">${isApprove ? row.cost : 0} €</td>
+      <td class="py-3 px-4 text-center whitespace-nowrap">${badge}</td>
+      <td class="py-3 px-4 whitespace-normal break-words min-w-[340px] max-w-2xl text-slate-700 font-sans text-xs leading-relaxed">${row.decision || '-'}</td>
+    </tr>`;
+  }).join('');
+}
+
+function renderFleetManagerTable() {
+  const tbody = document.getElementById('fleet-manager-table-body');
+  const countEl = document.getElementById('fleet-manager-count');
+  if (!tbody) return;
+
+  const filterOrigin = document.getElementById('fleet-filter-origin')?.value || "ALL";
+  const filterAxis = document.getElementById('fleet-filter-axis')?.value || "ALL";
+  const searchVal = (document.getElementById('fleet-filter-search')?.value || "").toLowerCase().trim();
+
+  let trucks = Object.values(state.FLEET_MAP).filter(t => {
+    if (filterOrigin !== "ALL" && t.origin !== filterOrigin) return false;
+    if (filterAxis !== "ALL" && t.axis !== filterAxis) return false;
+    if (searchVal && !`${t.id} ${t.license_plate || ''} ${t.driver_token || ''} ${t.comment || ''}`.toLowerCase().includes(searchVal)) return false;
+    return true;
+  });
+
+  if (countEl) countEl.innerText = trucks.length;
+  if (trucks.length === 0) { tbody.innerHTML = '<tr><td colspan="6" class="py-6 text-center text-slate-400 italic">Aucun véhicule.</td></tr>'; return; }
+
+  trucks.sort((a, b) => {
+    let valA, valB;
+    if (state.sortParams.fleet.col === 'origin') { valA = a.origin || ""; valB = b.origin || ""; }
+    else if (state.sortParams.fleet.col === 'id') { valA = a.id || ""; valB = b.id || ""; }
+    else if (state.sortParams.fleet.col === 'axis') { valA = a.axis || ""; valB = b.axis || ""; }
+    else if (state.sortParams.fleet.col === 'date') { valA = a.last_update || 0; valB = b.last_update || 0; }
+    else if (state.sortParams.fleet.col === 'comment') { valA = a.comment || ""; valB = b.comment || ""; }
+    if (valA < valB) return state.sortParams.fleet.desc ? 1 : -1;
+    if (valA > valB) return state.sortParams.fleet.desc ? -1 : 1;
+    return 0;
+  });
+
+  ['origin', 'id', 'axis', 'date', 'comment'].forEach(c => {
+    const icon = document.getElementById(`fleet-sort-icon-${c}`);
+    if (icon) icon.className = state.sortParams.fleet.col === c ? `fa-solid fa-sort-${state.sortParams.fleet.desc ? 'down' : 'up'} ml-1 text-cyan-600` : `fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400`;
+  });
+
+  tbody.innerHTML = trucks.map(t => {
+    const isMaint = t.status === "maintenance";
+    const originBadge = t.origin === "STATIC" ? '<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-bold border border-slate-200">Statique</span>' : '<span class="px-2 py-0.5 rounded bg-cyan-50 text-cyan-700 font-bold border border-cyan-200">Fabric</span>';
+    return `<tr class="hover:bg-slate-50 transition-colors ${isMaint ? 'opacity-50' : ''}">
+      <td class="py-3 px-3">${originBadge}</td>
+      <td class="py-3 px-3 font-bold ${isMaint ? 'line-through text-slate-400' : 'text-slate-900'}">${t.id} <br><span class="text-[9px] text-slate-500 font-mono border border-slate-200 px-0.5 rounded bg-slate-100">${t.license_plate || 'XX-000-XX'}</span> <span class="text-[9px] text-cyan-700 font-mono">(${t.driver_token})</span></td>
+      <td class="py-3 px-3 text-slate-600">${t.axis}</td>
+      <td class="py-3 px-3 text-slate-500 whitespace-nowrap">${formatDisplayDateTime(t.last_update)}</td>
+      <td class="py-3 px-3 text-slate-500 italic max-w-[180px] truncate" title="${t.comment || ''}">${t.comment || '-'}</td>
+      <td class="py-3 px-3 text-center">
+        <button data-action="edit-truck" data-id="${t.id}" class="px-2 py-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 mr-1"><i class="fa-solid fa-pen pointer-events-none"></i></button>
+        <button data-action="toggle-maint" data-id="${t.id}" class="px-2 py-1.5 rounded-lg ${isMaint ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'} mr-1"><i class="fa-solid ${isMaint ? 'fa-truck-fast' : 'fa-wrench'} pointer-events-none"></i></button>
+        <button data-action="remove-truck" data-id="${t.id}" class="px-2 py-1.5 rounded-lg bg-rose-100 text-rose-700 hover:bg-rose-200"><i class="fa-solid fa-trash pointer-events-none"></i></button>
+      </td>
+    </tr>`;
+  }).join('');
+  syncFleetCounters();
+}
+
+function renderAdminUsers() {
+  const tbody = document.getElementById('admin-users-tbody');
+  const countEl = document.getElementById('admin-users-count');
+  if (!tbody) return;
+
+  const filterType = document.getElementById('admin-filter-type')?.value || "ALL";
+  const filterRole = document.getElementById('admin-filter-role')?.value || "ALL";
+  const searchVal = (document.getElementById('admin-filter-search')?.value || "").toLowerCase().trim();
+
+  const filtered = state.adminAuthorizedUsers.filter(u => {
+    const matchType = filterType === "ALL" || u.type === filterType;
+    const matchRole = filterRole === "ALL" || (u.roles && u.roles.some(r => r.includes(filterRole)));
+    const matchSearch = !searchVal || u.identifier.toLowerCase().includes(searchVal);
+    return matchType && matchRole && matchSearch;
+  });
+
+  if (countEl) countEl.innerText = filtered.length;
+  if (filtered.length === 0) { tbody.innerHTML = '<tr><td colspan="4" class="py-4 text-center text-slate-400 italic">Aucune entité.</td></tr>'; return; }
+
+  tbody.innerHTML = filtered.map(u => {
+    const typeBadge = u.type === "GROUP" ? `<span class="px-2 py-0.5 rounded border border-indigo-200 bg-indigo-50 text-indigo-700 font-bold text-[10px]">Groupe</span>` : `<span class="px-2 py-0.5 rounded border border-slate-200 bg-slate-100 text-slate-700 font-bold text-[10px]">User</span>`;
+    const rolesHtml = (u.roles || []).map(r => `<span class="px-2 py-0.5 rounded border text-[10px] font-bold bg-slate-100 text-slate-600 mr-1 mb-1 inline-block">${formatRoleLabel(r)}</span>`).join('');
+    return `
+      <tr class="hover:bg-slate-50 transition-colors">
+        <td class="py-2.5 px-3">${typeBadge}</td>
+        <td class="py-2.5 px-3 font-bold text-slate-800">${u.identifier}</td>
+        <td class="py-2.5 px-3">${rolesHtml}</td>
+        <td class="py-2.5 px-3 text-center"><button data-action="revoke-role" data-id="${u.identifier}" class="px-2 py-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100"><i class="fa-solid fa-trash pointer-events-none"></i></button></td>
+      </tr>
+    `;
+  }).join('');
+}
+
+async function loadUsageHistory() {
+  if (!Array.isArray(state.usageHistory)) state.usageHistory = [];
+
+  try {
+    const res = await fetch('/api/usage/history');
+    if (res.ok) {
+      const persistedUsage = await res.json();
+      if (Array.isArray(persistedUsage) && persistedUsage.length > 0) {
+        state.usageHistory = persistedUsage.map(r => ({
+            ...r,
+            prompt_tokens: Number(r.prompt_tokens) || 320,
+            completion_tokens: Number(r.completion_tokens) || 95,
+            total_tokens: (Number(r.prompt_tokens) || 320) + (Number(r.completion_tokens) || 95),
+            model_name: r.model_name || "gpt-5-mini",
+            requires_hitl: r.requires_hitl !== undefined ? r.requires_hitl : true
+        }));
+        populateUsageTruckDropdown();
+        applyUsageFilters();
+        return;
+      }
+    }
+  } catch (e) {
+    console.warn("API Tokens injoignable, bascule sur le fallback local.");
+  }
+
+  if (state.usageHistory.length === 0 && (state.resolvedHistory.length > 0 || state.pendingArbitrations.length > 0)) {
+    const combined = [
+      ...state.pendingArbitrations.map(p => ({ ...p, _hitl: true })),
+      ...state.resolvedHistory.map(r => ({ ...r, _hitl: true }))
+    ];
+    
+    state.usageHistory = combined.map((item, index) => {
+      const pTok = Number(item.prompt_tokens) || 320;
+      const cTok = Number(item.completion_tokens) || 95;
+      return {
+        timestamp: item.resolved_at || item.timestamp || new Date().toLocaleTimeString('fr-FR'),
+        iso_time: item.timestamp || item.resolved_at || new Date().toISOString(),
+        truck_id: item.truck_id || item.id || "TRUCK",
+        model_name: item.model_name || "gpt-5-mini",
+        prompt_tokens: pTok,
+        completion_tokens: cTok,
+        total_tokens: pTok + cTok,
+        requires_hitl: item.requires_hitl !== undefined ? item.requires_hitl : item._hitl
+      };
+    });
+    populateUsageTruckDropdown();
+    applyUsageFilters();
+  }
+}
+
+function applyUsageFilters() {
+  const fPeriod = document.getElementById('usage-filter-period')?.value || "ALL";
+  const fStart = document.getElementById('usage-filter-date-start')?.value || "";
+  const fEnd = document.getElementById('usage-filter-date-end')?.value || "";
+  const fTime = document.getElementById('usage-filter-time')?.value || "ALL";
+  const fTimeStart = document.getElementById('usage-filter-time-start')?.value || "";
+  const fTimeEnd = document.getElementById('usage-filter-time-end')?.value || "";
+  const fTruck = document.getElementById('usage-filter-truck')?.value || "ALL";
+  const fStatus = document.getElementById('usage-filter-status')?.value || "ALL";
+  const fSearch = (document.getElementById('usage-filter-search')?.value || "").toLowerCase().trim();
+  
+  const limitVal = document.getElementById('usage-limit-filter')?.value || "100";
+
+  let filteredUsage = state.usageHistory.filter(r => {
+    if (fTruck !== "ALL" && r.truck_id !== fTruck) return false;
+    if (fStatus === "HITL" && !r.requires_hitl) return false;
+    if (fStatus === "AUTO" && r.requires_hitl) return false;
+    const dateSource = r.iso_time || r.timestamp;
+    if (!matchDateFilterLocal(dateSource, fPeriod, fStart, fEnd)) return false;
+    if (fSearch && !`${r.truck_id} ${r.model_name || ''}`.toLowerCase().includes(fSearch)) return false;
+
+    if (fTime !== "ALL" && dateSource) {
+      const evDate = parseEventDate(dateSource);
+      if (!isNaN(evDate.getTime())) {
+        const diffMs = new Date().getTime() - evDate.getTime();
+        if (fTime === 'last_hour' && (diffMs < 0 || diffMs > 3600000)) return false;
+        if (fTime === 'half_day' && (diffMs < 0 || diffMs > 43200000)) return false;
+      }
+    }
+    return true;
+  });
+
+  filteredUsage.sort((a, b) => {
+    let valA, valB;
+    if (state.sortParams.usage.col === 'date') { valA = parseEventDate(a.iso_time || a.timestamp).getTime() || 0; valB = parseEventDate(b.iso_time || b.timestamp).getTime() || 0; }
+    else if (state.sortParams.usage.col === 'truck') { valA = (a.truck_id || "").toLowerCase(); valB = (b.truck_id || "").toLowerCase(); }
+    else if (state.sortParams.usage.col === 'prompt') { valA = Number(a.prompt_tokens) || 0; valB = Number(b.prompt_tokens) || 0; }
+    else if (state.sortParams.usage.col === 'completion') { valA = Number(a.completion_tokens) || 0; valB = Number(b.completion_tokens) || 0; }
+    else if (state.sortParams.usage.col === 'total') { valA = Number(a.total_tokens) || 0; valB = Number(b.total_tokens) || 0; }
+    if (valA < valB) return state.sortParams.usage.desc ? 1 : -1;
+    if (valA > valB) return state.sortParams.usage.desc ? -1 : 1;
+    return 0;
+  });
+
+  if (limitVal !== "ALL") {
+    filteredUsage = filteredUsage.slice(0, parseInt(limitVal, 10));
+  }
+
+  ['date', 'truck', 'prompt', 'completion', 'total'].forEach(c => {
+    const icon = document.getElementById(`usage-sort-icon-${c}`);
+    if (icon) icon.className = state.sortParams.usage.col === c ? `fa-solid fa-sort-${state.sortParams.usage.desc ? 'down' : 'up'} ml-1 text-cyan-600` : `fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400`;
+  });
+
+  let promptSum = 0; let completionSum = 0; let totalSum = 0;
+  filteredUsage.forEach(item => { promptSum += Number(item.prompt_tokens) || 0; completionSum += Number(item.completion_tokens) || 0; totalSum += Number(item.total_tokens) || 0; });
+
+  if (filteredUsage.length > 0 && filteredUsage[0].model_name) {
+    const modelEl = document.getElementById('usage-active-model');
+    if (modelEl) modelEl.innerText = filteredUsage[0].model_name;
+  }
+
+  const elPrompt = document.getElementById('usage-prompt-tokens'); if (elPrompt) elPrompt.innerText = promptSum;
+  const elComp = document.getElementById('usage-completion-tokens'); if (elComp) elComp.innerText = completionSum;
+  const elTot = document.getElementById('usage-total-tokens'); if (elTot) elTot.innerText = totalSum;
+  const kpiTot = document.getElementById('kpi-total-tokens'); if (kpiTot) kpiTot.innerText = totalSum;
+
+  const tbody = document.getElementById('usage-table-body');
+  if (!tbody) return;
+
+  if (filteredUsage.length === 0) { tbody.innerHTML = '<tr><td colspan="7" class="py-6 text-center text-slate-400 italic">Aucune requête LLM enregistrée pour cette période.</td></tr>'; return; }
+
+  tbody.innerHTML = filteredUsage.map(row => {
+    const statusBadge = row.requires_hitl ? '<span class="px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-bold border border-rose-200">HITL</span>' : '<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">AUTO</span>';
+    const displayDate = formatDisplayDateTime(row.iso_time || row.timestamp);
+    return `<tr class="hover:bg-slate-50 align-top"><td class="py-2.5 px-4 text-slate-500 font-bold whitespace-nowrap">${displayDate}</td><td class="py-2.5 px-4 font-bold">${row.truck_id}</td><td class="py-2.5 px-4 text-indigo-700">${row.model_name}</td><td class="py-2.5 px-4 text-right text-cyan-700 font-bold">${row.prompt_tokens}</td><td class="py-2.5 px-4 text-right text-emerald-700 font-bold">${row.completion_tokens}</td><td class="py-2.5 px-4 text-right text-amber-700 font-bold">${row.total_tokens}</td><td class="py-2.5 px-4 text-center">${statusBadge}</td></tr>`;
+  }).join('');
+}
+
+function updateUsageView(entry) {
+  if (entry.total_tokens > 0) {
+    entry.iso_time = new Date().toISOString();
+    state.tokenStats.model = entry.model_name || state.tokenStats.model;
+    const activeModEl = document.getElementById('usage-active-model');
+    if (activeModEl) activeModEl.innerText = state.tokenStats.model;
+    state.usageHistory.unshift(entry);
+    populateUsageTruckDropdown(); applyUsageFilters();
+  }
+}
+
+// ==========================================
+// 6. LOGIQUE FLOTTE & SIMULATEUR (Actions d'édition)
+// ==========================================
+function toggleMaintenance(id) {
+  if (state.FLEET_MAP[id]) {
+    state.FLEET_MAP[id].status = state.FLEET_MAP[id].status === "maintenance" ? "ok" : "maintenance";
+    if (state.FLEET_MAP[id].status === "maintenance") {
+      if (state.markers[id] && state.maps.main) state.markers[id].remove();
+      if (state.fsMarkers[id] && state.maps.fullscreen) state.fsMarkers[id].remove();
+      addLog("warn", `[PARC] Le véhicule ${id} a été déclaré en PANNE.`);
+    } else {
+      updateTruckMarker(state.FLEET_MAP[id]);
+      updateFullscreenTruckMarker(state.FLEET_MAP[id]);
+      addLog("success", `[PARC] Le véhicule ${id} est remis en service.`);
+    }
+    renderFleetManagerTable(); renderFleet();
+  }
+}
+
+function removeTruck(id) {
+  if (confirm(`Voulez-vous vraiment supprimer définitivement le véhicule ${id} de la flotte ?`)) {
+    if (state.markers[id] && state.maps.main) state.markers[id].remove();
+    if (state.fsMarkers[id] && state.maps.fullscreen) state.fsMarkers[id].remove();
+    delete state.markers[id]; delete state.fsMarkers[id]; delete state.FLEET_MAP[id];
+    renderFleetManagerTable(); renderFleet(); populateCargoFilterDropdown(); populateFullscreenSelect();
+    addLog("warn", `[PARC] Véhicule ${id} supprimé.`);
+  }
+}
+
+function editTruck(id) {
+  const t = state.FLEET_MAP[id]; if (!t) return;
+  document.getElementById('new-truck-id').value = t.id; document.getElementById('new-truck-id').readOnly = true;
+  document.getElementById('new-truck-plate').value = t.license_plate || '';
+  document.getElementById('new-truck-priority').value = t.priority || '1';
+  document.getElementById('new-truck-axis').value = t.axis || '';
+  document.getElementById('new-truck-comment').value = t.comment || '';
+  document.getElementById('form-truck-title').innerText = "Modifier Véhicule";
+  document.getElementById('btn-add-truck').innerHTML = '<i class="fa-solid fa-save mr-1.5"></i> Mettre à jour';
+  document.getElementById('btn-cancel-edit').classList.remove('hidden');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function cancelEditTruck() {
+  document.getElementById('new-truck-id').value = ''; document.getElementById('new-truck-id').readOnly = false;
+  document.getElementById('new-truck-plate').value = ''; document.getElementById('new-truck-priority').value = '1';
+  document.getElementById('new-truck-axis').value = ''; document.getElementById('new-truck-comment').value = '';
+  document.getElementById('form-truck-title').innerText = "Ajouter Véhicule Statique";
+  document.getElementById('btn-add-truck').innerHTML = '<i class="fa-solid fa-plus mr-1.5"></i> Injecter le véhicule';
+  document.getElementById('btn-cancel-edit').classList.add('hidden');
+}
+
+function addNewTruck(event) {
+  event.preventDefault();
+  const idInput = document.getElementById('new-truck-id'); const id = idInput.value.toUpperCase().trim();
+  if (!id) return alert("Veuillez saisir un identifiant valide.");
+
+  const plate = document.getElementById('new-truck-plate').value.toUpperCase().trim() || "XX-000-XX";
+  const prio = parseInt(document.getElementById('new-truck-priority').value, 10);
+  const axis = document.getElementById('new-truck-axis').value.trim() || "Axe personnalisé";
+  const comment = document.getElementById('new-truck-comment').value.trim();
+
+  if (state.FLEET_MAP[id] && !idInput.readOnly) return alert(`Attention : Le véhicule "${id}" existe déjà !`);
+
+  if (state.FLEET_MAP[id] && idInput.readOnly) {
+    state.FLEET_MAP[id].license_plate = plate; state.FLEET_MAP[id].priority = prio; state.FLEET_MAP[id].axis = axis; state.FLEET_MAP[id].comment = comment; state.FLEET_MAP[id].last_update = Date.now();
+    showNotification(`Véhicule ${id} mis à jour avec succès.`, "success"); addLog("info", `[PARC] Mise à jour du véhicule : ${id}`);
+  } else {
+    const baseCoords = state.CORRIDOR_CENTERS[axis] || [46.60, 2.20];
+    state.FLEET_MAP[id] = { id: id, license_plate: plate, driver_token: `DRV-MANUAL-${Math.floor(Math.random() * 900) + 100}`, axis: axis, priority: prio, cargo: prio === 3 ? "Produit Sensible" : "Fret Standard", lat: baseCoords[0] + (Math.random() - 0.5) * 4, lng: baseCoords[1] + (Math.random() - 0.5) * 4, delay: 0, cost: 0, status: "ok", origin: "STATIC", comment: comment, last_update: Date.now() };
+    showNotification(`Nouveau véhicule ${id} ajouté.`, "success"); addLog("info", `[PARC] Nouveau véhicule ajouté : ${id} [${plate}]`);
+  }
+
+  updateTruckMarker(state.FLEET_MAP[id]); updateFullscreenTruckMarker(state.FLEET_MAP[id]);
+  cancelEditTruck(); renderFleetManagerTable(); renderFleet(); populateCargoFilterDropdown(); populateFullscreenSelect();
+}
+
+function downloadCsvTemplate() {
+  const csvHeader = "ID;Plaque;Priorite;Axe;Commentaire\n";
+  const sampleRows = "TRUCK-101;AB-999-CD;3;A1 - Paris-Lille;Transport pharmaceutique\nTRUCK-102;EF-888-GH;1;A7 - Lyon-Marseille;Fret sec agro\nTRUCK-103;IJ-777-KL;2;A10 - Tours-Bordeaux;Composants aéronautiques\n";
+  const blob = new Blob([csvHeader + sampleRows], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = "modele_flotte_camions.csv"; document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+}
+
+function handleCsvImport(event) {
+  const file = event.target.files[0]; if (!file) return;
+  const statusEl = document.getElementById("csv-import-status");
+  if (statusEl) { statusEl.innerText = "Lecture du fichier en cours..."; statusEl.classList.remove("hidden"); }
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const text = e.target.result; const lines = text.split(/\r\n|\n/).filter(line => line.trim().length > 0);
+    if (lines.length <= 1) { showNotification("Le fichier CSV est vide ou invalide.", "error"); if (statusEl) statusEl.classList.add("hidden"); return; }
+
+    const delimiter = lines[0].includes(";") ? ";" : ","; let importedCount = 0; let skippedCount = 0;
+    for (let i = 1; i < lines.length; i++) {
+      const cols = lines[i].split(delimiter).map(c => c.trim().replace(/^["']|["']$/g, ""));
+      if (cols.length < 1 || !cols[0]) continue;
+      const truckId = cols[0].toUpperCase(); const plate = (cols[1] || "XX-000-XX").toUpperCase(); const prio = parseInt(cols[2], 10) || 1; const axis = cols[3] || "Axe standard"; const comment = cols[4] || "Import CSV";
+
+      if (state.FLEET_MAP[truckId]) { skippedCount++; continue; }
+      const baseCoords = state.CORRIDOR_CENTERS[axis] || [46.60, 2.20];
+
+      state.FLEET_MAP[truckId] = { id: truckId, license_plate: plate, driver_token: `DRV-CSV-${Math.floor(Math.random() * 900) + 100}`, axis: axis, priority: prio, cargo: prio === 3 ? "Produit Sensible (Import)" : "Fret Standard (Import)", lat: baseCoords[0] + (Math.random() - 0.5) * 2, lng: baseCoords[1] + (Math.random() - 0.5) * 2, delay: 0, cost: 0, status: "ok", origin: "STATIC", comment: comment, last_update: Date.now() };
+      updateTruckMarker(state.FLEET_MAP[truckId]); updateFullscreenTruckMarker(state.FLEET_MAP[truckId]); importedCount++;
+    }
+    renderFleetManagerTable(); renderFleet(); populateCargoFilterDropdown(); populateFullscreenSelect();
+    event.target.value = "";
+    if (statusEl) statusEl.innerText = `${importedCount} importé(s), ${skippedCount} doublon(s) ignoré(s).`;
+    showNotification(`${importedCount} véhicule(s) importé(s) avec succès ! (${skippedCount} ignorés)`, "success"); addLog("info", `[IMPORT CSV] Intégration de ${importedCount} nouveaux camions dans le parc.`);
+  };
+  reader.readAsText(file, "UTF-8");
+}
+
+function initSpeechRecognition() {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SpeechRecognition) return;
+  state.recognition = new SpeechRecognition(); state.recognition.lang = 'fr-FR'; state.recognition.continuous = true; state.recognition.interimResults = true;
+  state.recognition.onresult = function(event) { let transcript = ""; for (let i = event.resultIndex; i < event.results.length; ++i) { transcript += event.results[i][0].transcript; } const voiceInput = document.getElementById('sim-voice-text'); if (voiceInput) voiceInput.value = transcript; };
+  state.recognition.onerror = function(event) { stopRecording(); };
+  state.recognition.onend = function() { if (state.isRecording) stopRecording(); };
+}
+
+function toggleMicrophone() {
+  if (!state.recognition) initSpeechRecognition();
+  if (!state.recognition) return alert("Reconnaissance vocale non supportée.");
+  if (state.isRecording) stopRecording(); else startRecording();
+}
+
+function startRecording() {
+  try {
+    state.recognition.start(); state.isRecording = true;
+    const btn = document.getElementById('mic-toggle-btn'); const icon = document.getElementById('mic-icon'); const text = document.getElementById('mic-btn-text'); const status = document.getElementById('recording-status');
+    if (btn) btn.className = "flex-1 py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs transition shadow-sm flex items-center justify-center gap-2 cursor-pointer animate-pulse";
+    if (icon) icon.className = "fa-solid fa-microphone-lines text-base";
+    if (text) text.innerText = "Arrêter l'enregistrement";
+    if (status) { status.innerText = "🔴 Enregistrement audio en cours..."; status.className = "mono text-[10px] px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 animate-pulse font-bold"; }
+  } catch (e) {}
+}
+
+function stopRecording() {
+  if (state.recognition && state.isRecording) state.recognition.stop(); state.isRecording = false;
+  const btn = document.getElementById('mic-toggle-btn'); const icon = document.getElementById('mic-icon'); const text = document.getElementById('mic-btn-text'); const status = document.getElementById('recording-status');
+  if (btn) btn.className = "flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition shadow-sm flex items-center justify-center gap-2 cursor-pointer";
+  if (icon) icon.className = "fa-solid fa-microphone text-base";
+  if (text) text.innerText = "Activer le micro et parler";
+  if (status) { status.innerText = "Micro en veille"; status.className = "mono text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200"; }
+}
+
+async function sendCustomTruckEvent(event) {
+  if (event && event.preventDefault) event.preventDefault();
+  const btn = document.getElementById('sim-send-btn');
+  if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Inférence...'; }
+
+  const incidentText = document.getElementById('sim-incident')?.value || "Incident";
+  const voiceText = document.getElementById('sim-voice-text')?.value || incidentText; 
+
+  const payload = {
+    truck_id: document.getElementById('sim-truck-id')?.value || "MON-CAMION",
+    license_plate: document.getElementById('sim-license-plate')?.value || "AB-123-CD",
+    driver_token: document.getElementById('sim-driver-token')?.value || "DRV-999",
+    axis: document.getElementById('sim-axis')?.value || "A1",
+    priority: parseInt(document.getElementById('sim-priority')?.value, 10) || 3,
+    cargo_type: document.getElementById('sim-cargo')?.value || "Fret",
+    delay_minutes: parseInt(document.getElementById('sim-delay')?.value, 10) || 45,
+    incident_reason: incidentText,
+    driver_voice_transcript: voiceText,
+  };
+
+  try {
+    const res = await fetch('/api/simulate/custom-truck', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    if (res.ok) { addLog("info", `[SIMULATION] Signal émis pour ${payload.truck_id}`); switchTab('dashboard'); }
+    else alert(`Erreur serveur (${res.status})`);
+  } catch (err) { alert("Erreur réseau : " + err.message); } 
+  finally { if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> Émettre la trame vers Fabric'; } }
+}
+
+function toggleCustomDateVisibility(view) {
+  const prefix = view === 'history' ? 'filter' : `${view}-filter`;
+  const p = document.getElementById(`${prefix}-period`)?.value;
+  const c = document.getElementById(`${view === 'history' ? 'custom' : view + '-custom'}-date-container`);
+  if (c) { if (p === 'custom') c.classList.remove('hidden'); else c.classList.add('hidden'); }
+}
+
+function toggleCustomTimeVisibility(view) {
+  const prefix = view === 'history' ? 'filter' : `${view}-filter`;
+  const p = document.getElementById(`${prefix}-time`)?.value;
+  const c = document.getElementById(`${view === 'history' ? 'custom' : view + '-custom'}-time-container`);
+  if (c) { if (p === 'custom') c.classList.remove('hidden'); else c.classList.add('hidden'); }
+}
+
+function populateCargoFilterDropdown() {
+  const select = document.getElementById('dash-cargo-filter');
+  const categories = new Set();
+  Object.values(state.FLEET_MAP).forEach(t => { if (t.cargo) categories.add(t.cargo); });
+  let opts = '<option value="ALL">Tous les frets</option>';
+  categories.forEach(c => { opts += `<option value="${c}">${c}</option>`; });
+  if (select) select.innerHTML = opts;
+  const fsSel = document.getElementById('fs-cargo-filter'); if (fsSel) fsSel.innerHTML = opts;
+}
+
+function populateFullscreenSelect() {
+  const select = document.getElementById('fs-truck-select'); if (!select) return;
+  const currentVal = select.value;
+  const sorted = Object.values(state.FLEET_MAP).filter(t => t.status !== "maintenance").sort((a, b) => a.id.localeCompare(b.id));
+  select.innerHTML = '<option value="ALL">-- Tous les véhicules --</option>';
+  sorted.forEach(t => { select.innerHTML += `<option value="${t.id}">${t.priority === 3 ? "🔴" : (t.priority === 2 ? "🟡" : "🟢")} ${t.id} (${t.driver_token})</option>`; });
+  select.value = currentVal || "ALL";
+}
+
+function populateFilterDropdowns() {
+  const truckSelect = document.getElementById('filter-truck');
+  if (truckSelect) {
+    const currentVal = truckSelect.value; const truckIds = new Set();
+    state.resolvedHistory.forEach(r => { if (r.truck_id) truckIds.add(r.truck_id); });
+    let opts = '<option value="ALL">Tous</option>';
+    Array.from(truckIds).sort().forEach(id => { opts += `<option value="${id}">${id}</option>`; });
+    truckSelect.innerHTML = opts; truckSelect.value = Array.from(truckIds).includes(currentVal) ? currentVal : "ALL";
+  }
+}
+
+function populateHitlTruckDropdown() {
+  const truckSelect = document.getElementById('hitl-filter-truck');
+  if (truckSelect) {
+    const currentVal = truckSelect.value; const truckIds = new Set();
+    state.pendingArbitrations.forEach(r => { if (r.truck_id) truckIds.add(r.truck_id); });
+    let opts = '<option value="ALL">Tous</option>';
+    Array.from(truckIds).sort().forEach(id => { opts += `<option value="${id}">${id}</option>`; });
+    truckSelect.innerHTML = opts; truckSelect.value = Array.from(truckIds).includes(currentVal) ? currentVal : "ALL";
+  }
+}
+
+function populateUsageTruckDropdown() {
+  const truckSelect = document.getElementById('usage-filter-truck');
+  if (truckSelect) {
+    const currentVal = truckSelect.value; const truckIds = new Set();
+    state.usageHistory.forEach(r => { if (r.truck_id) truckIds.add(r.truck_id); });
+    let opts = '<option value="ALL">Tous</option>';
+    Array.from(truckIds).sort().forEach(id => { opts += `<option value="${id}">${id}</option>`; });
+    truckSelect.innerHTML = opts; truckSelect.value = Array.from(truckIds).includes(currentVal) ? currentVal : "ALL";
+  }
+}
+
+function populateFleetAxisDropdown() {
+  const select = document.getElementById('fleet-filter-axis'); if (!select) return;
+  const axes = new Set(); Object.values(state.FLEET_MAP).forEach(t => { if (t.axis) axes.add(t.axis); });
+  const currentVal = select.value; select.innerHTML = '<option value="ALL">Tous les axes</option>';
+  Array.from(axes).sort().forEach(a => select.innerHTML += `<option value="${a}">${a}</option>`);
+  select.value = Array.from(axes).includes(currentVal) ? currentVal : "ALL";
+}
+
+function getPriorityBadge(p) {
+  if (p === 3) return '<span class="mono text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700">P3 SENSIBLE</span>';
+  if (p === 2) return '<span class="mono text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-700">P2 PRIORITAIRE</span>';
+  return '<span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600">P1 STANDARD</span>';
+}
+
+function renderActiveEventCard(data) {
+  const cardContainer = document.getElementById('active-event-card');
+  if (!cardContainer) return;
+  const truckId = data.truck_id || data.id;
+  const truck = state.FLEET_MAP[truckId] || {};
+  const isCritical = data.requires_hitl || truck.status === "critical";
+  const priority = data.priority || truck.priority || 1;
+  const delay = data.delay || truck.delay || 0;
+  const cost = data.cost || truck.cost || 0;
+  const licensePlate = data.license_plate || truck.license_plate || "XX-000-XX";
+  const driverToken = data.driver_token || truck.driver_token || "--";
+  const incident = data.incident || data.incident_reason || truck.comment || "Trafic suivi manuellement";
+  const axis = data.axis || truck.axis || "--";
+  const cargo = data.cargo_type || truck.cargo || "--";
+  const eta = data.eta_calculated || data.delayed_eta || "--:--";
+  const decision = data.decision || (isCritical ? "Arbitrage requis par l'exploitant." : null);
+
+  const badge = delay > 0 ? `<span class="mono px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold">+${delay} min de retard</span>` : `<span class="mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">Trafic nominal</span>`;
+  cardContainer.className = isCritical ? "p-4 rounded-xl border text-xs text-slate-800 transition-all border-amber-400 bg-amber-50/85 shadow-md ring-2 ring-amber-300" : "p-4 rounded-xl border text-xs text-slate-700 transition-all border-slate-200 bg-white shadow-sm";
+
+  cardContainer.innerHTML = `
+    <div class="space-y-3">
+      <div class="flex items-center justify-between border-b ${isCritical ? 'border-amber-200' : 'border-slate-100'} pb-2.5">
+        <div class="flex items-center gap-2">
+          <span class="font-bold text-sm ${isCritical ? 'text-amber-950 font-extrabold' : 'text-slate-900'}">${truckId} <span class="text-slate-500 font-mono text-[11px] mr-1">(${licensePlate})</span> <span class="text-cyan-700 font-mono text-[11px]">(${driverToken})</span> &bull; ${incident}</span>
+          ${isCritical ? '<span class="mono text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-amber-600 text-white animate-pulse">ACTION REQUISE</span>' : ''}
+          ${getPriorityBadge(priority)}
+        </div>
+        ${badge}
+      </div>
+      <div class="grid grid-cols-2 gap-3 text-slate-600 text-xs">
+        <div><strong class="text-slate-800">Position :</strong> ${axis}</div>
+        <div><strong class="text-slate-800">Coût estimé :</strong> <span class="font-bold ${cost > 0 ? 'text-rose-600' : 'text-emerald-700'}">${cost} €</span></div>
+        <div><strong class="text-slate-800">Cargaison :</strong> <span class="italic text-cyan-800">${cargo}</span></div>
+        <div><strong class="text-slate-800">ETA calculé :</strong> <span class="text-amber-700 font-bold">${eta}</span></div>
+      </div>
+      ${decision ? `<div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-700 leading-relaxed"><strong class="text-emerald-700"><i class="fa-solid fa-circle-info mr-1.5"></i>Infos :</strong> ${decision}</div>` : ''}
+    </div>`;
+}
+
+function syncFleetCounters() {
+  const active = Object.values(state.FLEET_MAP).filter(t => t.status !== "maintenance");
+  const navFleet = document.getElementById('nav-fleet-count');
+  if (navFleet) navFleet.innerText = active.length;
+  const badgeStatic = document.getElementById('badge-count-static');
+  if (badgeStatic) badgeStatic.innerText = `Statique : ${active.filter(t => t.origin === "STATIC").length}`;
+  const badgeFabric = document.getElementById('badge-count-fabric');
+  if (badgeFabric) badgeFabric.innerText = `Fabric : ${active.filter(t => t.origin === "FABRIC_STREAM").length}`;
+  const kpiP3 = document.getElementById('kpi-p3-count');
+  if (kpiP3) kpiP3.innerText = `${active.filter(t => t.priority === 3).length} P3`;
+  const kpiStream = document.getElementById('kpi-stream-count');
+  if (kpiStream) kpiStream.innerText = `${active.filter(t => t.origin === "FABRIC_STREAM").length} Stream`;
+}
+
+function addLog(type, msg, customTime = null) {
+  const el = document.getElementById('logs-container'); if (!el) return;
+  const time = customTime || new Date().toLocaleTimeString('fr-FR');
+  const safeMsg = msg.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+  const logDiv = document.createElement('div'); logDiv.className = "p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] space-y-1 transition-all";
+  logDiv.innerHTML = `<div class="flex justify-between items-center font-mono text-[9px] text-slate-400"><span>${time}</span><button data-action="speak-text" data-text="${safeMsg}" class="text-slate-400 hover:text-cyan-600 cursor-pointer p-1"><i class="fa-solid fa-volume-high text-xs pointer-events-none"></i></button></div><div class="text-slate-700 leading-relaxed">${msg}</div>`;
+  el.prepend(logDiv);
+}

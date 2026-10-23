@@ -183,16 +183,13 @@ def resolve_hitl_dossier(event_id: str, choice: str) -> dict[str, Any] | None:
 
 
 def get_last_100_resolutions() -> list[dict[str, Any]]:
-    """Extrait les 100 dernières décisions d'arbitrage exploitant ('approve' ou 'postpone')
-    pour alimenter le 4e onglet de l'historique sur la Tour de Contrôle.
-    """
+    """Extrait l'intégralité des décisions d'arbitrage exploitant."""
     with sqlite3.connect(DB_PATH) as conn:
         cur = conn.execute("""
             SELECT event_id, truck_id, operator_choice, resolved_at, payload_json
             FROM hitl_arbitrations
             WHERE status = 'RESOLVED'
             ORDER BY resolved_at DESC
-            LIMIT 100
         """)
 
         results = []
@@ -203,30 +200,63 @@ def get_last_100_resolutions() -> list[dict[str, Any]]:
             except (json.JSONDecodeError, TypeError):
                 payload = {}
 
-            time_display = resolved_at
-            if resolved_at and "T" in resolved_at:
-                try:
-                    dt = datetime.fromisoformat(resolved_at)
-                    time_display = dt.strftime("%H:%M:%S")
-                except (ValueError, TypeError):
-                    pass
-
+            # FIX MAJEUR : On ne détruit plus la date ISO. On transmet la date complète au JS.
             results.append(
                 {
                     "id": event_id,
                     "truck_id": truck_id,
                     "license_plate": payload.get("license_plate", "XX-000-XX"),
-                    "driver_token": payload.get(
-                        "driver_token", payload.get("driver", "Chauffeur")
-                    ),
+                    "driver_token": payload.get("driver_token", payload.get("driver", "Chauffeur")),
                     "delay": payload.get("delay", 0),
                     "cost": payload.get("cost", 0.0),
                     "choice": operator_choice,
                     "decision": payload.get("decision", "Arbitrage finalisé"),
-                    "resolved_at": time_display,
+                    "resolved_at": resolved_at,  # Garde le format ISO "YYYY-MM-DDTHH:MM:SS"
+                    "timestamp": resolved_at,    
                 }
             )
 
+        return results
+
+
+def get_token_usage_history() -> list[dict[str, Any]]:
+    """Extrait l'historique de consommation des tokens depuis les payloads JSON."""
+    with sqlite3.connect(DB_PATH) as conn:
+        cur = conn.execute("""
+            SELECT truck_id, resolved_at, payload_json
+            FROM hitl_arbitrations
+            WHERE status = 'RESOLVED'
+            ORDER BY resolved_at DESC
+        """)
+        
+        results = []
+        for row in cur.fetchall():
+            truck_id, resolved_at, payload_raw = row
+            try:
+                payload = json.loads(payload_raw)
+            except (json.JSONDecodeError, TypeError):
+                payload = {}
+                
+            try:
+                prompt_tok = int(payload.get("prompt_tokens") or 320)
+            except (TypeError, ValueError):
+                prompt_tok = 320
+                
+            try:
+                comp_tok = int(payload.get("completion_tokens") or 95)
+            except (TypeError, ValueError):
+                comp_tok = 95
+            
+            results.append({
+                "timestamp": resolved_at,
+                "iso_time": resolved_at,
+                "truck_id": truck_id,
+                "model_name": payload.get("model_name") or "gpt-5-mini",
+                "prompt_tokens": prompt_tok,
+                "completion_tokens": comp_tok,
+                "total_tokens": prompt_tok + comp_tok,
+                "requires_hitl": bool(payload.get("requires_hitl", True))
+            })
         return results
 
 

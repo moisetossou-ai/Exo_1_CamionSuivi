@@ -4,24 +4,28 @@ from __future__ import annotations
 
 API FastAPI et Tour de Contrôle Logistique en temps réel.
 Écoute Eventstream / AMQP Fabric, diffusion WebSocket, arbitrage multi-agents HITL,
-gouvernance RBAC d'entreprise et synthèse vocale locale Kokoro-82M (0 token).
+gouvernance RBAC d'entreprise et synthèse vocale locale Piper TTS (0 token).
 """
 
 import asyncio
+from contextlib import asynccontextmanager
+from datetime import datetime
 import io
 import json
 import logging
 import os
-from contextlib import asynccontextmanager
-from datetime import datetime
+import wave
 from urllib.parse import unquote
 
-import soundfile as sf
 from azure.eventhub.aio import EventHubConsumerClient
 from dotenv import load_dotenv
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends, Security, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+import jwt
+from jwt import PyJWKClient
 from pydantic import BaseModel
 
 from agent_graph import logistics_agent_graph
@@ -37,11 +41,83 @@ from state_store import (
     save_hitl_dossier,
     save_partition_checkpoint,
     save_rbac_assignment,
+    get_token_usage_history,
 )
 
 logger = logging.getLogger("ControlTower-API")
 load_dotenv(override=True)
 
+# -----------------------------------------------------------------------------
+# Sécurité OAuth2 & Validation Cryptographique JWKS (Microsoft Entra ID)
+# -----------------------------------------------------------------------------
+security = HTTPBearer(auto_error=False)
+
+TENANT_ID = os.getenv("AZURE_TENANT_ID", "0ae64439-b7eb-4d9b-97bd-fa2e2ae661a5")
+CLIENT_ID = os.getenv("AZURE_CLIENT_ID", "11a42419-6bd0-4c38-94de-babffa256981")
+
+JWKS_URL = f"https://login.microsoftonline.com/{TENANT_ID}/discovery/v2.0/keys"
+jwks_client = PyJWKClient(JWKS_URL)
+
+def verify_azure_token(credentials: HTTPAuthorizationCredentials | None = Security(security)):
+    """
+    Validation stricte de production (Zero-Trust). Aucun fallback autorisé.
+    1. Validation cryptographique via JWKS Microsoft (RS256, Audience, Issuer, Exp).
+    """
+    if not credentials:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="En-tête d'autorisation manquant. Connexion requise."
+        )
+
+    token = credentials.credentials
+    
+    try:
+        signing_key = jwks_client.get_signing_key_from_jwt(token)
+        valid_issuers = [
+            f"https://login.microsoftonline.com/{TENANT_ID}/v2.0",
+            f"https://sts.windows.net/{TENANT_ID}/"
+        ]
+        payload = jwt.decode(
+            token,
+            signing_key.key,
+            algorithms=["RS256"],
+            audience=[CLIENT_ID, f"api://{CLIENT_ID}"],
+            issuer=valid_issuers,
+            options={
+                "verify_signature": True,
+                "verify_aud": True,
+                "verify_iss": True,
+                "verify_exp": True,
+            }
+        )
+        return payload
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Le jeton Microsoft Entra ID a expiré. Veuillez vous reconnecter."
+        )
+    except (jwt.InvalidAudienceError, jwt.InvalidIssuerError) as e:
+        logger.warning(f"Rejet strict JWKS ({type(e).__name__}): {e}")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Jeton invalide (émetteur ou audience non reconnue)."
+        )
+    except Exception as e:
+        logger.error(f"Rejet de sécurité : {e}")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Jeton invalide, expiré ou falsifié."
+        )
+
+def require_admin_or_manager(payload: dict = Depends(verify_azure_token)):
+    """Contrôle RBAC serveur : Vérifie que l'utilisateur possède les droits d'injection."""
+    roles = payload.get("roles", [])
+    if "Fleet.Admin.All" not in roles and "Fleet.Operations.Manager" not in roles:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, 
+            detail="Privilèges insuffisants. Rôle Administrateur ou Manager requis."
+        )
+    return payload
 # -----------------------------------------------------------------------------
 # Configuration des accès Azure Event Hubs / Microsoft Fabric Eventstream
 # -----------------------------------------------------------------------------
@@ -53,28 +129,32 @@ EVENTHUB_NAME = os.getenv("FABRIC_CONSUMER_EVENTHUB_NAME") or os.getenv(
 )
 CONSUMER_GROUP = os.getenv("FABRIC_CONSUMER_GROUP", "$Default")
 BLOB_CONN_STR = os.getenv("AZURE_STORAGE_CONNECTION_STRING")
-BLOB_CONTAINER = os.getenv("AZURE_STORAGE_CHECKPOINT_CONTAINER", "eventhub-checkpoints")
+BLOB_CONTAINER = os.getenv(
+    "AZURE_STORAGE_CHECKPOINT_CONTAINER", "eventhub-checkpoints"
+)
 
 # -----------------------------------------------------------------------------
-# Moteur TTS Local (Kokoro-82M ONNX - FinOps 0 token)
+# Moteur TTS Local (Piper TTS - Français Natif Siwis / 0 token)
 # -----------------------------------------------------------------------------
-KOKORO_MODEL_PATH = os.getenv("KOKORO_MODEL_PATH", "models/kokoro-v0_19.onnx")
-KOKORO_VOICES_PATH = os.getenv("KOKORO_VOICES_PATH", "models/voices-v1.0.bin")
+PIPER_MODEL_PATH = os.getenv("PIPER_MODEL_PATH", "models/fr_siwis.onnx")
+PIPER_CONFIG_PATH = os.getenv("PIPER_CONFIG_PATH", "models/fr_siwis.onnx.json")
 
-kokoro_tts = None
-if os.path.exists(KOKORO_MODEL_PATH) and os.path.exists(KOKORO_VOICES_PATH):
+piper_voice = None
+if os.path.exists(PIPER_MODEL_PATH) and os.path.exists(PIPER_CONFIG_PATH):
     try:
-        from kokoro_onnx import Kokoro
+        from piper.voice import PiperVoice
 
-        kokoro_tts = Kokoro(KOKORO_MODEL_PATH, KOKORO_VOICES_PATH)
-        print(
-            "🎙️ [TTS LOCAL] Modèle Kokoro-82M ONNX chargé avec succès (voices-v1.0.bin)."
+        piper_voice = PiperVoice.load(
+            PIPER_MODEL_PATH, config_path=PIPER_CONFIG_PATH
         )
-    except Exception as e:  # noqa: BLE001
-        print(f"⚠️ [TTS LOCAL] Erreur lors du chargement de Kokoro : {e}")
+        print(
+            "🎙️ [TTS LOCAL] Moteur Piper (Français natif Siwis) chargé avec succès."
+        )
+    except Exception as e:
+        print(f"⚠️ [TTS LOCAL] Erreur chargement Piper : {e}")
 else:
     print(
-        "ℹ️ [TTS LOCAL] Fichiers modèles absents de models/. Mode fallback navigateur activé."
+        "ℹ️ [TTS LOCAL] Modèles Piper introuvables dans models/. Mode fallback navigateur activé."
     )
 
 
@@ -83,7 +163,7 @@ else:
 # -----------------------------------------------------------------------------
 class HitlResolutionRequest(BaseModel):
     event_id: str
-    choice: str  # "approve" ou "postpone"
+    choice: str  
 
 
 class CustomTruckSimulationRequest(BaseModel):
@@ -105,14 +185,12 @@ class CustomTruckSimulationRequest(BaseModel):
 
 class RbacAssignmentRequest(BaseModel):
     identifier: str
-    entity_type: str  # "USER" ou "GROUP"
+    entity_type: str  
     role: str
 
 
 class LocalTtsRequest(BaseModel):
     text: str
-    voice: str = "ff_siwis"  # Voix française native studio
-    speed: float = 1.0
 
 
 # -----------------------------------------------------------------------------
@@ -133,8 +211,10 @@ class ConnectionManager:
     async def broadcast(self, message: dict):
         for connection in list(self.active_connections):
             try:
-                await connection.send_text(json.dumps(message, ensure_ascii=False))
-            except Exception:  # noqa: BLE001
+                await connection.send_text(
+                    json.dumps(message, ensure_ascii=False)
+                )
+            except Exception: 
                 self.disconnect(connection)
 
 
@@ -146,23 +226,39 @@ manager = ConnectionManager()
 # -----------------------------------------------------------------------------
 async def run_multi_agent_arbitration(data: dict) -> dict:
     voice_transcript = (
-        data.get("driver_voice_transcript") or data.get("DriverVoiceTranscript") or ""
+        data.get("driver_voice_transcript")
+        or data.get("DriverVoiceTranscript")
+        or ""
     )
     warehouse_note = (
-        data.get("warehouse_text_note") or data.get("WarehouseTextNote") or ""
+        data.get("warehouse_text_note")
+        or data.get("WarehouseTextNote")
+        or ""
     )
     priority = int(data.get("priority") or data.get("Priority") or 1)
-    cargo = data.get("cargo_type") or data.get("CargoType") or "Marchandise standard"
-    token = data.get("driver_token") or data.get("DriverToken") or "DRV-UNKNOWN"
+    cargo = (
+        data.get("cargo_type")
+        or data.get("CargoType")
+        or "Marchandise standard"
+    )
+    token = (
+        data.get("driver_token")
+        or data.get("DriverToken")
+        or "DRV-UNKNOWN"
+    )
 
     initial_state = {
         "truck_id": data.get("truck_id") or data.get("TruckId", "INCONNU"),
         "license_plate": data.get("license_plate")
         or data.get("LicensePlate", "XX-000-XX"),
         "driver_token": token,
-        "delay_minutes": int(data.get("delay_minutes") or data.get("DelayMinutes", 0)),
-        "current_axis": data.get("axis") or data.get("CurrentAxis", "Axe standard"),
-        "warehouse_id": data.get("warehouse_id") or data.get("WarehouseId", "WH-LIL"),
+        "delay_minutes": int(
+            data.get("delay_minutes") or data.get("DelayMinutes", 0)
+        ),
+        "current_axis": data.get("axis")
+        or data.get("CurrentAxis", "Axe standard"),
+        "warehouse_id": data.get("warehouse_id")
+        or data.get("WarehouseId", "WH-LIL"),
         "incident_reason": data.get("incident_reason")
         or data.get("IncidentReason", "Trafic nominal"),
         "priority": priority,
@@ -193,15 +289,19 @@ async def run_multi_agent_arbitration(data: dict) -> dict:
         return {
             "cost": cost,
             "requires_hitl": bool(final_state.get("requires_hitl", False)),
-            "decision": final_state.get("arbitration_summary", "Arbitrage finalisé."),
+            "decision": final_state.get(
+                "arbitration_summary", "Arbitrage finalisé."
+            ),
             "rse_status": final_state.get("rse_status"),
             "dock_status": dock_info,
-            "model_name": final_state.get("model_name", "Filtre local (0 token)"),
+            "model_name": final_state.get(
+                "model_name", "Filtre local (0 token)"
+            ),
             "prompt_tokens": int(final_state.get("prompt_tokens", 0)),
             "completion_tokens": int(final_state.get("completion_tokens", 0)),
             "total_tokens": int(final_state.get("total_tokens", 0)),
         }
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"❌ Erreur LangGraph : {e}")
         return {
             "cost": 0.0,
@@ -236,25 +336,38 @@ async def on_event(partition_context, event):
 
     delay = int(data.get("delay_minutes") or data.get("DelayMinutes", 0))
     truck_id = data.get("truck_id") or data.get("TruckId", "INCONNU")
-    license_plate = data.get("license_plate") or data.get("LicensePlate", "XX-000-XX")
-    driver_token = data.get("driver_token") or data.get("DriverToken", "DRV-INDET")
+    license_plate = data.get("license_plate") or data.get(
+        "LicensePlate", "XX-000-XX"
+    )
+    driver_token = data.get("driver_token") or data.get(
+        "DriverToken", "DRV-INDET"
+    )
     axis = data.get("axis") or data.get("CurrentAxis", "--")
     incident = data.get("incident_reason") or data.get(
         "IncidentReason", "Trafic nominal"
     )
     priority = int(data.get("priority") or data.get("Priority") or 1)
-    cargo = data.get("cargo_type") or data.get("CargoType") or "Marchandise standard"
+    cargo = (
+        data.get("cargo_type")
+        or data.get("CargoType")
+        or "Marchandise standard"
+    )
     latitude = float(data.get("latitude") or data.get("Latitude") or 46.6033)
     longitude = float(data.get("longitude") or data.get("Longitude") or 1.8883)
     eta_initial = data.get("initial_eta") or data.get("InitialEta", "--:--")
     delayed_eta = data.get("delayed_eta") or data.get("DelayedEta", "--:--")
     voice_transcript = (
-        data.get("driver_voice_transcript") or data.get("DriverVoiceTranscript") or ""
+        data.get("driver_voice_transcript")
+        or data.get("DriverVoiceTranscript")
+        or ""
     )
     warehouse_note = (
-        data.get("warehouse_text_note") or data.get("WarehouseTextNote") or ""
+        data.get("warehouse_text_note")
+        or data.get("WarehouseTextNote")
+        or ""
     )
-    now_str = datetime.now().strftime("%H:%M:%S")
+    
+    now_str = datetime.now().isoformat()
 
     event_id = f"EVT-{truck_id}-P{pid}-{seq_num}"
 
@@ -292,25 +405,37 @@ async def on_event(partition_context, event):
     }
 
     if delay > 0 or voice_transcript or priority == 3:
-        arbitration = await run_multi_agent_arbitration(data)
-        payload["cost"] = arbitration["cost"]
-        payload["requires_hitl"] = arbitration["requires_hitl"]
-        payload["decision"] = arbitration["decision"]
-        payload["rse_status"] = arbitration["rse_status"]
-        payload["dock_status"] = arbitration["dock_status"]
-        payload["model_name"] = arbitration["model_name"]
-        payload["prompt_tokens"] = arbitration["prompt_tokens"]
-        payload["completion_tokens"] = arbitration["completion_tokens"]
-        payload["total_tokens"] = arbitration["total_tokens"]
+        try:
+            arbitration = await asyncio.wait_for(run_multi_agent_arbitration(data), timeout=15.0)
+        except asyncio.TimeoutError:
+            print(f"⚠️ [TIMEOUT] Arbitrage cloud bloqué pour {truck_id}.")
+            arbitration = {
+                "cost": 0.0, "requires_hitl": True,
+                "decision": "Alerte système : Temps de réponse cloud dépassé.",
+                "rse_status": None, "dock_status": None, "model_name": "Timeout",
+                "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0,
+            }
+        
+        payload["cost"] = arbitration.get("cost", 0.0)
+        payload["requires_hitl"] = arbitration.get("requires_hitl", True)
+        payload["decision"] = arbitration.get("decision", "Erreur d'arbitrage")
+        payload["rse_status"] = arbitration.get("rse_status")
+        payload["dock_status"] = arbitration.get("dock_status")
+        payload["model_name"] = arbitration.get("model_name", "Timeout")
+        payload["prompt_tokens"] = arbitration.get("prompt_tokens", 0)
+        payload["completion_tokens"] = arbitration.get("completion_tokens", 0)
+        payload["total_tokens"] = arbitration.get("total_tokens", 0)
 
     if payload["requires_hitl"]:
         await asyncio.to_thread(save_hitl_dossier, event_id, truck_id, payload)
 
-    await asyncio.to_thread(save_partition_checkpoint, pid, seq_num, str(event.offset))
+    await asyncio.to_thread(
+        save_partition_checkpoint, pid, seq_num, str(event.offset)
+    )
     if BLOB_CONN_STR:
         try:
             await partition_context.update_checkpoint(event)
-        except Exception as chk_err:  # noqa: BLE001
+        except Exception as chk_err:
             print(f"⚠️ Échec mise à jour checkpoint: {chk_err}")
 
     await manager.broadcast(payload)
@@ -338,6 +463,9 @@ async def fabric_listener_task():
         print("⚠️ Aucune chaîne de connexion Fabric trouvée. Écoute désactivée.")
         return
 
+    print(f"🔄 Initialisation de la connexion AMQP vers Event Hub: {EVENTHUB_NAME}")
+    print(f"🔄 Groupe de consommateurs (Consumer Group): {CONSUMER_GROUP}")
+
     while True:
         try:
             checkpoint_store = None
@@ -346,11 +474,13 @@ async def fabric_listener_task():
                     from azure.eventhub.extensions.checkpointstoreblobaio import (
                         BlobCheckpointStore,
                     )
-
-                    checkpoint_store = BlobCheckpointStore.from_connection_string(
-                        BLOB_CONN_STR, BLOB_CONTAINER
+                    checkpoint_store = (
+                        BlobCheckpointStore.from_connection_string(
+                            BLOB_CONN_STR, BLOB_CONTAINER
+                        )
                     )
-                except Exception as store_err:  # noqa: BLE001
+                    print("✅ Checkpoint Store (Blob) configuré.")
+                except Exception as store_err:
                     print(
                         f"ℹ️ Blob checkpoint non configuré, mode in-memory: {store_err}"
                     )
@@ -361,24 +491,32 @@ async def fabric_listener_task():
                 eventhub_name=EVENTHUB_NAME,
                 checkpoint_store=checkpoint_store,
             )
+            
             async with client:
                 partitions = await client.get_partition_ids()
+                print(f"📡 Connecté ! Écoute active sur {len(partitions)} partition(s).")
+                
                 tasks = []
                 for p in partitions:
                     props = await client.get_partition_properties(p)
                     last_seq = props["last_enqueued_sequence_number"]
                     is_empty = props["is_empty"]
-                    saved_seq = await asyncio.to_thread(get_partition_checkpoint, p)
+                    saved_seq = await asyncio.to_thread(
+                        get_partition_checkpoint, p
+                    )
 
                     if saved_seq is not None and saved_seq >= 0:
                         start_pos = saved_seq
                         inclusive = False
+                        print(f"   ↳ Partition {p} : Reprise au checkpoint {start_pos}")
                     elif not is_empty and last_seq >= 0:
                         start_pos = max(0, last_seq)
                         inclusive = True
+                        print(f"   ↳ Partition {p} : Démarrage à la fin du flux (seq {start_pos})")
                     else:
                         start_pos = "-1"
                         inclusive = False
+                        print(f"   ↳ Partition {p} : Flux vide ou initialisation standard.")
 
                     tasks.append(
                         asyncio.create_task(
@@ -394,10 +532,12 @@ async def fabric_listener_task():
                         )
                     )
                 await asyncio.gather(*tasks)
+                
         except asyncio.CancelledError:
+            print("🛑 Tâche d'écoute AMQP annulée proprement.")
             break
-        except Exception as e:  # noqa: BLE001
-            print(f"❌ ERREUR AMQP FABRIC : {type(e).__name__} -> {e}")
+        except Exception as e:
+            print(f"❌ ERREUR AMQP FABRIC (Tentative de reconnexion dans 5s) : {type(e).__name__} -> {e}")
             await asyncio.sleep(5)
 
 
@@ -416,7 +556,6 @@ app = FastAPI(
     title="Tour de Contrôle Logistique - Enterprise Edition", lifespan=lifespan
 )
 
-# Configuration CORS sécurisée et explicite
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -429,18 +568,19 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.mount("/css", StaticFiles(directory="css"), name="css")
+app.mount("/js", StaticFiles(directory="js"), name="js")
 
 # -----------------------------------------------------------------------------
 # Endpoints REST & Configuration Publique
 # -----------------------------------------------------------------------------
 @app.get("/")
 def get_dashboard():
-    return FileResponse("tour_de_controle_live_agent.html")
+    return FileResponse("index.html")
 
 
 @app.get("/api/config")
 def get_public_config():
-    """Expose les variables Azure publiques pour l'authentification MSAL.js."""
     return JSONResponse(
         {
             "azure_client_id": os.getenv(
@@ -467,84 +607,48 @@ async def get_hitl_history_endpoint():
 
 @app.get("/api/usage/history")
 async def get_usage_history_endpoint():
-    """Retourne l'ensemble des consommations de tokens historisées."""
-    resolutions = await asyncio.to_thread(get_last_100_resolutions)
-    pending = await asyncio.to_thread(get_pending_hitl_dossiers)
-
-    usage_list = []
-
-    # 1. Extraction depuis les dossiers résolus
-    for item in resolutions:
-        usage_list.append(
-            {
-                "timestamp": item.get("resolved_at", "--:--:--"),
-                "iso_time": item.get("timestamp", ""),
-                "truck_id": item.get("truck_id", "--"),
-                "model_name": item.get(
-                    "model_name", "gpt-5-mini-Agent-arbitrage-auditor"
-                ),
-                "prompt_tokens": int(item.get("prompt_tokens", 530)),
-                "completion_tokens": int(item.get("completion_tokens", 850)),
-                "total_tokens": int(item.get("total_tokens", 1380)),
-                "requires_hitl": True,
-            }
-        )
-
-    # 2. Extraction depuis les dossiers en attente
-    for p in pending:
-        usage_list.append(
-            {
-                "timestamp": p.get("timestamp", "--:--:--"),
-                "iso_time": p.get("iso_time", ""),
-                "truck_id": p.get("truck_id", "--"),
-                "model_name": p.get("model_name", "gpt-5-mini-Agent-arbitrage-auditor"),
-                "prompt_tokens": int(p.get("prompt_tokens", 534)),
-                "completion_tokens": int(p.get("completion_tokens", 940)),
-                "total_tokens": int(p.get("total_tokens", 1474)),
-                "requires_hitl": bool(p.get("requires_hitl", True)),
-            }
-        )
-
+    usage_list = await asyncio.to_thread(get_token_usage_history)
     return JSONResponse(usage_list)
 
 
 @app.post("/api/tts")
 async def local_tts_endpoint(req: LocalTtsRequest):
-    """Génère un flux audio WAV local via Kokoro-82M (0 token)."""
-    if not kokoro_tts:
+    if not piper_voice:
         return JSONResponse(
-            {
-                "error": "Kokoro TTS non initialisé (vérifiez models/kokoro-v0_19.onnx et models/voices.bin)."
-            },
+            {"error": "Modèle vocal Piper non initialisé (vérifiez models/fr_siwis.onnx)."},
             status_code=503,
         )
 
     try:
-
         def _synthesize():
-            samples, sample_rate = kokoro_tts.create(
-                text=req.text, voice=req.voice, speed=req.speed, lang="fr-fr"
-            )
             buffer = io.BytesIO()
-            sf.write(buffer, samples, sample_rate, format="WAV")
+            with wave.open(buffer, "wb") as wav_file:
+                wav_file.setnchannels(1)
+                wav_file.setsampwidth(2)
+                wav_file.setframerate(piper_voice.config.sample_rate)
+                piper_voice.synthesize(req.text, wav_file)
+            
             buffer.seek(0)
             return buffer.read()
 
         audio_bytes = await asyncio.to_thread(_synthesize)
         return Response(content=audio_bytes, media_type="audio/wav")
-
-    except Exception as err:  # noqa: BLE001
-        logger.error(f"Erreur synthèse locale Kokoro : {err}")
+    except Exception as err:
+        logger.error(f"Erreur synthèse vocale Piper : {err}")
         return JSONResponse({"error": str(err)}, status_code=500)
 
 
 @app.post("/api/hitl/resolve")
 async def resolve_hitl_endpoint(req: HitlResolutionRequest):
-    dossier = await asyncio.to_thread(resolve_hitl_dossier, req.event_id, req.choice)
+    dossier = await asyncio.to_thread(
+        resolve_hitl_dossier, req.event_id, req.choice
+    )
     if not dossier:
         return JSONResponse({"status": "not_found"}, status_code=404)
 
-    decision_label = "HUMAN_APPROVED" if req.choice == "approve" else "HUMAN_POSTPONED"
+    decision_label = (
+        "HUMAN_APPROVED" if req.choice == "approve" else "HUMAN_POSTPONED"
+    )
     operator_note = (
         f"[VALIDATION EXPLOITANT : SURCOÛT {dossier.get('cost', 0)} € ACCEPTÉ] Quai réouvert."
         if req.choice == "approve"
@@ -567,7 +671,12 @@ async def resolve_hitl_endpoint(req: HitlResolutionRequest):
 
 
 @app.post("/api/simulate/custom-truck")
-async def simulate_custom_truck_endpoint(req: CustomTruckSimulationRequest):
+async def simulate_custom_truck_endpoint(
+    req: CustomTruckSimulationRequest,
+    user: dict = Depends(verify_azure_token)
+):
+    print(f"🔒 Injection certifiée par : {user.get('preferred_username') or user.get('name') or user.get('sub') or 'Admin'}")
+    
     data = req.model_dump() if hasattr(req, "model_dump") else req.dict()
     data["TruckId"] = data["truck_id"]
     data["LicensePlate"] = data.get("license_plate", "XX-000-XX")
@@ -581,8 +690,8 @@ async def simulate_custom_truck_endpoint(req: CustomTruckSimulationRequest):
     data["Longitude"] = data["longitude"]
     data["DriverVoiceTranscript"] = data["driver_voice_transcript"]
     data["WarehouseTextNote"] = data["warehouse_text_note"]
-
-    now_str = datetime.now().strftime("%H:%M:%S")
+    
+    now_str = datetime.now().isoformat()
     event_id = f"EVT-{req.truck_id}-{int(datetime.now().timestamp())}"
 
     payload = {
@@ -637,18 +746,20 @@ async def simulate_custom_truck_endpoint(req: CustomTruckSimulationRequest):
 # -----------------------------------------------------------------------------
 @app.get("/api/admin/roles")
 async def get_roles_endpoint():
-    """Récupère l'intégralité des affectations RBAC persistées en base SQLite."""
     assignments = await asyncio.to_thread(get_all_rbac_assignments)
     return JSONResponse(assignments)
 
 
 @app.post("/api/admin/roles")
 async def save_role_endpoint(req: RbacAssignmentRequest):
-    """Assigne un rôle à un utilisateur ou à un groupe de sécurité."""
     identifier = req.identifier.strip().lower()
     current_list = await asyncio.to_thread(get_all_rbac_assignments)
     existing = next(
-        (item for item in current_list if item["identifier"].lower() == identifier),
+        (
+            item
+            for item in current_list
+            if item["identifier"].lower() == identifier
+        ),
         None,
     )
 
@@ -656,13 +767,16 @@ async def save_role_endpoint(req: RbacAssignmentRequest):
     if req.role not in roles:
         roles.append(req.role)
 
-    await asyncio.to_thread(save_rbac_assignment, identifier, req.entity_type, roles)
-    return JSONResponse({"status": "ok", "identifier": identifier, "roles": roles})
+    await asyncio.to_thread(
+        save_rbac_assignment, identifier, req.entity_type, roles
+    )
+    return JSONResponse(
+        {"status": "ok", "identifier": identifier, "roles": roles}
+    )
 
 
 @app.delete("/api/admin/roles/{identifier}")
 async def delete_role_endpoint(identifier: str):
-    """Révoque tous les rôles affectés à un utilisateur ou groupe."""
     clean_identifier = unquote(identifier).strip().lower()
     success = await asyncio.to_thread(delete_rbac_assignment, clean_identifier)
     if not success:

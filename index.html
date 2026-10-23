@@ -1,0 +1,1150 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tour de Contrôle - Agent IA Transport en Temps Réel</title>
+
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚛</text></svg>">
+  
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@2.38.3/lib/msal-browser.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body class="text-slate-800 min-h-screen flex selection:bg-cyan-100 selection:text-cyan-900 overflow-x-hidden">
+
+  <aside class="w-64 lg:w-72 bg-white/95 backdrop-blur-md border-r border-slate-200 flex flex-col justify-between shrink-0 h-screen sticky top-0 z-50 p-4 shadow-sm">
+    <div class="space-y-4 overflow-y-auto hidden-scrollbar pb-4">
+      <div class="flex items-center gap-3 pb-3 border-b border-slate-100 group">
+        <div id="company-logo-container" title="Cliquer pour configurer le logo et le titre" class="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center shadow-sm shrink-0 overflow-hidden cursor-pointer hover:ring-2 hover:ring-cyan-400 transition-all p-1">
+          <i id="company-default-icon" class="fa-solid fa-truck text-cyan-600 text-base"></i>
+          <img id="company-custom-logo" src="" alt="Logo" class="w-full h-full object-contain hidden" />
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center justify-between">
+            <h1 id="company-title" title="Cliquer pour renommer" class="text-sm font-bold text-slate-900 tracking-tight truncate cursor-pointer hover:text-cyan-600 transition-colors">Tour de Contrôle</h1>
+            <button id="company-edit-btn" type="button" class="opacity-0 group-hover:opacity-100 text-[10px] text-slate-400 hover:text-slate-600 transition-opacity p-0.5" title="Personnaliser la marque"><i class="fa-solid fa-pen"></i></button>
+          </div>
+          <div class="flex items-center gap-1.5 mt-0.5">
+            <span id="connection-status-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <span id="badge-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping"></span><span id="badge-text">Fabric Live</span>
+            </span>
+            <span class="text-[10px] text-slate-400 font-mono">P0-P3</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="auth-profile-box" class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2 min-w-0">
+            <i id="user-avatar-icon" class="fa-solid fa-question text-xl"></i>
+            <div class="min-w-0">
+              <div id="user-name" class="font-bold text-slate-800 text-[11px] truncate">Non connecté</div>
+              <div id="user-role-badge" class="text-[9px] mono text-slate-500 truncate">Mode Invité</div>
+            </div>
+          </div>
+          <button id="auth-action-btn" type="button" class="px-2 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold transition cursor-pointer shadow-sm">Connexion</button>
+        </div>
+        <button id="btn-stop-simulation" data-action="stop-simulation" class="w-full py-1.5 rounded-lg bg-amber-100 text-amber-700 hover:bg-amber-200 font-bold text-[10px] hidden border border-amber-300 transition shadow-sm cursor-pointer">
+          <i class="fa-solid fa-eye-slash mr-1 pointer-events-none"></i> Arrêter la simulation
+        </button>
+      </div>
+
+      <nav class="space-y-1">
+        <div class="text-[10px] uppercase font-bold text-slate-400 px-2 tracking-wider mb-2">Navigation Principale</div>
+        <button id="tab-dashboard-btn" type="button" class="nav-tab-btn w-full px-3 py-2.5 rounded-xl text-xs font-semibold bg-cyan-600 text-white transition flex items-center justify-between cursor-pointer shadow-sm" data-target="dashboard"><span class="flex items-center gap-2.5"><i class="fa-solid fa-table-columns text-sm"></i><span>Tour de Contrôle</span></span><i class="fa-solid fa-chevron-right text-[10px] opacity-75"></i></button>
+        <button id="tab-fullscreen-map-btn" type="button" class="nav-tab-btn w-full px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition flex items-center justify-between cursor-pointer" data-target="fullscreen-map"><span class="flex items-center gap-2.5"><i class="fa-solid fa-earth-europe text-cyan-600 text-sm"></i><span>Carte Plein Écran</span></span><i class="fa-solid fa-chevron-right text-[10px] opacity-40"></i></button>
+        <button id="tab-hitl-btn" type="button" class="nav-tab-btn w-full px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition flex items-center justify-between cursor-pointer" data-target="hitl"><span class="flex items-center gap-2.5"><i class="fa-solid fa-bars-progress text-emerald-600 text-sm"></i><span>Arbitrages &amp; Suivi</span></span><span id="nav-hitl-badge" class="mono text-[10px] px-1.5 py-0.2 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-bold">0</span></button>
+        <button id="tab-history-btn" type="button" class="nav-tab-btn w-full px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition flex items-center justify-between cursor-pointer" data-target="history"><span class="flex items-center gap-2.5"><i class="fa-solid fa-clock-rotate-left text-blue-600 text-sm"></i><span>Historique &amp; Coûts</span></span><span id="nav-history-badge" class="mono text-[10px] px-1.5 py-0.2 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-bold">0</span></button>
+        <button id="tab-fleet-manager-btn" type="button" class="nav-tab-btn w-full px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-cyan-50/50 transition flex items-center justify-between cursor-pointer" data-target="fleet-manager"><span class="flex items-center gap-2.5"><i class="fa-solid fa-truck-ramp-box text-cyan-600 text-sm"></i><span>Gestion Flotte &amp; Parc</span></span><span id="nav-fleet-count" class="mono text-[10px] px-1.5 py-0.2 rounded-full bg-cyan-50 text-cyan-700 border border-cyan-200 font-bold">0</span></button>
+        <button id="tab-rules-btn" type="button" class="nav-tab-btn w-full px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition flex items-center justify-between cursor-pointer" data-target="rules"><span class="flex items-center gap-2.5"><i class="fa-solid fa-scale-balanced text-indigo-600 text-sm"></i><span>Règles &amp; Paramètres</span></span><i class="fa-solid fa-chevron-right text-[10px] opacity-40"></i></button>
+        <button id="tab-admin-roles-btn" type="button" class="nav-tab-btn w-full px-3 py-2.5 rounded-xl text-xs font-semibold text-rose-700 bg-rose-50/70 hover:bg-rose-100 border border-rose-200 transition flex items-center justify-between cursor-pointer hidden" data-target="admin-roles"><span class="flex items-center gap-2.5"><i class="fa-solid fa-user-shield text-rose-600 text-sm"></i><span>Droits &amp; Administration</span></span><span class="mono text-[9px] px-1.5 py-0.5 rounded bg-rose-600 text-white font-bold">ADMIN</span></button>
+        <button id="tab-usage-btn" type="button" class="nav-tab-btn w-full px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition flex items-center justify-between cursor-pointer" data-target="usage"><span class="flex items-center gap-2.5"><i class="fa-solid fa-coins text-amber-600 text-sm"></i><span>Usage IA &amp; Tokens</span></span><i class="fa-solid fa-chevron-right text-[10px] opacity-40"></i></button>
+        <button id="tab-simulator-btn" type="button" class="nav-tab-btn w-full px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-emerald-50/50 transition flex items-center justify-between cursor-pointer" data-target="simulator"><span class="flex items-center gap-2.5"><i class="fa-solid fa-microphone-lines text-emerald-600 text-sm"></i><span>Simuler Mon Camion</span></span><i class="fa-solid fa-chevron-right text-[10px] opacity-40"></i></button>
+      </nav>
+    </div>
+
+    <div id="websocket-admin-block" class="mt-4 pt-4 border-t border-slate-100 shrink-0" style="display: none;">
+      <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 mb-3 text-xs space-y-1">
+        <div class="flex justify-between items-center text-slate-500"><span>WebSocket :</span><span id="ws-status" class="mono font-bold text-emerald-600">Connecté (Live)</span></div>
+        <div class="text-[9px] text-slate-400 font-mono truncate">Hub: Event Hubs P0..P3</div>
+      </div>
+      <div class="flex gap-2">
+        <button id="pause-btn" class="flex-1 py-1.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-700 font-bold text-[10px] hover:bg-amber-100 transition"><i class="fa-solid fa-pause mr-1"></i> <span id="pause-label">Pause</span></button>
+        <button id="btn-reconnect-ws" class="flex-1 py-1.5 rounded-lg border border-cyan-200 bg-cyan-50 text-cyan-700 font-bold text-[10px] hover:bg-cyan-100 transition"><i class="fa-solid fa-arrows-rotate mr-1"></i> Relance</button>
+      </div>
+    </div>
+  </aside>
+
+  <div class="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto custom-scroll">
+
+    <!-- KPI GLOBAL -->
+    <div class="border-b border-slate-200 bg-white/80 backdrop-blur sticky top-0 z-40 px-6 py-2.5 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
+        <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-cyan-500"></span><span class="text-slate-500">Événements reçus :</span><span id="total-events-count" class="font-bold text-slate-900 mono">0</span></div>
+        <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span><span class="text-slate-500">Résolus auto :</span><span id="auto-resolved-count" class="font-bold text-emerald-600 mono">0</span></div>
+        <div id="kpi-hitl-btn" class="flex items-center gap-2 cursor-pointer"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span><span class="text-slate-500">HITL en attente :</span><span id="human-arbitrage-count" class="font-bold text-rose-600 mono">0</span></div>
+        <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-indigo-500"></span><span class="text-slate-500">Tokens consommés :</span><span id="kpi-total-tokens" class="font-bold text-indigo-700 mono">0</span></div>
+      </div>
+    </div>
+
+    <!-- VUE 1 : TOUR DE CONTRÔLE PRINCIPALE -->
+    <main id="view-dashboard" class="p-6 flex-1 w-full space-y-4">
+      <section class="p-3.5 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col md:flex-row items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 w-full md:w-auto">
+          <div class="w-8 h-8 rounded-lg bg-cyan-50 border border-cyan-200 flex items-center justify-center text-cyan-700 shrink-0"><i class="fa-solid fa-filter"></i></div>
+          <div><h2 class="text-xs font-bold text-slate-900 uppercase">Filtres Flotte &amp; Carte</h2><p class="text-[11px] text-slate-500">Filtrage dynamique GPS et affichage</p></div>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 w-full md:w-auto text-xs">
+          <div class="flex items-center gap-1.5"><label for="dash-limit-filter" class="text-slate-600 font-medium whitespace-nowrap"><i class="fa-solid fa-list-ol text-cyan-600"></i> Affichage :</label>
+            <select id="dash-limit-filter" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-800 font-medium outline-none">
+              <option value="ALL">Full (Tous)</option>
+              <option value="20">20 derniers</option>
+              <option value="40">40 derniers</option>
+              <option value="100">100 derniers</option>
+            </select>
+          </div>
+          <div class="flex items-center gap-1.5"><label for="dash-cargo-filter" class="text-slate-600 font-medium whitespace-nowrap">Fret :</label><select id="dash-cargo-filter" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none"><option value="ALL">Tous les frets</option></select></div>
+          <div class="flex items-center gap-1.5"><label for="dash-search-input" class="text-slate-600 font-medium whitespace-nowrap">Recherche :</label><input type="text" id="dash-search-input" placeholder="Ex: TRUCK-01, AB-123..." class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 w-44 font-mono outline-none" /></div>
+          <button id="btn-reset-dash-filters" type="button" class="px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-600 font-semibold cursor-pointer border border-slate-200"><i class="fa-solid fa-arrow-rotate-left"></i></button>
+        </div>
+      </section>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 h-[calc(100vh-190px)] min-h-[500px]">
+        <div id="col-left-main" class="lg:col-span-7 flex flex-col space-y-4 h-full">
+          <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3 shrink-0">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-cyan-500 animate-pulse"></span>
+                <h2 class="text-xs font-bold text-slate-900 uppercase">Dernier Signal Reçu</h2>
+              </div>
+              <span id="current-badge" class="mono text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">En écoute du Hub...</span>
+            </div>
+            <div id="active-event-card" class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 italic">En attente de messages...</div>
+          </section>
+
+          <section class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2 flex flex-col flex-1 min-h-0">
+            <div class="flex items-center justify-between shrink-0">
+              <div class="flex items-center gap-2">
+                <i class="fa-solid fa-map-location-dot text-cyan-600 text-sm"></i>
+                <h3 class="text-xs font-bold text-slate-900 uppercase">Positionnement GPS en Temps Réel</h3>
+              </div>
+              <div class="flex items-center gap-2">
+                <button id="btn-reset-dash-map" type="button" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer text-[10px] transition shadow-sm flex items-center gap-1">
+                  <i class="fa-solid fa-crosshairs text-cyan-600 text-[10px]"></i>
+                  <span>Centrer</span>
+                </button>
+                <select id="map-style-dash" class="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-[10px] text-slate-600 outline-none cursor-pointer shadow-sm">
+                  <option value="light">Fond Clair (Épuré)</option>
+                  <option value="dark">Fond Sombre (Nuit)</option>
+                  <option value="street">Fond Détaillé (Routes)</option>
+                </select>
+              </div>
+            </div>
+            <div id="fleet-map" class="w-full h-full rounded-xl overflow-hidden border border-slate-200 shadow-inner bg-slate-100 flex-1"></div>
+          </section>
+        </div>
+
+        <div class="lg:col-span-5 flex flex-col space-y-3 h-full min-h-0">
+          <div class="flex justify-end shrink-0">
+            <div class="inline-flex bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-[10px] font-bold shadow-inner">
+              <button id="btn-view-fleet" class="px-3 py-1 rounded-md text-slate-500 hover:text-slate-800 transition-colors cursor-pointer">Flotte</button>
+              <button id="btn-view-split" class="px-3 py-1 rounded-md bg-white shadow text-cyan-700 transition-colors cursor-pointer">Mixte</button>
+              <button id="btn-view-logs" class="px-3 py-1 rounded-md text-slate-500 hover:text-slate-800 transition-colors cursor-pointer">Journal</button>
+            </div>
+          </div>
+
+          <section id="section-fleet" class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2 flex flex-col flex-1 min-h-0 transition-all duration-300">
+            <div class="flex items-center justify-between shrink-0">
+              <h3 class="text-xs font-bold text-slate-700 uppercase flex items-center gap-2">
+                <i class="fa-solid fa-truck-moving text-indigo-600"></i> État de la Flotte (<span id="fleet-visible-count">0</span>)
+              </h3>
+              <div class="flex items-center gap-2 text-[10px] mono">
+                <span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold" id="kpi-p3-count">0 P3</span>
+                <span class="px-1.5 py-0.5 rounded bg-cyan-50 text-cyan-700 border border-cyan-200" id="kpi-stream-count">0 Stream</span>
+              </div>
+            </div>
+            <div id="fleet-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs overflow-y-auto custom-scroll pr-1 flex-1 min-h-0 content-start">
+              <div class="col-span-full p-4 rounded-xl bg-slate-50 border border-slate-200 text-center text-slate-400 italic">En attente de détection...</div>
+            </div>
+          </section>
+
+          <section id="section-logs" class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2 flex flex-col flex-1 min-h-0 transition-all duration-300">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-2 shrink-0">
+              <h3 class="text-xs font-bold text-slate-700 uppercase flex items-center gap-2">
+                <i class="fa-solid fa-terminal text-cyan-600"></i> Journal d'Activité
+              </h3>
+              <button id="btn-clear-logs" type="button" class="text-[10px] text-slate-400 hover:text-slate-600 cursor-pointer">Effacer</button>
+            </div>
+            <div id="logs-container" class="space-y-2 overflow-y-auto flex-1 pr-1 custom-scroll text-xs min-h-0"></div>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <!-- VUE 2 : CARTE PLEIN ÉCRAN -->
+    <main id="view-fullscreen-map" class="p-6 flex-1 w-full space-y-3 hidden flex-col">
+      <div class="p-3.5 rounded-2xl bg-white border border-slate-200 flex flex-col lg:flex-row items-center justify-between gap-3 shadow-sm relative z-[2000]">
+        <div class="flex items-center gap-3"><i class="fa-solid fa-crosshairs text-cyan-600"></i><span class="text-xs font-bold text-slate-900 uppercase">Supervision Plein Écran</span></div>
+        <div class="flex flex-wrap items-center gap-2.5 text-xs">
+          <select id="fs-limit-filter" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none">
+            <option value="ALL">Full</option>
+            <option value="20">20 derniers</option>
+            <option value="40">40 derniers</option>
+            <option value="100">100 derniers</option>
+          </select>
+          <select id="fs-cargo-filter" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5"><option value="ALL">Tous les frets</option></select>
+          <input type="text" id="fs-name-search" placeholder="Recherche..." class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 w-36 font-mono outline-none" />
+          <select id="fs-truck-select" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 w-40 font-mono font-bold outline-none"><option value="ALL">-- Tous les véhicules --</option></select>
+          <select id="fs-map-style" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none cursor-pointer shadow-sm">
+            <option value="light">Fond Clair</option>
+            <option value="dark">Fond Sombre</option>
+            <option value="street">Fond Détaillé</option>
+          </select>
+          <button id="btn-reset-fs-map" type="button" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 font-semibold cursor-pointer">Centrer France</button>
+        </div>
+      </div>
+      <div class="relative w-full h-[calc(100vh-140px)] min-h-[560px] rounded-2xl overflow-hidden border border-slate-200 bg-slate-100">
+        <div id="fullscreen-fleet-map" class="w-full h-full"></div>
+        <div id="fs-truck-card" class="absolute bottom-4 left-4 z-[1000] p-4 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200 shadow-xl max-w-sm w-full space-y-2.5 hidden text-xs transition-all">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+            <div class="flex items-center gap-2">
+              <span id="fs-card-id" class="font-bold text-slate-900 text-sm mono">TRUCK</span>
+              <span id="fs-card-plate" class="text-slate-500 font-mono text-[10px] border border-slate-200 px-1 rounded ml-1 bg-slate-50">XX-000-XX</span>
+              <span id="fs-card-badge"></span>
+            </div>
+            <button id="btn-close-fs-card" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <div class="space-y-1 text-slate-600">
+            <div><span class="text-slate-400">Conducteur :</span> <span id="fs-card-driver" class="mono text-cyan-700 font-bold"></span></div>
+            <div><span class="text-slate-400">Axe :</span> <span id="fs-card-axis" class="font-medium text-slate-800"></span></div>
+            <div><span class="text-slate-400">Fret :</span> <span id="fs-card-cargo" class="text-cyan-800 italic"></span></div>
+            <div class="flex justify-between pt-1 border-t border-slate-100"><span><span class="text-slate-400">Retard :</span> <strong id="fs-card-delay" class="text-amber-600 mono"></strong></span><span><span class="text-slate-400">Coût :</span> <strong id="fs-card-cost" class="text-rose-600 mono"></strong></span></div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- VUE 3 : ARBITRAGES HITL AVEC CARTE DÉDIÉE, FILTRES COMPLETS & TRI -->
+    <main id="view-hitl" class="p-6 flex-1 w-full space-y-4 hidden flex-col">
+      <div class="p-4 rounded-2xl bg-white border border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between shadow-sm gap-4 shrink-0">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">File d'Attente HITL &amp; Arbitrage</h2>
+          <p class="text-xs text-slate-500">Visualisation cartographique, filtrage multicritère et intervention humaine en temps réel.</p>
+        </div>
+        <div class="flex items-center gap-4">
+          <div class="text-right">
+            <span class="text-[10px] uppercase font-bold text-slate-400 block">Dossiers affichés</span>
+            <span id="hitl-filtered-count" class="mono text-sm font-bold text-cyan-700">0 / 0</span>
+          </div>
+          <div class="text-right border-l border-slate-200 pl-4">
+            <span class="text-[10px] uppercase font-bold text-slate-400 block">Enjeu Financier</span>
+            <div class="mono text-lg font-bold text-rose-600" id="hitl-total-cost">0 €</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 shadow-sm shrink-0 space-y-3">
+        <div class="flex flex-col 2xl:flex-row items-start 2xl:items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2.5 w-full 2xl:w-auto text-xs">
+            <div class="flex items-center gap-1">
+              <label class="text-slate-600 font-semibold whitespace-nowrap"><i class="fa-solid fa-calendar text-cyan-600"></i> Période :</label>
+              <select id="hitl-filter-period" class="bg-white border border-slate-200 rounded-xl px-2 py-1.5 outline-none font-bold text-slate-800">
+                <option value="ALL">Toutes dates</option>
+                <option value="today">Aujourd'hui</option>
+                <option value="yesterday">Hier</option>
+                <option value="week">Cette semaine</option>
+                <option value="month">Ce mois-ci</option>
+                <option value="custom">Plage...</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-1">
+              <label class="text-slate-600 font-semibold whitespace-nowrap"><i class="fa-solid fa-clock text-cyan-600"></i> Heure :</label>
+              <select id="hitl-filter-time" class="bg-white border border-slate-200 rounded-xl px-2 py-1.5 outline-none font-bold text-slate-800">
+                <option value="ALL">Toutes heures</option>
+                <option value="last_hour">Dernière heure</option>
+                <option value="half_day">Dernières 12h</option>
+                <option value="custom">Plage...</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-1">
+              <label class="text-slate-600 font-semibold whitespace-nowrap"><i class="fa-solid fa-truck text-cyan-600"></i> Véhicule :</label>
+              <select id="hitl-filter-truck" class="bg-white border border-slate-200 rounded-xl px-2 py-1.5 outline-none font-mono font-bold text-slate-800">
+                <option value="ALL">Tous</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-1">
+              <label class="text-slate-600 font-semibold whitespace-nowrap"><i class="fa-solid fa-filter text-cyan-600"></i> Urgence :</label>
+              <select id="hitl-filter-priority" class="bg-white border border-slate-200 rounded-xl px-2 py-1.5 outline-none font-bold">
+                <option value="ALL">Toutes</option>
+                <option value="3" class="text-indigo-700">P3 - Sensible</option>
+                <option value="2" class="text-amber-700">P2 - Prioritaire</option>
+                <option value="1" class="text-slate-600">P1 - Standard</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-1">
+              <label class="text-slate-600 font-semibold whitespace-nowrap"><i class="fa-solid fa-arrow-down-wide-short text-cyan-600"></i> Tri :</label>
+              <select id="hitl-sort-col" class="bg-white border border-slate-200 rounded-xl px-2 py-1.5 outline-none font-bold text-slate-800">
+                <option value="date">Horodatage</option>
+                <option value="truck">Véhicule</option>
+                <option value="priority">Urgence (P1-P3)</option>
+                <option value="delay">Retard (min)</option>
+                <option value="cost">Surcoût (€)</option>
+              </select>
+              <button id="hitl-sort-dir-btn" type="button" title="Inverser l'ordre de tri" class="px-2 py-1.5 bg-white border border-slate-200 rounded-xl hover:bg-slate-100 text-cyan-600 font-bold cursor-pointer transition">
+                <i id="hitl-sort-dir-icon" class="fa-solid fa-sort-down"></i>
+              </button>
+            </div>
+            <div class="flex items-center gap-1">
+              <input type="text" id="hitl-filter-search" placeholder="Recherche (ID, plaque, motif)..." class="bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 w-44 font-mono outline-none" />
+              <button id="btn-reset-hitl-filters" type="button" title="Réinitialiser les filtres HITL" class="px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-600 font-semibold cursor-pointer border border-slate-200"><i class="fa-solid fa-arrow-rotate-left"></i></button>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 w-full 2xl:w-auto text-xs border-t 2xl:border-t-0 border-slate-200 pt-2.5 2xl:pt-0 justify-end shrink-0">
+            <label class="flex items-center gap-1.5 font-bold text-slate-700 mr-2 cursor-pointer select-none">
+              <input type="checkbox" id="hitl-select-all" class="w-4 h-4 rounded border-slate-300 text-cyan-600 cursor-pointer outline-none"> Tout sél.
+            </label>
+            <button id="btn-export-hitl-sel" type="button" class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold transition shadow-sm flex items-center justify-center gap-1.5 cursor-pointer"><i class="fa-solid fa-file-export"></i> Exporter sél.</button>
+            <button id="btn-bulk-valider" type="button" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition shadow-sm flex items-center justify-center gap-1.5 cursor-pointer"><i class="fa-solid fa-check-double"></i> Valider sél.</button>
+            <button id="btn-bulk-reporter" type="button" class="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold transition shadow-sm flex items-center justify-center gap-1.5 cursor-pointer"><i class="fa-solid fa-clock"></i> Reporter sél.</button>
+          </div>
+        </div>
+
+        <div id="hitl-custom-date-container" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 hidden border-t border-slate-200 text-xs">
+          <div class="flex items-center gap-2"><label class="text-[10px] text-slate-400 whitespace-nowrap">Date début :</label><input type="date" id="hitl-filter-date-start" class="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-1 text-slate-700 font-mono outline-none" /></div>
+          <div class="flex items-center gap-2"><label class="text-[10px] text-slate-400 whitespace-nowrap">Date fin :</label><input type="date" id="hitl-filter-date-end" class="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-1 text-slate-700 font-mono outline-none" /></div>
+        </div>
+        <div id="hitl-custom-time-container" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 hidden border-t border-slate-200 text-xs">
+          <div class="flex items-center gap-2"><label class="text-[10px] text-slate-400 whitespace-nowrap">Heure début :</label><input type="time" id="hitl-filter-time-start" class="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-1 text-slate-700 font-mono outline-none" /></div>
+          <div class="flex items-center gap-2"><label class="text-[10px] text-slate-400 whitespace-nowrap">Heure fin :</label><input type="time" id="hitl-filter-time-end" class="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-1 text-slate-700 font-mono outline-none" /></div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1 min-h-0 items-stretch">
+        <div class="lg:col-span-5 flex flex-col min-h-0">
+          <div id="arbitrage-queue-container" class="space-y-3 overflow-y-auto custom-scroll pr-1 flex-1 max-h-[calc(100vh-280px)] text-xs">
+            <div class="p-8 rounded-2xl bg-white text-slate-500 text-center italic border border-slate-200 shadow-sm">Aucun arbitrage en attente.</div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-7 flex flex-col min-h-0 space-y-2">
+          <div class="p-2.5 rounded-2xl bg-white border border-slate-200 flex items-center justify-between text-xs shadow-sm shrink-0 overflow-x-auto custom-scroll gap-2">
+            <div class="flex items-center gap-2 font-bold text-slate-800 whitespace-nowrap">
+              <i class="fa-solid fa-location-crosshairs text-rose-600 shrink-0"></i>
+              <span id="hitl-map-default-title" class="shrink-0">Localisation du dossier sélectionné</span>
+              <div id="hitl-selected-info" class="hidden flex items-center gap-2 ml-1 border-l border-slate-200 pl-3"></div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0 ml-auto">
+              <select id="hitl-map-style" class="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-[10px] text-slate-600 outline-none cursor-pointer">
+                <option value="light">Fond Clair</option>
+                <option value="dark">Fond Sombre</option>
+                <option value="street">Fond Détaillé</option>
+              </select>
+              <button id="btn-center-hitl-map" type="button" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer text-[10px]">Centrer</button>
+            </div>
+          </div>
+
+          <div class="relative w-full flex-1 min-h-[380px] max-h-[calc(100vh-280px)] rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 shadow-inner">
+            <div id="hitl-fleet-map" class="w-full h-full"></div>
+            <div id="hitl-truck-card" class="absolute bottom-4 left-4 z-[1000] p-4 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200 shadow-xl max-w-sm w-full space-y-2 hidden text-xs transition-all">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                <div class="flex items-center gap-2">
+                  <span id="hitl-card-id" class="font-bold text-slate-900 text-sm mono">TRUCK</span>
+                  <span id="hitl-card-plate" class="text-slate-500 font-mono text-[10px] border border-slate-200 px-1 rounded ml-1 bg-slate-50">XX-000-XX</span>
+                </div>
+                <button id="btn-close-hitl-card" type="button" class="text-slate-400 hover:text-slate-600 cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+              </div>
+              <div class="space-y-1 text-slate-600">
+                <div><span class="text-slate-400">Conducteur :</span> <span id="hitl-card-driver" class="mono text-cyan-700 font-bold"></span></div>
+                <div><span class="text-slate-400">Axe :</span> <span id="hitl-card-axis" class="font-medium text-slate-800"></span></div>
+                <div><span class="text-slate-400">Fret :</span> <span id="hitl-card-cargo" class="text-cyan-800 italic"></span></div>
+                <div class="flex justify-between pt-1 border-t border-slate-100">
+                  <span><span class="text-slate-400">Retard :</span> <strong id="hitl-card-delay" class="text-amber-600 mono"></strong></span>
+                  <span><span class="text-slate-400">Coût estimé :</span> <strong id="hitl-card-cost" class="text-rose-600 mono"></strong></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+<!-- VUE 4 : HISTORIQUE RESTAURÉ & FILTRES PÉRIODE -->
+    <main id="view-history" class="p-6 flex-1 w-full space-y-4 hidden">
+      <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 space-y-1.5 shadow-sm">
+          <div class="flex items-center justify-between text-slate-500 text-xs"><span>Retard Total Cumulé</span><i class="fa-solid fa-stopwatch text-amber-500"></i></div>
+          <div id="kpi-total-delay" class="text-2xl font-bold text-amber-600 mono">0 min</div>
+        </div>
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 space-y-1.5 shadow-sm">
+          <div class="flex items-center justify-between text-slate-500 text-xs"><span>Surcoût Validé</span><i class="fa-solid fa-receipt text-rose-500"></i></div>
+          <div id="kpi-total-cost-approved" class="text-2xl font-bold text-rose-600 mono">0 €</div>
+        </div>
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 space-y-1.5 shadow-sm">
+          <div class="flex items-center justify-between text-slate-500 text-xs"><span>Surcoût Évité</span><i class="fa-solid fa-piggy-bank text-emerald-500"></i></div>
+          <div id="kpi-total-cost-saved" class="text-2xl font-bold text-emerald-600 mono">0 €</div>
+        </div>
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 space-y-1.5 shadow-sm">
+          <div class="flex items-center justify-between text-slate-500 text-xs"><span>Dossiers Filtrés</span><i class="fa-solid fa-filter text-blue-500"></i></div>
+          <div id="kpi-filtered-count" class="text-2xl font-bold text-blue-600 mono">0 / 0</div>
+        </div>
+      </div>
+    
+      <div class="grid grid-cols-1 md:grid-cols-7 gap-3 text-xs">
+        <div class="space-y-1">
+          <label class="text-[11px] text-slate-500 font-bold"><i class="fa-solid fa-list-ol text-cyan-600"></i> Affichage :</label>
+          <select id="history-limit-filter" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none font-bold text-slate-800">
+            <option value="50">50 derniers</option>
+            <option value="100" selected>100 derniers</option>
+            <option value="ALL">Tous (Full)</option>
+          </select>
+        </div>
+        <div class="space-y-1">
+          <label class="text-[11px] text-slate-500 font-bold"><i class="fa-solid fa-calendar text-cyan-600"></i> Période :</label>
+          <select id="filter-period" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none font-bold text-slate-800">
+            <option value="ALL">Toutes les dates</option>
+            <option value="today">Aujourd'hui</option>
+            <option value="yesterday">Hier</option>
+            <option value="week">Cette semaine</option>
+            <option value="month">Ce mois-ci</option>
+            <option value="custom">Plage personnalisée...</option>
+          </select>
+        </div>
+        <div class="space-y-1">
+          <label class="text-[11px] text-slate-500 font-bold"><i class="fa-solid fa-clock text-cyan-600"></i> Heure :</label>
+          <select id="filter-time" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none font-bold text-slate-800">
+            <option value="ALL">Toutes les heures</option>
+            <option value="last_hour">Dernière heure</option>
+            <option value="half_day">Dernières 12h</option>
+            <option value="custom">Plage horaire...</option>
+          </select>
+        </div>
+        <div class="space-y-1"><label class="text-[11px] text-slate-500">Véhicule :</label><select id="filter-truck" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none font-mono font-bold"><option value="ALL">Tous</option></select></div>
+        <div class="space-y-1"><label class="text-[11px] text-slate-500">Retard :</label><select id="filter-delay" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none"><option value="0">Tous</option><option value="30">> 30 min</option><option value="45">> 45 min</option></select></div>
+        <div class="space-y-1"><label class="text-[11px] text-slate-500">Décision :</label><select id="filter-choice" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none font-bold"><option value="ALL">Toutes</option><option value="approve" class="text-emerald-700">Validés (Surcoût)</option><option value="postpone" class="text-amber-700">Reportés (0 €)</option></select></div>
+        <div class="space-y-1">
+          <label class="text-[11px] text-slate-500 font-bold">Mots-clés :</label>
+          <input type="text" id="filter-search-text" placeholder="Ex: TRUCK, frigo..." class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none font-mono" />
+        </div>
+        
+        <div id="custom-date-container" class="col-span-full grid grid-cols-2 gap-3 pt-2 hidden border-t border-slate-100">
+          <div><label class="text-[10px] text-slate-400">Date de début :</label><input type="date" id="filter-date-start" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1 text-slate-700 font-mono outline-none" /></div>
+          <div><label class="text-[10px] text-slate-400">Date de fin :</label><input type="date" id="filter-date-end" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1 text-slate-700 font-mono outline-none" /></div>
+        </div>
+        <div id="custom-time-container" class="col-span-full grid grid-cols-2 gap-3 pt-2 hidden border-t border-slate-100">
+          <div><label class="text-[10px] text-slate-400">Heure de début :</label><input type="time" id="filter-time-start" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1 text-slate-700 font-mono outline-none" /></div>
+          <div><label class="text-[10px] text-slate-400">Heure de fin :</label><input type="time" id="filter-time-end" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1 text-slate-700 font-mono outline-none" /></div>
+        </div>
+      </div>
+
+<!-- BARRE D'ACTION HISTORIQUE -->
+      <div class="flex items-center justify-between mt-2 pt-2 border-t border-slate-200">
+         <label class="flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer select-none text-xs ml-1">
+           <input type="checkbox" id="history-select-all" class="w-4 h-4 rounded border-slate-300 text-cyan-600 cursor-pointer outline-none">
+           Tout sél.
+         </label>
+         <button id="btn-export-history-sel" type="button" class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold transition shadow-sm flex items-center justify-center gap-1.5 cursor-pointer text-xs">
+           <i class="fa-solid fa-file-export"></i> Exporter sél.
+         </button>
+      </div>
+
+      <section class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm overflow-x-auto max-h-[calc(100vh-320px)] overflow-y-auto custom-scroll">
+        <table class="w-full text-left text-xs text-slate-700" id="history-table">
+          <thead class="bg-slate-50 font-mono text-[11px] border-b border-slate-200 sticky top-0 z-10">
+            <tr>
+              <th class="py-2.5 px-4 text-center w-12"><i class="fa-solid fa-check-square text-slate-400"></i></th>
+              <th class="history-sortable py-2.5 px-4 cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="date">Horodatage <i id="sort-icon-date" class="fa-solid fa-sort-down ml-1 text-cyan-600"></i></th>
+              <th class="history-sortable py-2.5 px-4 cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="truck">Véhicule <i id="sort-icon-truck" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i></th>
+              <th class="history-sortable py-2.5 px-4 cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="delay">Retard <i id="sort-icon-delay" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i></th>
+              <th class="history-sortable py-2.5 px-4 text-right cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="cost">Surcoût <i id="sort-icon-cost" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i></th>
+              <th class="py-2.5 px-4 text-center">Décision</th>
+              <th class="py-2.5 px-4">Synthèse Complète</th>
+              <th class="py-2.5 px-4 text-center">Audit</th>
+            </tr>
+          </thead>
+          <tbody id="history-table-body" class="divide-y divide-slate-100 font-mono text-[11px]">
+            <tr><td colspan="8" class="py-6 text-center text-slate-400 italic">Aucun arbitrage résolu.</td></tr>
+          </tbody>
+        </table>
+      </section>
+    </main>
+
+    <!-- VUE 5 : SIMULATEUR D'INJECTION (TMS PRO) -->
+    <main id="view-simulator" class="p-6 flex-1 w-full space-y-4 hidden flex-col overflow-y-auto">
+      <div class="p-5 rounded-2xl bg-gradient-to-r from-emerald-50 via-white to-white border border-emerald-200 shadow-sm flex items-center justify-between shrink-0">
+        <div>
+          <h2 class="text-base font-black text-slate-900 tracking-tight">Simulateur d'Injections & Perturbations (TMS)</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Génération de trames de télémétrie complexes avec application stricte des contrats de destination.</p>
+        </div>
+      </div>
+      
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
+        
+        <section class="lg:col-span-7 p-6 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col gap-5">
+          <div class="flex items-center gap-2 border-b border-slate-100 pb-3">
+            <div class="w-7 h-7 rounded-lg bg-cyan-50 flex items-center justify-center text-cyan-700"><i class="fa-solid fa-truck-fast"></i></div>
+            <h3 class="font-bold text-slate-800 text-sm">Contexte de la Course & Contrat</h3>
+          </div>
+          
+          <div class="p-4 rounded-xl bg-indigo-50/50 border border-indigo-100 space-y-2.5">
+            <label class="block text-indigo-900 text-xs font-black uppercase tracking-wider"><i class="fa-solid fa-building-flag mr-1"></i> Dépôt de Destination (Contrat SLA)</label>
+            <select id="sim-destination" class="w-full bg-white border border-indigo-200 rounded-xl px-4 py-2.5 font-bold text-indigo-700 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 shadow-sm transition-all cursor-pointer">
+              <option value="JIT_FACTORY" data-prio="3" data-cargo="Pièces Aéronautiques (Flux Tendu)" data-sla="Tolérance : 0 min | Pénalité : Bloquante (Arrêt de chaîne)">Usine d'Assemblage (Just-in-Time)</option>
+              <option value="PORT_EXPORT" data-prio="3" data-cargo="Conteneur Frigorifique" data-sla="Tolérance : Cut-off strict | Pénalité : Perte totale du fret">Terminal Portuaire Export (Cut-off Navire)</option>
+              <option value="ECOMMERCE_HUB" data-prio="2" data-cargo="Colis E-commerce Prime" data-sla="Tolérance : 30 min | Pénalité : Refus de quai & Forfait">Hub Logistique E-commerce (Créneau strict)</option>
+              <option value="STANDARD_WH" data-prio="1" data-cargo="Palettes Standard" data-sla="Tolérance : 2 heures | Pénalité : Faible" selected>Entrepôt Régional Standard (B2B)</option>
+              <option value="CONSTRUCTION" data-prio="1" data-cargo="Matériaux de construction" data-sla="Tolérance : Journée | Pénalité : Nulle">Chantier BTP (Livraison Journée)</option>
+            </select>
+            <div id="sim-sla-info" class="text-[11px] text-indigo-600 font-mono mt-1 px-1 flex items-center gap-1.5"><i class="fa-solid fa-file-contract"></i> SLA Actif : Tolérance : 2 heures | Pénalité : Faible</div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div><label class="block text-slate-500 text-[11px] font-bold mb-1.5">Identifiant Véhicule :</label><input type="text" id="sim-truck-id" value="TRUCK-SIM-01" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold outline-none uppercase focus:border-cyan-500 transition-colors" /></div>
+            <div><label class="block text-slate-500 text-[11px] font-bold mb-1.5">Immatriculation :</label><input type="text" id="sim-license-plate" value="AB-123-CD" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono outline-none uppercase focus:border-cyan-500 transition-colors" /></div>
+            
+            <div><label class="block text-slate-500 text-[11px] font-bold mb-1.5">Réf Conducteur :</label><input type="text" id="sim-driver-token" value="DRV-TEST-999" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono outline-none focus:border-cyan-500 transition-colors" /></div>
+            <div>
+              <label class="block text-slate-500 text-[11px] font-bold mb-1.5">Niveau de Priorité (Auto) :</label>
+              <select id="sim-priority" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold outline-none transition-all duration-300">
+                <option value="3" class="text-indigo-700">P3 - Sensible</option>
+                <option value="2" class="text-amber-700">P2 - Prioritaire</option>
+                <option value="1" class="text-slate-700" selected>P1 - Standard</option>
+              </select>
+            </div>
+            
+            <div>
+              <label class="block text-slate-500 text-[11px] font-bold mb-1.5">Axe Routier Actuel :</label>
+              <select id="sim-axis" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-cyan-500 transition-colors">
+                <option value="A1 - Paris-Lille">A1 - Paris-Lille</option>
+                <option value="A7 - Lyon-Marseille">A7 - Lyon-Marseille</option>
+                <option value="A10 - Tours-Bordeaux">A10 - Tours-Bordeaux</option>
+                <option value="A6 - Paris-Lyon">A6 - Paris-Lyon</option>
+                <option value="A4 - Paris-Strasbourg">A4 - Paris-Strasbourg</option>
+              </select>
+            </div>
+            <div><label class="block text-slate-500 text-[11px] font-bold mb-1.5">Cargaison (Auto) :</label><input type="text" id="sim-cargo" value="Palettes Standard" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none transition-all duration-300" /></div>
+          </div>
+          
+          <div class="flex items-center gap-2 border-b border-slate-100 pb-3 mt-4">
+            <div class="w-7 h-7 rounded-lg bg-rose-50 flex items-center justify-center text-rose-600"><i class="fa-solid fa-triangle-exclamation"></i></div>
+            <h3 class="font-bold text-slate-800 text-sm">Déclaration d'Incident</h3>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div><label class="block text-rose-700 text-[11px] font-bold mb-1.5">Retard Déclaré (min) :</label><input type="number" id="sim-delay" value="45" class="w-full bg-rose-50 border border-rose-200 rounded-xl px-3 py-2.5 font-bold text-rose-700 outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-100 transition-all shadow-sm" /></div>
+            <div><label class="block text-amber-700 text-[11px] font-bold mb-1.5">Motif Incident (Télémétrie) :</label><input type="text" id="sim-incident" value="Accrochage et barrage routier" class="w-full bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-100 text-amber-900 transition-all shadow-sm" /></div>
+          </div>
+        </section>
+
+        <section class="lg:col-span-5 p-6 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col justify-between space-y-4 h-full">
+          <div class="space-y-4 flex-1 flex flex-col">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 class="text-sm font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                <div class="w-7 h-7 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-600"><i class="fa-solid fa-walkie-talkie"></i></div> Radio de Bord
+              </h3>
+              <span id="recording-status" class="mono text-[10px] px-2 py-1 rounded-md bg-slate-100 text-slate-500 border border-slate-200">Micro en veille</span>
+            </div>
+            <p class="text-[11px] text-slate-500 leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-100">
+              Dictez le compte-rendu du chauffeur. L'agent IA analysera le sentiment et le niveau de stress de la voix pour affiner la criticité de l'arbitrage dans Fabric.
+            </p>
+            <div class="flex items-center gap-2">
+              <button type="button" id="mic-toggle-btn" class="flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-colors shadow-sm flex items-center justify-center gap-2 cursor-pointer"><i class="fa-solid fa-microphone text-base" id="mic-icon"></i><span id="mic-btn-text">Activer & Parler</span></button>
+              <button id="btn-clear-sim-transcript" type="button" class="py-3 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs transition-colors cursor-pointer border border-slate-200" title="Effacer"><i class="fa-solid fa-trash"></i></button>
+            </div>
+            <div class="flex-1 min-h-[150px]">
+              <textarea id="sim-voice-text" class="w-full h-full min-h-[150px] bg-slate-50 border border-slate-200 rounded-xl p-4 text-slate-700 italic outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 resize-none transition-all" placeholder="Ex: « Allo la régie, je suis bloqué sur l'A1, un camion a versé devant moi, tout est à l'arrêt... »"></textarea>
+            </div>
+          </div>
+          
+          <button type="button" id="sim-send-btn" class="w-full py-4 px-4 rounded-xl bg-gradient-to-r from-cyan-600 to-indigo-600 text-white font-black text-xs transition cursor-pointer shadow-lg hover:shadow-cyan-500/30 flex justify-center items-center gap-2 hover:-translate-y-0.5 transform duration-200 uppercase tracking-widest mt-4">
+            <i class="fa-solid fa-bolt"></i> Injecter dans Fabric (Event Hub)
+          </button>
+        </section>
+        
+      </div>
+    </main>
+
+    <!-- VUE 6 : GESTION PARC & IMPORT MASSE AVEC FILTRES, TRI ET ÉDITION -->
+    <main id="view-fleet-manager" class="p-6 flex-1 w-full space-y-6 hidden">
+      <div class="p-5 rounded-2xl bg-gradient-to-r from-cyan-50 via-white to-white border border-cyan-200 shadow-sm flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-bold text-slate-900">Registre du Parc Hybride</h2>
+          <p class="text-[11px] text-slate-500">Gestion unitaire, édition et import de fichiers de flotte</p>
+        </div>
+        <div class="flex gap-2">
+          <span id="badge-count-static" class="mono text-xs px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-bold">Statique : 0</span>
+          <span id="badge-count-fabric" class="mono text-xs px-2.5 py-1 rounded-full bg-cyan-50 text-cyan-700 font-bold">Fabric : 0</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-4 space-y-4">
+          <section class="p-5 rounded-2xl bg-white border border-slate-200 space-y-3 shadow-sm">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h3 class="text-xs font-bold text-slate-900 uppercase flex items-center gap-1.5">
+                <i class="fa-solid fa-file-csv text-emerald-600"></i> Import Masse CSV
+              </h3>
+              <button id="btn-download-csv-template" type="button" class="text-[10px] text-cyan-700 hover:underline font-semibold cursor-pointer">
+                <i class="fa-solid fa-download mr-1"></i>Modèle
+              </button>
+            </div>
+            <p class="text-[11px] text-slate-500 leading-relaxed">
+              Format attendu : <span class="font-mono bg-slate-100 px-1 py-0.5 rounded text-[10px]">ID;Plaque;Priorite;Axe;Commentaire</span>
+            </p>
+            <div class="space-y-2">
+              <input type="file" id="fleet-csv-input" accept=".csv,text/csv" class="w-full text-slate-500 text-xs file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 cursor-pointer" />
+              <div id="csv-import-status" class="text-[11px] font-mono text-slate-500 italic hidden"></div>
+            </div>
+          </section>
+
+          <section class="p-5 rounded-2xl bg-white border border-slate-200 space-y-3 shadow-sm relative">
+            <div class="flex items-center justify-between">
+              <h3 id="form-truck-title" class="text-xs font-bold text-slate-900 uppercase">Ajouter Véhicule Statique</h3>
+              <button id="btn-cancel-edit" type="button" class="text-[10px] text-slate-400 hover:text-rose-600 hidden cursor-pointer transition"><i class="fa-solid fa-xmark mr-1"></i>Annuler l'édition</button>
+            </div>
+            <form id="form-add-truck" class="space-y-2.5 text-xs">
+              <div>
+                <label class="block text-slate-500 text-[11px] mb-1">ID Camion :</label>
+                <input type="text" id="new-truck-id" placeholder="Ex: TRUCK-99" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold outline-none focus:border-cyan-500 uppercase disabled:opacity-50 disabled:bg-slate-100" />
+              </div>
+              <div>
+                <label class="block text-slate-500 text-[11px] mb-1">Immatriculation :</label>
+                <input type="text" id="new-truck-plate" placeholder="Ex: AB-123-CD" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono outline-none focus:border-cyan-500 uppercase" />
+              </div>
+              <div>
+                <label class="block text-slate-500 text-[11px] mb-1">Priorité :</label>
+                <select id="new-truck-priority" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none font-bold">
+                  <option value="3">P3 - Sensible</option>
+                  <option value="2">P2 - Prioritaire</option>
+                  <option value="1" selected>P1 - Standard</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-slate-500 text-[11px] mb-1">Axe de déploiement :</label>
+                <input list="axis-options" id="new-truck-axis" placeholder="Choisir ou saisir un axe..." required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-cyan-500" />
+                <datalist id="axis-options">
+                  <option value="A1 - Paris-Lille"></option>
+                  <option value="A7 - Lyon-Marseille"></option>
+                  <option value="A10 - Tours-Bordeaux"></option>
+                  <option value="A6 - Paris-Lyon"></option>
+                  <option value="A4 - Paris-Strasbourg"></option>
+                  <option value="A13 - Paris-Rouen"></option>
+                </datalist>
+              </div>
+              <div>
+                <label class="block text-slate-500 text-[11px] mb-1">Commentaire / Consigne :</label>
+                <input type="text" id="new-truck-comment" placeholder="Ex: Véhicule de renfort..." class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-cyan-500" />
+              </div>
+              <button type="submit" id="btn-add-truck" class="w-full py-2.5 mt-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold cursor-pointer transition shadow-sm">
+                <i class="fa-solid fa-plus mr-1.5"></i> Injecter le véhicule
+              </button>
+            </form>
+          </section>
+        </div>
+
+        <section class="lg:col-span-8 p-5 rounded-2xl bg-white border border-slate-200 space-y-3 shadow-sm flex flex-col max-h-[calc(100vh-220px)]">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-1 shrink-0">
+            <h3 class="text-xs font-bold text-slate-900 uppercase">Véhicules Référencés (<span id="fleet-manager-count">0</span>)</h3>
+            <div class="flex items-center gap-3">
+              <button id="btn-export-fleet" type="button" class="text-[11px] text-emerald-700 hover:text-emerald-800 font-bold cursor-pointer bg-emerald-50 px-2.5 py-1 rounded"><i class="fa-solid fa-download mr-1"></i>Export CSV</button>
+              <button id="btn-reset-fleet-filters" type="button" class="text-[11px] text-slate-500 hover:text-cyan-700 cursor-pointer border border-slate-200 bg-white px-2.5 py-1 rounded shadow-sm">Réinitialiser</button>
+            </div>
+          </div>
+          
+          <div class="flex flex-wrap items-center gap-2 mb-2 text-xs shrink-0">
+            <select id="fleet-filter-origin" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none font-bold text-slate-800">
+              <option value="ALL">Toutes origines</option>
+              <option value="STATIC">Statique (Manuel/CSV)</option>
+              <option value="FABRIC_STREAM">Fabric Stream</option>
+            </select>
+            <select id="fleet-filter-axis" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none font-bold text-slate-800">
+              <option value="ALL">Tous les axes</option>
+            </select>
+            <input type="text" id="fleet-filter-search" placeholder="Recherche (ID, plaque, commentaire)..." class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 w-64 font-mono outline-none" />
+          </div>
+
+          <div class="overflow-y-auto custom-scroll flex-1">
+            <table class="w-full text-left text-xs" id="fleet-manager-table">
+              <thead class="bg-slate-50 font-mono text-[11px] sticky top-0 border-b border-slate-200 z-10">
+                <tr>
+                  <th class="fleet-sortable py-2.5 px-3 cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="origin">Origine <i id="fleet-sort-icon-origin" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i></th>
+                  <th class="fleet-sortable py-2.5 px-3 cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="id">Identifiant <i id="fleet-sort-icon-id" class="fa-solid fa-sort-up ml-1 text-cyan-600"></i></th>
+                  <th class="fleet-sortable py-2.5 px-3 cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="axis">Axe Actuel <i id="fleet-sort-icon-axis" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i></th>
+                  <th class="fleet-sortable py-2.5 px-3 cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="date">Dernière MAJ <i id="fleet-sort-icon-date" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i></th>
+                  <th class="fleet-sortable py-2.5 px-3 cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="comment">Commentaire <i id="fleet-sort-icon-comment" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i></th>
+                  <th class="py-2.5 px-3 text-center">Options</th>
+                </tr>
+              </thead>
+              <tbody id="fleet-manager-table-body" class="divide-y divide-slate-100 font-mono text-[11px]">
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+
+   <!-- VUE 7 : USAGE IA & FILTRES PÉRIODE -->
+    <main id="view-usage" class="p-6 flex-1 w-full space-y-4 hidden">
+      <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-1.5"><div class="text-slate-500 text-xs font-medium">Modèle de Déploiement Actif</div><div id="usage-active-model" class="text-sm font-bold text-slate-900 mono truncate">gpt-5-mini</div></div>
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-1.5"><div class="text-slate-500 text-xs font-medium">Tokens Entrants (Prompt)</div><div id="usage-prompt-tokens" class="text-2xl font-bold text-cyan-700 mono">0</div></div>
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-1.5"><div class="text-slate-500 text-xs font-medium">Tokens Sortants (Completion)</div><div id="usage-completion-tokens" class="text-2xl font-bold text-emerald-600 mono">0</div></div>
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-1.5"><div class="text-slate-500 text-xs font-medium">Total Tokens Consommés</div><div id="usage-total-tokens" class="text-2xl font-bold text-amber-600 mono">0</div></div>
+      </div>
+
+      <section class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+          <h3 class="text-xs font-bold text-slate-800 uppercase flex items-center gap-2"><i class="fa-solid fa-calendar-days text-amber-600"></i> Filtres d'Analyse des Tokens LLM</h3>
+          <div class="flex items-center gap-3">
+            <button id="btn-export-usage" type="button" class="text-[11px] text-emerald-700 hover:text-emerald-800 font-bold cursor-pointer bg-emerald-50 px-2.5 py-1 rounded"><i class="fa-solid fa-download mr-1"></i>Export CSV</button>
+            <button id="btn-reset-usage-filters" type="button" class="text-[11px] text-slate-500 hover:text-cyan-700 cursor-pointer border border-slate-200 bg-white px-2.5 py-1 rounded shadow-sm">Réinitialiser</button>
+          </div>
+        </div>
+        
+        <div class="grid grid-cols-1 md:grid-cols-6 gap-3 text-xs">
+      
+          <div class="space-y-1">
+            <label class="text-[11px] text-slate-500 font-bold"><i class="fa-solid fa-list-ol text-cyan-600"></i> Affichage :</label>
+            <select id="usage-limit-filter" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none font-bold text-slate-800">
+              <option value="50">50 derniers</option>
+              <option value="100" selected>100 derniers</option>
+              <option value="ALL">Tous (Full)</option>
+            </select>
+          </div>
+
+          <div class="space-y-1">
+            <label class="text-[11px] text-slate-500 font-bold"><i class="fa-solid fa-calendar text-cyan-600"></i> Période :</label>
+            <select id="usage-filter-period" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none font-bold text-slate-800">
+              <option value="ALL">Toutes les dates</option>
+              <option value="today">Aujourd'hui</option>
+              <option value="yesterday">Hier</option>
+              <option value="week">Cette semaine</option>
+              <option value="month">Ce mois-ci</option>
+              <option value="custom">Plage personnalisée...</option>
+            </select>
+          </div>
+          
+          <div class="space-y-1">
+            <label class="text-[11px] text-slate-500 font-bold"><i class="fa-solid fa-clock text-cyan-600"></i> Heure :</label>
+            <select id="usage-filter-time" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none font-bold text-slate-800">
+              <option value="ALL">Toutes les heures</option>
+              <option value="last_hour">Dernière heure</option>
+              <option value="half_day">Dernières 12h</option>
+              <option value="custom">Plage horaire...</option>
+            </select>
+          </div>
+          
+          <div class="space-y-1">
+            <label class="text-[11px] text-slate-500 font-bold"><i class="fa-solid fa-truck text-cyan-600"></i> Véhicule :</label>
+            <select id="usage-filter-truck" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none font-mono font-bold text-slate-800">
+              <option value="ALL">Tous</option>
+            </select>
+          </div>
+          
+          <div class="space-y-1">
+            <label class="text-[11px] text-slate-500 font-bold">Statut Décision :</label>
+            <select id="usage-filter-status" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none font-bold text-slate-800">
+              <option value="ALL">Tous (HITL &amp; AUTO)</option>
+              <option value="HITL">Escalade HITL</option>
+              <option value="AUTO">Résolution AUTO</option>
+            </select>
+          </div>
+          
+          <div class="space-y-1">
+            <label class="text-[11px] text-slate-500 font-bold">Mots-clés :</label>
+            <input type="text" id="usage-filter-search" placeholder="Ex: TRUCK-05, gpt-5..." class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none font-mono" />
+          </div>
+          
+          <div id="usage-custom-date-container" class="col-span-full grid grid-cols-2 gap-3 pt-2 hidden border-t border-slate-100">
+            <div><label class="text-[10px] text-slate-400">Date début :</label><input type="date" id="usage-filter-date-start" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1 text-slate-700 font-mono outline-none" /></div>
+            <div><label class="text-[10px] text-slate-400">Date fin :</label><input type="date" id="usage-filter-date-end" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1 text-slate-700 font-mono outline-none" /></div>
+          </div>
+          <div id="usage-custom-time-container" class="col-span-full grid grid-cols-2 gap-3 pt-2 hidden border-t border-slate-100">
+            <div><label class="text-[10px] text-slate-400">Heure début :</label><input type="time" id="usage-filter-time-start" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1 text-slate-700 font-mono outline-none" /></div>
+            <div><label class="text-[10px] text-slate-400">Heure fin :</label><input type="time" id="usage-filter-time-end" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1 text-slate-700 font-mono outline-none" /></div>
+          </div>
+        </div>
+      </section>
+
+      <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
+        <h3 class="text-xs font-bold text-slate-800 uppercase mb-3">Historique d'Audit des Invocations LLM</h3>
+        <div class="overflow-x-auto max-h-[calc(100vh-320px)] overflow-y-auto custom-scroll">
+          <table class="w-full text-left text-xs text-slate-700" id="usage-table">
+            <thead class="bg-slate-50 font-mono text-[11px] border-b border-slate-200 sticky top-0 z-10">
+              <tr>
+                <th class="usage-sortable py-2.5 px-4 cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="date">
+                  Horodatage <i id="usage-sort-icon-date" class="fa-solid fa-sort-down ml-1 text-cyan-600"></i>
+                </th>
+                <th class="usage-sortable py-2.5 px-4 cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="truck">
+                  Véhicule <i id="usage-sort-icon-truck" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i>
+                </th>
+                <th class="py-2.5 px-4">Modèle</th>
+                <th class="usage-sortable py-2.5 px-4 text-right cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="prompt">
+                  Tokens Prompt <i id="usage-sort-icon-prompt" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i>
+                </th>
+                <th class="usage-sortable py-2.5 px-4 text-right cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="completion">
+                  Tokens Sortie <i id="usage-sort-icon-completion" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i>
+                </th>
+                <th class="usage-sortable py-2.5 px-4 text-right cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="total">
+                  Total Tokens <i id="usage-sort-icon-total" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i>
+                </th>
+                <th class="py-2.5 px-4 text-center">Statut Décision</th>
+              </tr>
+            </thead>
+            <tbody id="usage-table-body" class="divide-y divide-slate-100 font-mono text-[11px]">
+              <tr><td colspan="7" class="py-6 text-center text-slate-400 italic">Aucune requête LLM enregistrée.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+
+	<!-- VUE : RÈGLES ET PARAMÈTRES DE COÛT (PRO MODE) -->
+    <main id="view-rules" class="p-6 flex-1 w-full space-y-6 hidden flex-col h-full bg-slate-50/50 overflow-y-auto">
+      <div class="max-w-6xl mx-auto w-full space-y-6">
+        
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 class="text-2xl font-black text-slate-800 tracking-tight">Moteur de Règles &amp; SLA</h2>
+            <p class="text-slate-500 text-sm mt-1">Configuration de la matrice de pénalités contractuelles et des seuils d'orchestration IA.</p>
+          </div>
+          <button id="btn-save-rules" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-xs transition shadow-sm cursor-pointer flex items-center justify-center gap-2 shrink-0">
+            <i class="fa-solid fa-satellite-dish"></i> Déployer les règles
+          </button>
+        </div>
+        
+        <div class="p-0 rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
+          <div class="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center gap-3">
+            <div class="w-8 h-8 rounded-lg bg-indigo-100 flex items-center justify-center text-indigo-700"><i class="fa-solid fa-file-contract"></i></div>
+            <h3 class="font-bold text-slate-800">Matrice de Pénalités (Service Level Agreement)</h3>
+          </div>
+          
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm whitespace-nowrap">
+              <thead class="bg-slate-50 text-[11px] uppercase font-bold text-slate-500 border-b border-slate-200">
+                <tr>
+                  <th class="px-6 py-4">Niveau d'Urgence</th>
+                  <th class="px-6 py-4">Franchise / Tolérance</th>
+                  <th class="px-6 py-4">Pénalité par minute</th>
+                  <th class="px-6 py-4">Forfait de réacheminement</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 font-medium text-slate-700">
+                <!-- P3 -->
+                <tr class="hover:bg-slate-50 transition-colors">
+                  <td class="px-6 py-4">
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-indigo-50 text-indigo-700 font-bold border border-indigo-200 text-xs"><i class="fa-solid fa-truck-medical"></i> P3 - Sensible</span>
+                    <div class="text-[10px] text-slate-400 font-normal mt-1.5 ml-1">Ex: Flux tendu, Médical, Aéronautique</div>
+                  </td>
+                  <td class="px-6 py-4">
+                    <div class="relative w-28"><input type="number" id="rule-tol-p3" value="0" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">min</span></div>
+                  </td>
+                  <td class="px-6 py-4">
+                    <div class="relative w-32"><input type="number" step="0.5" id="rule-min-p3" value="15.00" class="w-full border border-rose-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-rose-700 font-bold bg-rose-50/50 shadow-sm"><span class="absolute right-3 top-2 text-rose-400 font-bold text-xs">€</span></div>
+                  </td>
+                  <td class="px-6 py-4">
+                    <div class="relative w-36"><input type="number" step="10" id="rule-fix-p3" value="500.00" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-rose-600 font-bold bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">€</span></div>
+                  </td>
+                </tr>
+                <!-- P2 -->
+                <tr class="hover:bg-slate-50 transition-colors">
+                  <td class="px-6 py-4">
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-50 text-amber-700 font-bold border border-amber-200 text-xs"><i class="fa-solid fa-truck-fast"></i> P2 - Prioritaire</span>
+                    <div class="text-[10px] text-slate-400 font-normal mt-1.5 ml-1">Ex: Périssable, Retail, Grande Distri.</div>
+                  </td>
+                  <td class="px-6 py-4">
+                    <div class="relative w-28"><input type="number" id="rule-tol-p2" value="30" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">min</span></div>
+                  </td>
+                  <td class="px-6 py-4">
+                    <div class="relative w-32"><input type="number" step="0.5" id="rule-min-p2" value="5.00" class="w-full border border-amber-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-amber-700 font-bold bg-amber-50/50 shadow-sm"><span class="absolute right-3 top-2 text-amber-500 font-bold text-xs">€</span></div>
+                  </td>
+                  <td class="px-6 py-4">
+                    <div class="relative w-36"><input type="number" step="10" id="rule-fix-p2" value="150.00" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-amber-600 font-bold bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">€</span></div>
+                  </td>
+                </tr>
+                <!-- P1 -->
+                <tr class="hover:bg-slate-50 transition-colors">
+                  <td class="px-6 py-4">
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-100 text-slate-700 font-bold border border-slate-200 text-xs"><i class="fa-solid fa-truck"></i> P1 - Standard</span>
+                    <div class="text-[10px] text-slate-400 font-normal mt-1.5 ml-1">Ex: Matériaux, Messagerie classique</div>
+                  </td>
+                  <td class="px-6 py-4">
+                    <div class="relative w-28"><input type="number" id="rule-tol-p1" value="120" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">min</span></div>
+                  </td>
+                  <td class="px-6 py-4">
+                    <div class="relative w-32"><input type="number" step="0.5" id="rule-min-p1" value="1.50" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-700 font-bold bg-slate-50 shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">€</span></div>
+                  </td>
+                  <td class="px-6 py-4">
+                    <div class="relative w-36"><input type="number" step="10" id="rule-fix-p1" value="50.00" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-700 font-bold bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">€</span></div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+                <div class="flex items-center gap-2 border-b border-slate-100 pb-2">
+                    <i class="fa-solid fa-server text-cyan-600"></i>
+                    <h3 class="font-bold text-slate-800 text-sm">Gouvernance de l'Agent IA</h3>
+                </div>
+                <div class="text-xs text-slate-600 space-y-3 leading-relaxed">
+                    <p>Ces variables matricielles sont injectées dynamiquement dans le contexte de l'agent <strong>LangGraph</strong> pour évaluer financièrement l'impact d'un incident de parcours et décider de l'itinéraire de délestage.</p>
+                    <div class="flex items-center gap-2 p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-medium mt-2">
+                        <i class="fa-solid fa-check-circle"></i> Pipeline de données Microsoft Fabric connecté
+                    </div>
+                </div>
+            </div>
+            
+            <div class="p-5 rounded-2xl bg-rose-50/30 border border-rose-100 shadow-sm space-y-4">
+                <div class="flex items-center gap-2 border-b border-rose-100 pb-2">
+                    <i class="fa-solid fa-user-shield text-rose-600"></i>
+                    <h3 class="font-bold text-rose-900 text-sm">Seuil de Débrayage Humain (HITL)</h3>
+                </div>
+                <div class="space-y-3">
+                    <label class="block text-xs font-bold text-rose-800">Montant d'enjeu imposant l'arbitrage humain :</label>
+                    <div class="relative w-full max-w-[200px]">
+                        <input type="number" step="50" id="rule-hitl-threshold" value="300.00" class="w-full border border-rose-300 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-rose-500 text-rose-700 font-black bg-white shadow-sm">
+                        <span class="absolute right-3 top-2 text-rose-400 font-bold text-xs">€</span>
+                    </div>
+                    <p class="text-[10px] text-rose-600/80 leading-relaxed font-medium">Si le surcoût de la solution proposée par l'IA dépasse ce montant brut, l'autonomie est suspendue et le dossier est bloqué dans la file <strong>"Arbitrages & Suivi"</strong>.</p>
+                </div>
+            </div>
+        </div>
+
+      </div>
+    </main>
+
+    <!-- VUE 8 : DROITS ET ADMINISTRATION -->
+    <main id="view-admin-roles" class="p-6 flex-1 w-full space-y-6 hidden">
+      <div class="p-5 rounded-2xl bg-gradient-to-r from-rose-50 via-white to-white border border-rose-200 shadow-sm flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-rose-100 border border-rose-300 flex items-center justify-center text-rose-700 text-lg">
+            <i class="fa-solid fa-shield-halved"></i>
+          </div>
+          <div><h2 class="text-sm font-bold text-slate-900">Droits et Administration</h2></div>
+        </div>
+      </div>
+      
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-4 space-y-6">
+          <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4 text-xs h-fit">
+            <h3 class="text-xs font-bold text-slate-900 uppercase">Session Active</h3>
+            <div class="space-y-3">
+              <div><span class="text-slate-400 block text-[10px]">UTILISATEUR</span><span id="admin-session-name" class="font-bold font-mono text-slate-800">--</span></div>
+              <div><span class="text-slate-400 block text-[10px]">EMAIL</span><span id="admin-session-email" class="text-cyan-800 font-mono">--</span></div>
+              <div><span class="text-slate-400 block text-[10px]">CLIENT ID</span><span id="admin-session-clientid" class="mono text-[11px] text-slate-600">Chargement...</span></div>
+              <div><span class="text-slate-400 block text-[10px] mb-1.5">RÔLES EXTRAITS</span><div id="admin-session-roles" class="flex flex-wrap gap-1.5 font-mono text-[10px]"></div></div>
+            </div>
+          </section>
+
+          <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4 text-xs h-fit">
+            <h3 class="text-xs font-bold text-slate-900 uppercase">Attribuer un Rôle</h3>
+            <div class="space-y-3">
+              <div>
+                <label class="block text-slate-500 text-[11px] mb-1">Type d'entité :</label>
+                <select id="new-admin-type" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none font-bold">
+                  <option value="USER">Utilisateur (Compte / Email)</option>
+                  <option value="GROUP">Groupe de sécurité (Entra ID)</option>
+                </select>
+              </div>
+              <div>
+                <label id="new-admin-label" class="block text-slate-500 text-[11px] mb-1">Email Utilisateur :</label>
+                <input type="text" id="new-admin-identifier" placeholder="collaborateur@domaine.com" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-rose-500" />
+              </div>
+              <div>
+                <label class="block text-slate-500 text-[11px] mb-1">Profil &amp; Habilitation :</label>
+                <select id="new-admin-role" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none font-bold">
+                  <option value="Admin.All">Administrateur Global</option>
+                  <option value="Operations.Manager">Responsable des Opérations</option>
+                  <option value="Dispatcher.Approver">Validateur Logistique</option>
+                  <option value="FinOps.Auditor">Auditeur FinOps</option>
+                </select>
+              </div>
+              <button id="btn-assign-role" type="button" class="w-full py-2.5 mt-2 rounded-xl bg-rose-600 hover:bg-rose-50 text-white font-bold cursor-pointer transition shadow-sm">
+                <i class="fa-solid fa-user-shield mr-1.5"></i> Autoriser l'accès
+              </button>
+            </div>
+          </section>
+        </div>
+        
+        <div class="lg:col-span-8 space-y-6">
+          <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <h3 class="text-xs font-bold text-slate-900 uppercase">Entités Autorisées (<span id="admin-users-count">0</span>)</h3>
+              
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <select id="admin-filter-type" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none font-bold">
+                  <option value="ALL">Tous les types</option>
+                  <option value="USER">Utilisateurs</option>
+                  <option value="GROUP">Groupes</option>
+                </select>
+                <select id="admin-filter-role" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none">
+                  <option value="ALL">Tous les profils</option>
+                  <option value="Admin.All">Administrateur Global</option>
+                  <option value="Operations.Manager">Responsable des Opérations</option>
+                  <option value="Dispatcher.Approver">Validateur Logistique</option>
+                  <option value="FinOps.Auditor">Auditeur FinOps</option>
+                </select>
+                <input type="text" id="admin-filter-search" placeholder="Rechercher..." class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 w-44 font-mono outline-none" />
+              </div>
+            </div>
+
+            <div class="overflow-y-auto custom-scroll max-h-[350px]">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 font-mono text-[10px] uppercase border-b border-slate-200 sticky top-0 z-10">
+                  <tr>
+                    <th class="py-2.5 px-3">Type</th>
+                    <th class="py-2.5 px-3">Identifiant / Entité</th>
+                    <th class="py-2.5 px-3">Profils Assignés</th>
+                    <th class="py-2.5 px-3 text-center">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-users-tbody" class="font-mono text-[11px] divide-y divide-slate-100">
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3">
+            <h3 class="text-xs font-bold text-slate-900 uppercase">Matrice des Habilitations (Référence)</h3>
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-50 font-mono text-[10px] uppercase border-b border-slate-200">
+                <tr><th class="py-2 px-3">Profil Métier</th><th class="py-2 px-3">Périmètre &amp; Droits Accordés</th></tr>
+              </thead>
+              <tbody class="font-mono text-[11px] divide-y divide-slate-100">
+                <tr><td class="py-2.5 px-3 text-rose-700 font-bold">Administrateur Global</td><td class="py-2.5 px-3 text-slate-600">Accès intégral à l'ensemble des modules et des paramètres.</td></tr>
+                <tr><td class="py-2.5 px-3 text-emerald-700 font-bold">Responsable des Opérations</td><td class="py-2.5 px-3 text-slate-600">Cartes temps réel, Simulations, Gestion de flotte et historiques.</td></tr>
+                <tr><td class="py-2.5 px-3 text-amber-700 font-bold">Validateur Logistique</td><td class="py-2.5 px-3 text-slate-600">Accès dédié aux arbitrages et validations HITL.</td></tr>
+                <tr><td class="py-2.5 px-3 text-blue-700 font-bold">Auditeur FinOps</td><td class="py-2.5 px-3 text-slate-600">Suivi analytique des coûts, historiques et consommation de tokens IA.</td></tr>
+              </tbody>
+            </table>
+          </section>
+        </div>
+      </div>
+    </main>
+	
+    <footer class="border-t border-slate-200 bg-white px-6 py-3 text-center text-xs text-slate-500 mt-auto">Tour de Contrôle Temps Réel &bull; Microsoft Entra ID</footer>
+  </div>
+
+  <div id="pdf-invoice-container" class="hidden">
+    <div id="pdf-content" class="p-10 bg-white text-slate-800 font-sans w-[800px]">
+      <div class="flex justify-between items-start border-b-2 border-slate-200 pb-6 mb-6">
+        <div>
+          <h1 class="text-3xl font-black text-indigo-900 uppercase">Audit & Facturation</h1>
+          <p class="text-sm text-slate-500 mt-1">Rapport d'Arbitrage Logistique IA</p>
+        </div>
+        <div class="text-right">
+          <h2 class="text-xl font-bold text-slate-700" id="pdf-company-name">Tour de Contrôle</h2>
+          <p class="text-xs text-slate-500 mt-1" id="pdf-date"></p>
+          <p class="text-xs text-slate-500">Ref: <span id="pdf-ref" class="font-mono"></span></p>
+        </div>
+      </div>
+      
+      <div class="grid grid-cols-2 gap-8 mb-8">
+        <div>
+          <h3 class="text-sm font-bold text-slate-400 uppercase mb-2 border-b border-slate-100 pb-1">Informations Transport</h3>
+          <p class="text-sm my-1"><strong>Véhicule :</strong> <span id="pdf-truck-id" class="font-mono"></span></p>
+          <p class="text-sm my-1"><strong>Plaque :</strong> <span id="pdf-truck-plate" class="font-mono text-slate-600"></span></p>
+          <p class="text-sm my-1"><strong>Chauffeur :</strong> <span id="pdf-truck-driver" class="text-indigo-700"></span></p>
+        </div>
+        <div>
+          <h3 class="text-sm font-bold text-slate-400 uppercase mb-2 border-b border-slate-100 pb-1">Détails Incident</h3>
+          <p class="text-sm my-1"><strong>Retard Constaté :</strong> <span id="pdf-delay" class="text-rose-600 font-bold"></span></p>
+          <p class="text-sm my-1"><strong>Motif :</strong> <span id="pdf-incident" class="italic text-slate-600"></span></p>
+          <p class="text-sm my-1"><strong>Statut :</strong> <span id="pdf-decision" class="font-bold"></span></p>
+        </div>
+      </div>
+
+      <h3 class="text-sm font-bold text-slate-400 uppercase mb-3 border-b border-slate-100 pb-1">Décompte des Pénalités (SLA)</h3>
+      <table class="w-full text-left mb-12 border-collapse border border-slate-200">
+        <thead>
+          <tr class="bg-slate-100 text-slate-600 text-xs uppercase">
+            <th class="p-3 border border-slate-200">Description Financière</th>
+            <th class="p-3 border border-slate-200 text-right w-32">Montant</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="p-3 border border-slate-200 text-sm" id="pdf-cost-desc">Calcul SLA en cours...</td>
+            <td class="p-3 border border-slate-200 text-right font-mono font-bold text-rose-600 text-lg" id="pdf-cost-amount">0 €</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="mt-12 pt-6 border-t-2 border-slate-200 text-xs text-slate-400 text-center">
+        <p>Document généré et certifié par l'Agent IA LangGraph sur infrastructure Microsoft Fabric.</p>
+        <p>Ce document fait foi pour la contestation des pénalités logistiques.</p>
+      </div>
+    </div>
+  </div>
+  
+  <div id="modal-branding" class="fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-5 animate-in fade-in zoom-in duration-150">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-cyan-50 text-cyan-700 flex items-center justify-center">
+            <i class="fa-solid fa-paintbrush text-sm"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-slate-900">Identité Visuelle &amp; Société</h3>
+            <p class="text-[11px] text-slate-500">Personnalisez le logo et le titre affichés</p>
+          </div>
+        </div>
+        <button type="button" id="btn-close-branding-top" class="text-slate-400 hover:text-slate-600 cursor-pointer">
+          <i class="fa-solid fa-xmark text-base"></i>
+        </button>
+      </div>
+
+      <div class="space-y-4 text-xs">
+        <div>
+          <label class="block text-slate-600 font-semibold mb-1">Nom de la société / Titre :</label>
+          <input type="text" id="modal-branding-title" placeholder="Ex: Easy Center - Tour de Contrôle" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-medium outline-none focus:border-cyan-500" />
+        </div>
+
+        <div>
+          <label class="block text-slate-600 font-semibold mb-1">Importer un fichier image local :</label>
+          <input type="file" id="modal-branding-file" accept="image/*" class="w-full text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-cyan-50 file:text-cyan-700 hover:file:bg-cyan-100 cursor-pointer" />
+        </div>
+
+        <div>
+          <label class="block text-slate-600 font-semibold mb-1">Ou saisir l'URL du logo :</label>
+          <input type="text" id="modal-branding-url" placeholder="https://mon-domaine.com/logo.png" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-cyan-500 font-mono text-[11px]" />
+        </div>
+
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-3">
+          <div class="w-12 h-12 rounded-lg bg-white border border-slate-200 flex items-center justify-center overflow-hidden p-1 shrink-0">
+            <img id="modal-branding-preview" src="" alt="Aperçu" class="w-full h-full object-contain hidden" />
+			<i id="modal-branding-preview-icon" class="fa-solid fa-truck text-cyan-600 text-lg"></i>
+          </div>
+          <div class="min-w-0">
+            <div id="modal-branding-preview-title" class="font-bold text-slate-800 text-xs truncate">Tour de Contrôle</div>
+            <div class="text-[10px] text-slate-400">Aperçu en direct dans la barre latérale</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
+        <button type="button" id="btn-reset-branding" class="px-3 py-2 text-rose-600 hover:bg-rose-50 rounded-xl text-xs font-semibold cursor-pointer transition">
+          Réinitialiser par défaut
+        </button>
+        <div class="flex gap-2">
+          <button type="button" id="btn-close-branding" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold cursor-pointer transition">
+            Annuler
+          </button>
+          <button type="button" id="btn-save-branding" class="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-bold cursor-pointer transition shadow-sm">
+            Enregistrer
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="./js/main.js"></script>
+
+</body>
+</html>
