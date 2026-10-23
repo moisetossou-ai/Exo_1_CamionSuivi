@@ -1,12 +1,12 @@
 import asyncio
-from contextlib import asynccontextmanager
-from datetime import datetime
 import io
 import json
 import logging
 import os
-from urllib.parse import unquote
 import wave
+from contextlib import asynccontextmanager
+from datetime import datetime
+from urllib.parse import unquote
 
 import jwt
 from azure.eventhub.aio import EventHubConsumerClient
@@ -149,7 +149,7 @@ if os.path.exists(PIPER_MODEL_PATH) and os.path.exists(PIPER_CONFIG_PATH):
         print(
             "🎙️ [TTS LOCAL] Moteur Piper (Français natif Siwis) chargé avec succès."
         )
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         print(f"⚠️ [TTS LOCAL] Erreur chargement Piper : {e}")
 else:
     print(
@@ -213,7 +213,7 @@ class ConnectionManager:
                 await connection.send_text(
                     json.dumps(message, ensure_ascii=False)
                 )
-            except Exception: 
+            except Exception:  # noqa: BLE001
                 self.disconnect(connection)
 
 
@@ -300,7 +300,7 @@ async def run_multi_agent_arbitration(data: dict) -> dict:
             "completion_tokens": int(final_state.get("completion_tokens", 0)),
             "total_tokens": int(final_state.get("total_tokens", 0)),
         }
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         print(f"❌ Erreur LangGraph : {e}")
         return {
             "cost": 0.0,
@@ -406,7 +406,7 @@ async def on_event(partition_context, event):
     if delay > 0 or voice_transcript or priority == 3:
         try:
             arbitration = await asyncio.wait_for(run_multi_agent_arbitration(data), timeout=15.0)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             print(f"⚠️ [TIMEOUT] Arbitrage cloud bloqué pour {truck_id}.")
             arbitration = {
                 "cost": 0.0, "requires_hitl": True,
@@ -434,7 +434,7 @@ async def on_event(partition_context, event):
     if BLOB_CONN_STR:
         try:
             await partition_context.update_checkpoint(event)
-        except Exception as chk_err:
+        except Exception as chk_err:  # noqa: BLE001
             print(f"⚠️ Échec mise à jour checkpoint: {chk_err}")
 
     await manager.broadcast(payload)
@@ -479,7 +479,7 @@ async def fabric_listener_task():
                         )
                     )
                     print("✅ Checkpoint Store (Blob) configuré.")
-                except Exception as store_err:
+                except Exception as store_err:  # noqa: BLE001
                     print(
                         f"ℹ️ Blob checkpoint non configuré, mode in-memory: {store_err}"
                     )
@@ -535,7 +535,7 @@ async def fabric_listener_task():
         except asyncio.CancelledError:
             print("🛑 Tâche d'écoute AMQP annulée proprement.")
             break
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             print(f"❌ ERREUR AMQP FABRIC (Tentative de reconnexion dans 5s) : {type(e).__name__} -> {e}")
             await asyncio.sleep(5)
 
@@ -632,7 +632,7 @@ async def local_tts_endpoint(req: LocalTtsRequest):
 
         audio_bytes = await asyncio.to_thread(_synthesize)
         return Response(content=audio_bytes, media_type="audio/wav")
-    except Exception as err:
+    except Exception as err:  # noqa: BLE001
         logger.error(f"Erreur synthèse vocale Piper : {err}")
         return JSONResponse({"error": str(err)}, status_code=500)
 
