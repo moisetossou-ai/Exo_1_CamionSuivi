@@ -55,7 +55,7 @@ def _init_resilient_llm() -> AzureChatOpenAI | None:
                 api_version=api_version,
                 temperature=1.0, 
             )
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             print(f"⚠️ [LLM INIT KEY ERROR] Repli sur simulation : {e}")
             return None
 
@@ -76,7 +76,7 @@ def _init_resilient_llm() -> AzureChatOpenAI | None:
                 api_version=api_version,
                 temperature=1.0,
             )
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             print(f"⚠️ [LLM INIT OIDC ERROR] Managed Identity indisponible : {e}")
             return None
 
@@ -226,7 +226,7 @@ Format de réponse JSON strict :
             c_tokens = int(resp_meta.get("completion_tokens", 80))
             t_tokens = p_tokens + c_tokens
             
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             print(f"⚠️ [SUPERVISOR FALLBACK] Inférence échouée ({e}).")
             summary_text = f"[Secours local] Coût estimé : {calculated_cost}€. Escalade requise : {needs_hitl}."
             used_model = "Moteur déterministe (Fallback)"

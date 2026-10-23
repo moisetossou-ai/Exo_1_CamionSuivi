@@ -1,12 +1,3 @@
-from __future__ import annotations
-
-"""main.py
-
-API FastAPI et Tour de Contrôle Logistique en temps réel.
-Écoute Eventstream / AMQP Fabric, diffusion WebSocket, arbitrage multi-agents HITL,
-gouvernance RBAC d'entreprise et synthèse vocale locale Piper TTS (0 token).
-"""
-
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -14,17 +5,25 @@ import io
 import json
 import logging
 import os
-import wave
 from urllib.parse import unquote
+import wave
 
+import jwt
 from azure.eventhub.aio import EventHubConsumerClient
 from dotenv import load_dotenv
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends, Security, HTTPException, status
+from fastapi import (
+    Depends,
+    FastAPI,
+    HTTPException,
+    Security,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-import jwt
 from jwt import PyJWKClient
 from pydantic import BaseModel
 
@@ -36,12 +35,12 @@ from state_store import (
     get_last_100_resolutions,
     get_partition_checkpoint,
     get_pending_hitl_dossiers,
+    get_token_usage_history,
     init_state_store,
     resolve_hitl_dossier,
     save_hitl_dossier,
     save_partition_checkpoint,
     save_rbac_assignment,
-    get_token_usage_history,
 )
 
 logger = logging.getLogger("ControlTower-API")
@@ -58,7 +57,7 @@ CLIENT_ID = os.getenv("AZURE_CLIENT_ID", "11a42419-6bd0-4c38-94de-babffa256981")
 JWKS_URL = f"https://login.microsoftonline.com/{TENANT_ID}/discovery/v2.0/keys"
 jwks_client = PyJWKClient(JWKS_URL)
 
-def verify_azure_token(credentials: HTTPAuthorizationCredentials | None = Security(security)):
+def verify_azure_token(credentials: HTTPAuthorizationCredentials | None = Security(security)):  # noqa: B008
     """
     Validation stricte de production (Zero-Trust). Aucun fallback autorisé.
     1. Validation cryptographique via JWKS Microsoft (RS256, Audience, Issuer, Exp).
@@ -102,14 +101,14 @@ def verify_azure_token(credentials: HTTPAuthorizationCredentials | None = Securi
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Jeton invalide (émetteur ou audience non reconnue)."
         )
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         logger.error(f"Rejet de sécurité : {e}")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Jeton invalide, expiré ou falsifié."
         )
 
-def require_admin_or_manager(payload: dict = Depends(verify_azure_token)):
+def require_admin_or_manager(payload: dict = Depends(verify_azure_token)):  # noqa: B008
     """Contrôle RBAC serveur : Vérifie que l'utilisateur possède les droits d'injection."""
     roles = payload.get("roles", [])
     if "Fleet.Admin.All" not in roles and "Fleet.Operations.Manager" not in roles:
@@ -673,7 +672,7 @@ async def resolve_hitl_endpoint(req: HitlResolutionRequest):
 @app.post("/api/simulate/custom-truck")
 async def simulate_custom_truck_endpoint(
     req: CustomTruckSimulationRequest,
-    user: dict = Depends(verify_azure_token)
+    user: dict = Depends(verify_azure_token)  # noqa: B008
 ):
     print(f"🔒 Injection certifiée par : {user.get('preferred_username') or user.get('name') or user.get('sub') or 'Admin'}")
     
