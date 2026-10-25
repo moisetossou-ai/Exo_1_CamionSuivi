@@ -38,6 +38,9 @@ window.addEventListener('DOMContentLoaded', async () => {
   connectWebSocket();
   initSpeechRecognition();
 
+  // Initialisation du timer d'épuration du vumètre (redescente fluide vers 0 quand le flux stoppe)
+  initThroughputMonitor();
+
   try {
     const res = await fetch('/api/state');
     if (res.ok) {
@@ -62,6 +65,52 @@ window.addEventListener('DOMContentLoaded', async () => {
   await loadUsageHistory();
   await initAuth();
 });
+
+// ==========================================
+// GESTION DU VUMÈTRE DE DÉBIT GLISSANT (THROUGHPUT)
+// ==========================================
+function updateThroughputUI(eventsPerMin) {
+  const countEl = document.getElementById('events-per-minute');
+  const barEl = document.getElementById('stream-meter-bar');
+  const dotEl = document.getElementById('stream-pulse-dot');
+
+  // Affiche au moins le nombre brut de trames reçues si le débit extrapolable est faible
+  const displayVal = Math.max(0, eventsPerMin);
+
+  if (countEl) {
+    countEl.innerText = displayVal;
+  }
+
+  if (barEl) {
+    // Échelle calibrée pour le simulateur (20 trames/min = 100%)
+    const maxGauge = 20; 
+    const percentage = Math.min(100, Math.max(displayVal > 0 ? 15 : 0, Math.round((displayVal / maxGauge) * 100)));
+    barEl.style.width = `${percentage}%`;
+
+    if (displayVal >= 15) {
+      barEl.className = "h-full bg-gradient-to-r from-amber-500 to-rose-500 rounded-full transition-all duration-500";
+    } else {
+      barEl.className = "h-full bg-gradient-to-r from-cyan-500 to-emerald-500 rounded-full transition-all duration-500";
+    }
+  }
+
+  if (dotEl) {
+    if (displayVal > 0) {
+      dotEl.className = "w-2 h-2 rounded-full bg-emerald-500 stream-pulse-active";
+    } else {
+      dotEl.className = "w-2 h-2 rounded-full bg-slate-400";
+    }
+  }
+}
+
+function initThroughputMonitor() {
+  setInterval(() => {
+    if (typeof state.purgeStaleStreamEvents === 'function') {
+      const currentRate = state.purgeStaleStreamEvents();
+      updateThroughputUI(currentRate);
+    }
+  }, 1000);
+}
 
 function setupEventListeners() {
   document.querySelectorAll('.nav-tab-btn').forEach(btn => {
@@ -223,7 +272,6 @@ function setupEventListeners() {
     toggleCustomDateVisibility('history'); toggleCustomTimeVisibility('history'); applyFilters(); 
   });
   
-  // EXPORT DE TOUTE LA VUE HISTORIQUE EN FORMAT STANDARD HTML
   document.getElementById('btn-export-history')?.addEventListener('click', () => exportTableToCSV('history-table-body', 'Export_Historique.csv'));
   
   document.querySelectorAll('.history-sortable').forEach(th => {
@@ -297,7 +345,7 @@ function setupEventListeners() {
   document.getElementById('sim-send-btn')?.addEventListener('click', sendCustomTruckEvent);
 
   // ==========================================
-  // ÉCOUTEURS GLOBAUX DE DÉLÉGATION (RÉPARE LES BOUTONS EXPORT ET TOUT SÉLECTIONNER)
+  // ÉCOUTEURS GLOBAUX DE DÉLÉGATION
   // ==========================================
   document.addEventListener('change', (e) => {
     if (e.target.id === 'history-select-all') {
@@ -309,7 +357,6 @@ function setupEventListeners() {
   });
 
   document.addEventListener('click', (e) => {
-    // Actions d'Export Massif
     if (e.target.closest('#btn-export-history-sel')) {
       exportSelectedToCSV('history');
       return;
@@ -318,7 +365,6 @@ function setupEventListeners() {
       exportSelectedToCSV('hitl');
       return;
     }
-    // Actions Bulk (Valider / Reporter)
     if (e.target.closest('#btn-bulk-valider')) {
       bulkResolveHitl('valider');
       return;
@@ -482,15 +528,12 @@ function loadCompanyBranding() {
 }
 
 // ==========================================
-// OUTILS DE FILTRAGE DES DATES (CORRIGÉ & COMPLET)
+// OUTILS DE FILTRAGE DES DATES
 // ==========================================
 function matchDateFilterLocal(dateString, periodVal, customStart, customEnd) {
-  // 1. Si aucun filtre n'est actif, on affiche tout
   if (!dateString || periodVal === 'ALL' || periodVal === 'toutes') return true;
   
   const eventDate = parseEventDate(dateString);
-  
-  // 2. CORRECTION : Si la date est corrompue, on la masque (au lieu de return true)
   if (isNaN(eventDate.getTime())) return false;
 
   const today = new Date(); 
@@ -498,10 +541,8 @@ function matchDateFilterLocal(dateString, periodVal, customStart, customEnd) {
   const evDay = new Date(eventDate); 
   evDay.setHours(0, 0, 0, 0);
 
-  // Normalisation de la valeur du menu pour gérer FR et EN
   const val = periodVal.toLowerCase().trim();
 
-  // 3. Application stricte des filtres
   if (val === 'today' || val === 'aujourdhui' || val === "aujourd'hui" || val === 'jour') {
     return evDay.getTime() === today.getTime();
   }
@@ -539,7 +580,6 @@ function matchDateFilterLocal(dateString, periodVal, customStart, customEnd) {
     return true;
   }
 
-  // 4. Si la valeur du filtre n'est pas reconnue, on bloque par sécurité
   return false; 
 }
 
@@ -566,6 +606,13 @@ function connectWebSocket() {
 }
 
 function processIncomingFabricEvent(data) {
+  // Enregistrement immédiat dans le buffer glissant de 60s pour le vumètre
+  const eventEpoch = data.epoch_ms || Date.now();
+  if (typeof state.recordStreamEvent === 'function') {
+    const currentRate = state.recordStreamEvent(eventEpoch);
+    updateThroughputUI(currentRate);
+  }
+
   state.stats.total++; 
   const totEl = document.getElementById('total-events-count');
   if (totEl) totEl.innerText = state.stats.total;
@@ -609,7 +656,6 @@ function processIncomingFabricEvent(data) {
   if (data.requires_hitl) {
     if (!data.timestamp) data.timestamp = new Date().toISOString();
     
-    // NOUVEAU : Suppression de l'ancien dossier du même camion avant d'insérer le nouveau
     const existingIdx = state.pendingArbitrations.findIndex(p => p.truck_id === data.truck_id);
     if (existingIdx !== -1) state.pendingArbitrations.splice(existingIdx, 1);
     
@@ -961,6 +1007,7 @@ function renderArbitrageQueue() {
   if (countEl) countEl.innerText = `${matchedEntries.length} / ${state.pendingArbitrations.length}`;
   container.innerHTML = htmlOutput.length === 0 ? '<div class="p-8 rounded-2xl bg-white text-slate-500 text-center italic border border-slate-200 shadow-sm">Aucun dossier trouvé.</div>' : htmlOutput.join('');
 }
+
 function applyFilters() {
   const fTruck = document.getElementById('filter-truck')?.value || "ALL";
   const fDelay = parseInt(document.getElementById('filter-delay')?.value || 0, 10);
@@ -1287,6 +1334,7 @@ function applyUsageFilters() {
     return `<tr class="hover:bg-slate-50 align-top"><td class="py-2.5 px-4 text-slate-500 font-bold whitespace-nowrap">${displayDate}</td><td class="py-2.5 px-4 font-bold">${row.truck_id}</td><td class="py-2.5 px-4 text-indigo-700">${row.model_name}</td><td class="py-2.5 px-4 text-right text-cyan-700 font-bold">${Number(row.prompt_tokens).toLocaleString('fr-FR')}</td><td class="py-2.5 px-4 text-right text-emerald-700 font-bold">${Number(row.completion_tokens).toLocaleString('fr-FR')}</td><td class="py-2.5 px-4 text-right text-amber-700 font-bold">${Number(row.total_tokens).toLocaleString('fr-FR')}</td><td class="py-2.5 px-4 text-center">${statusBadge}</td></tr>`;
   }).join('');
 }
+
 function updateUsageView(entry) {
   if (entry.total_tokens > 0) {
     entry.iso_time = new Date().toISOString();
@@ -1478,7 +1526,6 @@ async function sendCustomTruckEvent(event) {
       return;
     }
 
-    // 1. Acquisition du jeton d'accès sécurisé ciblant spécifiquement ton API exposée
     let tokenResponse;
     try {
       tokenResponse = await state.msalInstance.acquireTokenSilent({
@@ -1492,10 +1539,8 @@ async function sendCustomTruckEvent(event) {
       });
     }
 
-    // 2. On utilise l'access_token (pas l'idToken)
     const bearerToken = tokenResponse.accessToken;
 
-    // 3. Envoi au backend FastAPI avec le jeton certifié
     const res = await fetch('/api/simulate/custom-truck', {
       method: 'POST',
       headers: {
@@ -1535,8 +1580,6 @@ function toggleCustomTimeVisibility(view) {
   const c = document.getElementById(`${view === 'history' ? 'custom' : view + '-custom'}-time-container`);
   if (c) { if (p === 'custom' || p === 'personnalise') c.classList.remove('hidden'); else c.classList.add('hidden'); }
 }
-
-
 
 function populateCargoFilterDropdown() {
   const select = document.getElementById('dash-cargo-filter');
@@ -1763,6 +1806,7 @@ function exportArbitrationPDF(id) {
         });
     }
 }
+
 // === FONCTION D'EXPORT MASSIF (CSV / EXCEL) ===
 function exportSelectedToCSV(mode) {
   const checkboxes = document.querySelectorAll(`.${mode}-item-checkbox:checked`);

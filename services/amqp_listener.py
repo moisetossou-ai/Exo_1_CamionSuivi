@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+from datetime import datetime
 
 from azure.eventhub.aio import EventHubConsumerClient
 
@@ -126,7 +127,6 @@ def get_fabric_listener_task(manager):
     # Callback de réception des événements streaming
     # -----------------------------------------------------------------------------
     async def on_event(partition_context, event):
-        from datetime import datetime
         if event is None:
             return
 
@@ -173,8 +173,6 @@ def get_fabric_listener_task(manager):
             or data.get("WarehouseTextNote")
             or ""
         )
-        
-        now_str = datetime.now().isoformat()
 
         event_id = f"EVT-{truck_id}-P{pid}-{seq_num}"
 
@@ -183,9 +181,18 @@ def get_fabric_listener_task(manager):
             f"(Token: {driver_token}) | P{priority} | Retard : +{delay} min"
         )
 
+        now_dt = datetime.now()
+        now_str = now_dt.isoformat()
+        epoch_ms = int(now_dt.timestamp() * 1000)
+
+        # Qualification FinOps : flux nominal si pas de retard, pas d'audio et non-P3
+        is_nominal = (delay == 0) and not voice_transcript and (priority != 3)
+
         payload = {
             "id": event_id,
             "timestamp": now_str,
+            "epoch_ms": epoch_ms,
+            "status_type": "NOMINAL" if is_nominal else "ALERT",
             "truck_id": truck_id,
             "license_plate": license_plate,
             "driver_token": driver_token,
@@ -211,19 +218,46 @@ def get_fabric_listener_task(manager):
             "total_tokens": 0,
         }
 
-        if delay > 0 or voice_transcript or priority == 3:
-            try:
-                arbitration = await asyncio.wait_for(run_multi_agent_arbitration(data), timeout=15.0)
-            except TimeoutError:
-                logger.warning(f"⚠️ [TIMEOUT] Arbitrage cloud bloqué pour {truck_id}.")
-                arbitration = {
-                    "cost": 0.0, "requires_hitl": True,
-                    "decision": "Alerte système : Temps de réponse cloud dépassé.",
-                    "rse_status": None, "dock_status": None, "model_name": "Timeout",
-                    "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0,
-                }
-            
-            payload.update(arbitration)
+        # -------------------------------------------------------------------------
+        # BARRIÈRE FINOPS : COURT-CIRCUIT STRICT POUR LES ÉVÉNEMENTS NOMINAUX
+        # -------------------------------------------------------------------------
+        if is_nominal:
+            # Sauvegarde des checkpoints de partition pour la persistance
+            await asyncio.to_thread(
+                save_partition_checkpoint, pid, seq_num, str(event.offset)
+            )
+            if BLOB_CONN_STR:
+                try:
+                    await partition_context.update_checkpoint(event)
+                except Exception as chk_err:  # noqa: BLE001
+                    logger.error(f"⚠️ Échec mise à jour checkpoint: {chk_err}")
+
+            # Diffusion immédiate sur le WebSocket (alimente le vumètre et la carte à 0 token)
+            await manager.broadcast(payload)
+            return
+
+        # -------------------------------------------------------------------------
+        # ARBITRAGE COGNITIF LLM : UNIQUEMENT SI DÉRIVE DÉTECTÉE (delay > 0, radio, P3)
+        # -------------------------------------------------------------------------
+        try:
+            arbitration = await asyncio.wait_for(
+                run_multi_agent_arbitration(data), timeout=15.0
+            )
+        except TimeoutError:
+            logger.warning(f"⚠️ [TIMEOUT] Arbitrage cloud bloqué pour {truck_id}.")
+            arbitration = {
+                "cost": 0.0,
+                "requires_hitl": True,
+                "decision": "Alerte système : Temps de réponse cloud dépassé.",
+                "rse_status": None,
+                "dock_status": None,
+                "model_name": "Timeout",
+                "prompt_tokens": 0,
+                "completion_tokens": 0,
+                "total_tokens": 0,
+            }
+
+        payload.update(arbitration)
 
         if payload["requires_hitl"]:
             await asyncio.to_thread(save_hitl_dossier, event_id, truck_id, payload)
@@ -239,7 +273,6 @@ def get_fabric_listener_task(manager):
 
         await manager.broadcast(payload)
 
-
     async def on_error(partition_context, error):
         if error:
             logger.error(
@@ -247,12 +280,10 @@ def get_fabric_listener_task(manager):
                 f"{type(error).__name__} -> {error}"
             )
 
-
     async def on_partition_initialize(partition_context):
         logger.info(
             f"🟢 Écoute active démarrée sur la Partition {partition_context.partition_id}"
         )
-
 
     # -----------------------------------------------------------------------------
     # Tâche d'écoute en arrière-plan (AMQP / Eventstream)
@@ -290,11 +321,11 @@ def get_fabric_listener_task(manager):
                     eventhub_name=EVENTHUB_NAME,
                     checkpoint_store=checkpoint_store,
                 )
-                
+
                 async with client:
                     partitions = await client.get_partition_ids()
                     logger.info(f"📡 Connecté ! Écoute active sur {len(partitions)} partition(s).")
-                    
+
                     tasks = []
                     for p in partitions:
                         props = await client.get_partition_properties(p)
@@ -331,12 +362,12 @@ def get_fabric_listener_task(manager):
                             )
                         )
                     await asyncio.gather(*tasks)
-                    
+
             except asyncio.CancelledError:
                 logger.info("🛑 Tâche d'écoute AMQP annulée proprement.")
                 break
             except Exception as e:  # noqa: BLE001
                 logger.error(f"❌ ERREUR AMQP FABRIC (Tentative de reconnexion dans 5s) : {type(e).__name__} -> {e}")
                 await asyncio.sleep(5)
-                
+
     return fabric_listener_task
