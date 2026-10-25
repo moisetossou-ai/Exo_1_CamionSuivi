@@ -1,5 +1,6 @@
 import os
 import sys
+
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 
 import asyncio
@@ -61,7 +62,6 @@ def get_dashboard():
 
 @app.get("/health")
 def health():
-    import os
-    EVENTHUB_NAME = os.getenv("FABRIC_CONSUMER_EVENTHUB_NAME") or os.getenv("FABRIC_EVENTSTREAM_NAME")
-    CONSUMER_GROUP = os.getenv("FABRIC_CONSUMER_GROUP", "$Default")
-    return {"status": "ok", "hub": EVENTHUB_NAME, "group": CONSUMER_GROUP}
+    eventhub_name = os.getenv("FABRIC_CONSUMER_EVENTHUB_NAME") or os.getenv("FABRIC_EVENTSTREAM_NAME")
+    consumer_group = os.getenv("FABRIC_CONSUMER_GROUP", "$Default")
+    return {"status": "ok", "hub": eventhub_name, "group": consumer_group}
