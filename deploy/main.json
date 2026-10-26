@@ -5,15 +5,15 @@
     "_generator": {
       "name": "bicep",
       "version": "0.48.1.52935",
-      "templateHash": "3162405851592188133"
+      "templateHash": "7128116102707762536"
     }
   },
   "parameters": {
     "appName": {
       "type": "string",
-      "defaultValue": "camionsuivi",
+      "defaultValue": "tourcontrole",
       "metadata": {
-        "description": "Préfixe des ressources (ex. camionprod)"
+        "description": "Préfixe standard des ressources (ex. tourcontrole)"
       }
     },
     "location": {
@@ -27,14 +27,14 @@
       "type": "string",
       "defaultValue": "ca686415b634acr.azurecr.io/app-camion-suivi:latest",
       "metadata": {
-        "description": "Image Docker à déployer"
+        "description": "Image Docker du conteneur Tour de Contrôle"
       }
     }
   },
   "variables": {
     "uniqueSuffix": "[uniqueString(resourceGroup().id)]",
     "cosmosAccountName": "[format('cosmos-{0}-{1}', parameters('appName'), variables('uniqueSuffix'))]",
-    "databaseName": "CamionSuiviDB",
+    "databaseName": "TourDeControleDB",
     "containerName": "production_state",
     "logAnalyticsName": "[format('log-{0}-{1}', parameters('appName'), variables('uniqueSuffix'))]",
     "environmentName": "[format('cae-{0}-{1}', parameters('appName'), variables('uniqueSuffix'))]",

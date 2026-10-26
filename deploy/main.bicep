@@ -1,15 +1,15 @@
-@description('Préfixe des ressources (ex. camionprod)')
-param appName string = 'camionsuivi'
+@description('Préfixe standard des ressources (ex. tourcontrole)')
+param appName string = 'tourcontrole'
 
 @description('Région Azure pour le déploiement')
 param location string = resourceGroup().location
 
-@description('Image Docker à déployer')
+@description('Image Docker du conteneur Tour de Contrôle')
 param containerImage string = 'ca686415b634acr.azurecr.io/app-camion-suivi:latest'
 
 var uniqueSuffix = uniqueString(resourceGroup().id)
 var cosmosAccountName = 'cosmos-${appName}-${uniqueSuffix}'
-var databaseName = 'CamionSuiviDB'
+var databaseName = 'TourDeControleDB'
 var containerName = 'production_state'
 var logAnalyticsName = 'log-${appName}-${uniqueSuffix}'
 var environmentName = 'cae-${appName}-${uniqueSuffix}'

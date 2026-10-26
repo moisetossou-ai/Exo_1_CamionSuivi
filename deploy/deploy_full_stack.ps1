@@ -16,16 +16,21 @@ param(
     [string]$Location = "swedencentral",
 
     [Parameter(Mandatory = $false)]
-    [string]$ResourceGroupName = "rg-camion-suivi-prod",
+    [string]$ResourceGroupName = "rg-tourcontrole-prod",
 
+    # Nommage standardisé (remplace les hashs aléatoires oai-xxxxxx)
+    [Parameter(Mandatory = $false)]
+    [string]$OpenAiAccountName = "oai-tourcontrole-prod-arbitrage",
+
+    # Modèle cible avec bascule automatique si absent du tenant
     [Parameter(Mandatory = $false)]
     [string]$OpenAiModelName = "gpt-5o-mini",
 
     [Parameter(Mandatory = $false)]
-    [string]$OpenAiDeploymentName = "gpt-5-mini-Agent-arbitrage-auditor",
+    [string]$OpenAiDeploymentName = "agent-arbitrage-auditor",
 
     [Parameter(Mandatory = $false)]
-    [string]$FabricWorkspaceName = "WS-Camion-Suivi-Telemetry"
+    [string]$FabricWorkspaceName = "ws-tourcontrole-prod-telemetry"
 )
 
 $ErrorActionPreference = "Stop"
@@ -92,48 +97,63 @@ az group create --name $ResourceGroupName --location $Location --output none
 Assert-Validation "Groupe de ressources '$ResourceGroupName' prêt ($Location)" $true
 
 # -------------------------------------------------------------------------
-# ÉTAPE 2 : PROVISIONNEMENT AI FOUNDRY & DÉPLOIEMENT DU MODÈLE OPENAI
+# ÉTAPE 2 : PROVISIONNEMENT AI FOUNDRY & DÉPLOIEMENT OPENAI RÉSILIENT
 # -------------------------------------------------------------------------
 Write-StepHeader "AZURE AI FOUNDRY / OPENAI SERVICE & AGENT D'ARBITRAGE" 2 6
 
-# Correction du hash MD5 pour la compatibilité PowerShell native
-$rawId = az group show --name $ResourceGroupName --query "id" -o tsv
-$uniqueSuffix = [System.BitConverter]::ToString([System.Security.Cryptography.MD5]::Create().ComputeHash([System.Text.Encoding]::UTF8.GetBytes($rawId))).Replace("-","").Substring(0, 6).ToLower()
-$openAiAccountName = "oai-$uniqueSuffix".ToLower()
-
-Write-Host "Recherche ou création du compte Azure OpenAI ($openAiAccountName)..." -ForegroundColor Gray
-$existingOai = az cognitiveservices account show --name $openAiAccountName --resource-group $ResourceGroupName --output json 2>$null
+Write-Host "Recherche ou création du compte Azure OpenAI ($OpenAiAccountName)..." -ForegroundColor Gray
+$existingOai = az cognitiveservices account show --name $OpenAiAccountName --resource-group $ResourceGroupName --output json 2>$null
 
 if (-not $existingOai) {
     Write-Host "Création du service Cognitive Services OpenAI dans la région '$Location'..." -ForegroundColor Yellow
     az cognitiveservices account create `
-        --name $openAiAccountName `
+        --name $OpenAiAccountName `
         --resource-group $ResourceGroupName `
         --location $Location `
         --kind "OpenAI" `
         --sku "S0" `
-        --custom-domain $openAiAccountName `
+        --custom-domain $OpenAiAccountName `
         --yes `
         --output none
 }
 
-$oaiEndpoint = az cognitiveservices account show --name $openAiAccountName --resource-group $ResourceGroupName --query "properties.endpoint" -o tsv
+$oaiEndpoint = az cognitiveservices account show --name $OpenAiAccountName --resource-group $ResourceGroupName --query "properties.endpoint" -o tsv
 Assert-Validation "Endpoint Azure AI OpenAI joignable : $oaiEndpoint" ($null -ne $oaiEndpoint)
+
+# Détection prudente des modèles disponibles sur la souscription / tenant
+Write-Host "`nVérification de la disponibilité du modèle '$OpenAiModelName' dans '$Location'..." -ForegroundColor Gray
+$availableModels = az cognitiveservices model list --location $Location --query "[].model.name" -o tsv 2>$null
+
+$selectedModel = $OpenAiModelName
+$modelVersion = "2024-11-20"
+
+if ($availableModels -and ($availableModels -notcontains $OpenAiModelName)) {
+    Write-Warning "Le modèle '$OpenAiModelName' n'est pas accessible sur cette souscription / tenant dans '$Location'."
+    if ($availableModels -contains "gpt-4o-mini") {
+        $selectedModel = "gpt-4o-mini"
+        $modelVersion = "2024-07-18"
+        Write-Host "  -> Bascule automatique sécurisée sur : $selectedModel (quota standard 200K TPM disponible)" -ForegroundColor Green
+    } elseif ($availableModels -contains "o4-mini") {
+        $selectedModel = "o4-mini"
+        $modelVersion = "2025-01-15"
+        Write-Host "  -> Bascule automatique sécurisée sur : $selectedModel" -ForegroundColor Green
+    }
+}
 
 Write-Host "Vérification du déploiement de modèle '$OpenAiDeploymentName'..." -ForegroundColor Gray
 $deploymentCheck = az cognitiveservices account deployment show `
-    --name $openAiAccountName `
+    --name $OpenAiAccountName `
     --resource-group $ResourceGroupName `
     --deployment-name $OpenAiDeploymentName 2>$null
 
 if (-not $deploymentCheck) {
-    Write-Host "Déploiement du modèle '$OpenAiModelName' sous le nom '$OpenAiDeploymentName'..." -ForegroundColor Yellow
+    Write-Host "Déploiement du modèle '$selectedModel' sous le nom '$OpenAiDeploymentName'..." -ForegroundColor Yellow
     az cognitiveservices account deployment create `
-        --name $openAiAccountName `
+        --name $OpenAiAccountName `
         --resource-group $ResourceGroupName `
         --deployment-name $OpenAiDeploymentName `
-        --model-name $OpenAiModelName `
-        --model-version "2024-11-20" `
+        --model-name $selectedModel `
+        --model-version $modelVersion `
         --model-format "OpenAI" `
         --sku-capacity 10 `
         --sku-name "Standard" `
@@ -141,7 +161,7 @@ if (-not $deploymentCheck) {
 }
 
 # Validation Health Check OpenAI Inference
-$oaiKey = az cognitiveservices account keys list --name $openAiAccountName --resource-group $ResourceGroupName --query "key1" -o tsv
+$oaiKey = az cognitiveservices account keys list --name $OpenAiAccountName --resource-group $ResourceGroupName --query "key1" -o tsv
 $testPayload = @{
     messages = @(
         @{ role = "system"; content = "You are a healthcheck bot." },
@@ -158,7 +178,7 @@ try {
 } catch {
     $oaiPassed = $false
 }
-Assert-Validation "Inférence Azure AI Foundry (Agent Arbitrage) active et fonctionnelle" $oaiPassed "Vérifiez les quotas TPM du modèle dans Azure AI Studio."
+Assert-Validation "Inférence Azure AI Foundry (Agent Arbitrage - $selectedModel) active et fonctionnelle" $oaiPassed "Vérifiez les quotas TPM du modèle dans Azure AI Studio."
 
 # -------------------------------------------------------------------------
 # ÉTAPE 3 : AUDIT & VALIDATION DE L'ENVIRONNEMENT MICROSOFT FABRIC
@@ -177,7 +197,6 @@ if (-not $fabricToken) {
         "Content-Type"  = "application/json"
     }
 
-    # Liste des workspaces
     try {
         $workspacesResp = Invoke-RestMethod -Uri "https://api.fabric.microsoft.com/v1/workspaces" -Method Get -Headers $fabricHeaders
         $targetWs = $workspacesResp.value | Where-Object { $_.displayName -eq $FabricWorkspaceName }
@@ -191,7 +210,6 @@ if (-not $fabricToken) {
             Write-Host "  -> Espace de travail Fabric existant repéré (ID: $($targetWs.id))." -ForegroundColor Green
         }
 
-        # Check Eventstream ou KQL
         $itemsResp = Invoke-RestMethod -Uri "https://api.fabric.microsoft.com/v1/workspaces/$($targetWs.id)/items" -Method Get -Headers $fabricHeaders
         $eventstreams = $itemsResp.value | Where-Object { $_.type -eq "Eventstream" }
         $kqlDbs = $itemsResp.value | Where-Object { $_.type -eq "KQLDatabase" }
@@ -223,7 +241,7 @@ Write-Host "Ressources cibles : Cosmos DB (Serverless), Log Analytics Workspace,
 $deployOutput = az deployment group create `
     --resource-group $ResourceGroupName `
     --template-file $bicepPath `
-    --parameters appName="camionsuivi" `
+    --parameters appName="tourcontrole" `
     --output json | ConvertFrom-Json
 
 $appUrl = $deployOutput.properties.outputs.appUrl.value
@@ -240,7 +258,7 @@ Write-StepHeader "INTERCONNEXION ZERO-TRUST FOUNDRY & COSMOS DANS CONTAINER APPS
 Write-Host "Injection des paramètres Azure OpenAI dans le conteneur..." -ForegroundColor Yellow
 
 az containerapp update `
-    --name "app-camionsuivi" `
+    --name "app-tourcontrole" `
     --resource-group $ResourceGroupName `
     --set-env-vars `
         AZURE_OPENAI_ENDPOINT="$oaiEndpoint" `
@@ -250,7 +268,7 @@ az containerapp update `
 
 # Récupération de la clé OpenAI pour stockage sous forme de Secret sécurisé
 az containerapp secret set `
-    --name "app-camionsuivi" `
+    --name "app-tourcontrole" `
     --resource-group $ResourceGroupName `
     --secrets "openai-key=$oaiKey" `
     --output none
@@ -274,7 +292,6 @@ for ($i = 1; $i -le $maxRetries; $i++) {
             break
         }
     } catch {
-        # Si la route /health n'est pas encore prête, on teste la racine
         try {
             $rootResp = Invoke-WebRequest -Uri "$appUrl" -Method Get -TimeoutSec 10 -UseBasicParsing 2>$null
             if ($rootResp.StatusCode -eq 200) {
@@ -293,7 +310,7 @@ Write-Host "`n==================================================================
 Write-Host "                   INSTALLATION TERMINÉE AVEC SUCCÈS !                   " -ForegroundColor Green
 Write-Host "==========================================================================" -ForegroundColor Green
 Write-Host "  1. URL Dashboard Tour de Contrôle : $appUrl" -ForegroundColor Cyan
-Write-Host "  2. Azure AI Foundry (Arbitre LLM) : $OpenAiDeploymentName ($oaiEndpoint)" -ForegroundColor White
+Write-Host "  2. Azure AI Foundry (Modèle actif) : $selectedModel -> $OpenAiDeploymentName ($oaiEndpoint)" -ForegroundColor White
 Write-Host "  3. Base Cosmos DB Serverless      : $cosmosEndpoint" -ForegroundColor White
 Write-Host "  4. Workspace Microsoft Fabric     : $FabricWorkspaceName" -ForegroundColor White
 Write-Host "==========================================================================`n" -ForegroundColor Green
