@@ -22,7 +22,7 @@ param(
     [Parameter(Mandatory = $false)]
     [string]$OpenAiAccountName = "oai-tourcontrole-prod-arbitrage",
 
-    # Modèle cible avec bascule automatique si absent du tenant
+    # Modèle cible prioritaire
     [Parameter(Mandatory = $false)]
     [string]$OpenAiModelName = "gpt-5o-mini",
 
@@ -120,24 +120,39 @@ if (-not $existingOai) {
 $oaiEndpoint = az cognitiveservices account show --name $OpenAiAccountName --resource-group $ResourceGroupName --query "properties.endpoint" -o tsv
 Assert-Validation "Endpoint Azure AI OpenAI joignable : $oaiEndpoint" ($null -ne $oaiEndpoint)
 
-# Détection prudente des modèles disponibles sur la souscription / tenant
-Write-Host "`nVérification de la disponibilité du modèle '$OpenAiModelName' dans '$Location'..." -ForegroundColor Gray
-$availableModels = az cognitiveservices model list --location $Location --query "[].model.name" -o tsv 2>$null
+# Résolution dynamique et robuste du modèle (exclusion active des versions dépréciées)
+Write-Host "`nAudit des modèles disponibles et filtrage des versions actives dans '$Location'..." -ForegroundColor Gray
+$modelsRawJson = az cognitiveservices model list --location $Location --output json 2>$null
+$modelsData = if ($modelsRawJson) { $modelsRawJson | ConvertFrom-Json } else { @() }
 
-$selectedModel = $OpenAiModelName
-$modelVersion = "2024-11-20"
+$candidateModels = @($OpenAiModelName, "o4-mini", "gpt-4o-mini") | Select-Object -Unique
+$selectedModel = $null
+$modelVersion = $null
 
-if ($availableModels -and ($availableModels -notcontains $OpenAiModelName)) {
-    Write-Warning "Le modèle '$OpenAiModelName' n'est pas accessible sur cette souscription / tenant dans '$Location'."
-    if ($availableModels -contains "gpt-4o-mini") {
-        $selectedModel = "gpt-4o-mini"
-        $modelVersion = "2024-07-18"
-        Write-Host "  -> Bascule automatique sécurisée sur : $selectedModel (quota standard 200K TPM disponible)" -ForegroundColor Green
-    } elseif ($availableModels -contains "o4-mini") {
-        $selectedModel = "o4-mini"
-        $modelVersion = "2025-01-15"
-        Write-Host "  -> Bascule automatique sécurisée sur : $selectedModel" -ForegroundColor Green
+foreach ($cand in $candidateModels) {
+    $validVersions = $modelsData | Where-Object { 
+        $_.model.name -eq $cand -and 
+        $_.model.lifecycleStatus -notin @("Deprecating", "Deprecated")
     }
+    
+    if ($validVersions) {
+        $bestEntry = $validVersions | Sort-Object { $_.model.version } -Descending | Select-Object -First 1
+        $selectedModel = $cand
+        $modelVersion = $bestEntry.model.version
+        break
+    }
+}
+
+if (-not $selectedModel) {
+    Write-Error "Aucun modèle valide non déprécié ($($candidateModels -join ', ')) trouvé dans '$Location'."
+    exit 1
+}
+
+if ($selectedModel -ne $OpenAiModelName) {
+    Write-Warning "Le modèle '$OpenAiModelName' est indisponible ou déprécié sur cette souscription."
+    Write-Host "  -> Bascule automatique sécurisée sur : $selectedModel (version active : $modelVersion)" -ForegroundColor Green
+} else {
+    Write-Host "✔ Modèle cible retenu : $selectedModel (version active : $modelVersion)" -ForegroundColor Green
 }
 
 Write-Host "Vérification du déploiement de modèle '$OpenAiDeploymentName'..." -ForegroundColor Gray
