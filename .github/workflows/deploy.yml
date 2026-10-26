@@ -34,8 +34,8 @@ jobs:
           docker push ${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi --all-tags
 
       - name: Deploy to Azure Container Apps
-        uses: azure/container-apps-deploy-action@v2
-        with:
-          resourceGroup: rg-tourcontrole-prod
-          containerAppName: app-tourcontrole
-          imageToDeploy: ${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi:${{ github.sha }}
+        run: |
+          az containerapp update \
+            --name app-tourcontrole \
+            --resource-group rg-tourcontrole-prod \
+            --image ${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi:${{ github.sha }}
