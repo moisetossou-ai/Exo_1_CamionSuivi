@@ -133,7 +133,7 @@ if (-not $deploymentCheck) {
         --resource-group $ResourceGroupName `
         --deployment-name $OpenAiDeploymentName `
         --model-name $OpenAiModelName `
-        --model-version "2024-07-18" `
+        --model-version "2024-11-20" `
         --model-format "OpenAI" `
         --sku-capacity 10 `
         --sku-name "Standard" `
