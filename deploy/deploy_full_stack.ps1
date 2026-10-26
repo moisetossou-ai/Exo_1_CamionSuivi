@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Orchestrateur universel de déploiement et validation pour "Camion Suivi - Tour de Contrôle".
     Couvre le cycle complet : Azure Core + AI Foundry (OpenAI) + Microsoft Fabric + Cosmos DB + Container Apps.
@@ -18,7 +18,7 @@ param(
     [Parameter(Mandatory = $false)]
     [string]$ResourceGroupName = "rg-tourcontrole-prod",
 
-    # Nommage standardisé (remplace les hashs aléatoires oai-xxxxxx)
+    # Nommage standardisé
     [Parameter(Mandatory = $false)]
     [string]$OpenAiAccountName = "oai-tourcontrole-prod-arbitrage",
 
