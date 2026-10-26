@@ -19,7 +19,7 @@ param(
     [string]$ResourceGroupName = "rg-camion-suivi-prod",
 
     [Parameter(Mandatory = $false)]
-    [string]$OpenAiModelName = "gpt-4o-mini",
+    [string]$OpenAiModelName = "gpt-5o-mini",
 
     [Parameter(Mandatory = $false)]
     [string]$OpenAiDeploymentName = "gpt-5-mini-Agent-arbitrage-auditor",
