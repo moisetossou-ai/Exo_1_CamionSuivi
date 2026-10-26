@@ -3,7 +3,7 @@
 # =============================================================================
 # Architecture d'entreprise :
 # 1. Intégration continue (CI) :
-#    - Ruff : analyse statique haute performance (conformité PEP 8, sécurité du typage).
+#    - Ruff : analyse statique haute performance, annotations GitHub & Step Summary.
 #    - Pytest : validation des tests unitaires déterministes locaux.
 #
 # 2. Qualification LLMOps & Conformité EU AI Act :
@@ -24,10 +24,8 @@ name: CI/CD Agent IA & LLMOps Pipeline
 # 1. ÉVÉNEMENTS DÉCLENCHEURS (TRIGGERS)
 # -----------------------------------------------------------------------------
 on:
-  # Déclenchement automatique lors de toute mise à jour sur les branches principales
   push:
     branches: [ main, develop ]
-  # Déclenchement lors de l'ouverture ou la mise à jour d'une PR ciblant la branche de production
   pull_request:
     branches: [ main ]
 
@@ -35,9 +33,7 @@ on:
 # 2. PERMISSIONS GLOBALES DE SÉCURITÉ (OIDC & ACCÈS AU CODE)
 # -----------------------------------------------------------------------------
 permissions:
-  # Émission du jeton d'identité JWT pour la négociation OIDC avec Microsoft Entra ID
   id-token: write
-  # Droit de lecture pour cloner le code source du dépôt
   contents: read
 
 # -----------------------------------------------------------------------------
@@ -52,29 +48,50 @@ jobs:
     name: Code Quality & Unit Tests
     runs-on: ubuntu-latest
     steps:
-      # Étape 1.1 : Récupération du code source
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # Étape 1.2 : Configuration de l'environnement Python 3.11 avec cache pip
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
           cache: 'pip'
 
-      # Étape 1.3 : Installation des dépendances applicatives et outils de linting
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pytest ruff
 
-      # Étape 1.4 : Analyse statique du code (détection de bugs potentiels et conformité)
       - name: Run Linter (Ruff)
-        run: ruff check .
+        run: |
+          echo "### 🔍 Rapport d'Analyse Qualité (Ruff)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          # Génération du rapport JUnit pour archivage
+          ruff check . --output-format=junit --output-file=ruff-report.xml || true
 
-      # Étape 1.5 : Exécution des tests unitaires déterministes
+          # Exécution avec annotations GitHub natives et capture du rapport Markdown
+          if ruff check . --output-format=github; then
+            echo "✅ **Statut :** Aucun défaut de conformité détecté (PEP 8, sécurité & typage validés)." >> $GITHUB_STEP_SUMMARY
+          else
+            echo "❌ **Statut :** Erreurs détectées lors de l'analyse statique." >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo '```text' >> $GITHUB_STEP_SUMMARY
+            ruff check . >> $GITHUB_STEP_SUMMARY || true
+            echo '```' >> $GITHUB_STEP_SUMMARY
+            exit 1
+          fi
+
+      - name: Upload Ruff Report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ruff-quality-report
+          path: ruff-report.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Run Unit Tests
         run: pytest tests/unit/
 
@@ -83,28 +100,22 @@ jobs:
   # ---------------------------------------------------------------------------
   llm-evaluations:
     name: Automated LLM Evaluations (AI Foundry / Evals)
-    # Dépendance stricte : ne démarre que si la qualité de code est irréprochable
     needs: lint-and-unit-tests
     runs-on: ubuntu-latest
     steps:
-      # Étape 2.1 : Récupération du code source
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # Étape 2.2 : Configuration de Python 3.11
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      # Étape 2.3 : Installation des frameworks d'évaluation d'IA
       - name: Install Eval Dependencies
         run: |
           pip install -r requirements.txt
           pip install deepeval azure-ai-evaluation
 
-      # Étape 2.4 : Authentification sécurisée Zero-Trust sur Azure via OIDC Entra ID
-      # Exécutée UNIQUEMENT lors d'un Push direct pour isoler les PR des jetons Azure
       - name: Azure Login via OIDC (Push uniquement)
         if: github.event_name == 'push'
         uses: azure/login@v2
@@ -113,13 +124,11 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      # Étape 2.5a : Évaluation LLMOps sur PR (Mode Mock local déterministe à 0 €)
       - name: Run LLM Benchmarks & Evals (Pull Request - Mode Mock)
         if: github.event_name == 'pull_request'
         run: |
           python evals/run_evaluations.py --mock --threshold 0.85
 
-      # Étape 2.5b : Évaluation LLMOps connectée sur Push (Interrogation réelle Azure OpenAI)
       - name: Run LLM Benchmarks & Evals (Push - Mode Réel)
         if: github.event_name == 'push'
         env:
@@ -128,7 +137,6 @@ jobs:
         run: |
           python evals/run_evaluations.py --threshold 0.85
 
-      # Étape 2.6 : Publication du rapport d'audit Markdown dans le sommaire du run GitHub
       - name: Publish Test Summary to Job Dashboard
         if: always()
         run: |
@@ -138,7 +146,6 @@ jobs:
           echo "- **Modèle testé** : \`gpt-5-mini\` (temperature=1.0)" >> $GITHUB_STEP_SUMMARY
           echo "- **Seuil minimum de validation** : \`85%\`" >> $GITHUB_STEP_SUMMARY
 
-      # Étape 2.7 : Archivage des métriques d'audit JSON sous forme d'artefact téléchargeable
       - name: Upload Evaluation Artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -154,16 +161,13 @@ jobs:
   deploy-production:
     name: Deploy to Production
     needs: llm-evaluations
-    # Condition de sécurité : déploiement enclenché uniquement sur la branche main après validation
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: production
     steps:
-      # Étape 3.1 : Récupération du code source
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # Étape 3.2 : Authentification OIDC auprès de la souscription Azure
       - name: Azure Login via OIDC
         uses: azure/login@v2
         with:
@@ -171,14 +175,13 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      # Étape 3.3 : Résolution et assainissement du registre Azure Container Registry (ACR)
       - name: Obtenir ou créer le registre ACR
         id: acr-setup
         uses: azure/CLI@v2
         with:
           inlineScript: |
             ACR_NAME=$(az acr list --resource-group rg-openai-fabric-dev --query "[0].name" -o tsv | tr -d '\r\n ')
-            if [ -z "$ACR_NAME" ] \vert{}\vert{} [ "$ACR_NAME" = "None" ]; then
+            if [ -z "$ACR_NAME" ] || [ "$ACR_NAME" = "None" ]; then
               ACR_NAME="acrcamionsuivi${RANDOM:-98765}"
               az acr create --resource-group rg-openai-fabric-dev --name "$ACR_NAME" --sku Basic --admin-enabled true
             else
@@ -191,7 +194,6 @@ jobs:
             echo "::add-mask::$ACR_PWD"
             echo "acr_pwd=$ACR_PWD" >> $GITHUB_OUTPUT
 
-      # Étape 3.4 : Compilation et publication de l'image Docker directement sur le runner hôte
       - name: Build et Push de l'image Docker (Runner Hôte)
         run: |
           echo "${{ steps.acr-setup.outputs.acr_pwd }}" | docker login ${{ steps.acr-setup.outputs.acr_server }} -u "${{ steps.acr-setup.outputs.acr_name }}" --password-stdin
@@ -200,8 +202,6 @@ jobs:
           docker push $IMAGE_TAG
           echo "IMAGE_TAG=$IMAGE_TAG" >> $GITHUB_ENV
 
-      # Étape 3.5 : Déploiement et verrouillage de l'identité managée sur Azure Container Apps
-      # L'argument --user-assigned empêche Container Apps de détacher l'identité lors des mises à jour
       - name: Mettre à jour l'application sur Azure Container Apps
         uses: azure/CLI@v2
         with:

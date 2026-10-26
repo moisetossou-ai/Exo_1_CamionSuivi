@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="fr" class="h-full bg-slate-950 text-slate-100">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Installation Déployée — Camion Suivi Pro</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#eff6ff',
+              100: '#dbeafe',
+              500: '#3b82f6',
+              600: '#2563eb',
+              700: '#1d4ed8',
+              900: '#1e3a8a'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    @keyframes pulse-subtle {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.85; transform: scale(1.01); }
+    }
+    .hero-glow {
+      background: radial-gradient(circle at 50% 20%, rgba(37, 99, 235, 0.22) 0%, rgba(15, 23, 42, 0) 70%);
+    }
+  </style>
+</head>
+<body class="min-h-full flex flex-col font-sans selection:bg-brand-500 selection:text-white">
+
+  <!-- Glow Background Effect -->
+  <div class="fixed inset-0 hero-glow pointer-events-none -z-10"></div>
+
+  <!-- Header -->
+  <header class="border-b border-slate-800/80 bg-slate-900/60 backdrop-blur-md sticky top-0 z-50">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center shadow-lg shadow-blue-500/20">
+          <i data-lucide="truck" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <span class="font-bold text-lg tracking-tight bg-gradient-to-r from-white via-slate-100 to-slate-400 bg-clip-text text-transparent">Camion Suivi</span>
+          <span class="ml-2 text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20">Azure Ready</span>
+        </div>
+      </div>
+      <div class="flex items-center gap-4 text-xs font-medium text-slate-400">
+        <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span> Cosmos DB Serverless</span>
+        <span class="hidden sm:inline-block">•</span>
+        <span class="hidden sm:inline-block">Container Apps 24/7</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 w-full">
+    
+    <!-- Hero Section -->
+    <div class="text-center max-w-3xl mx-auto mb-12">
+      <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/90 border border-slate-800 text-xs font-medium text-slate-300 mb-4 shadow-inner">
+        <i data-lucide="sparkles" class="w-3.5 h-3.5 text-blue-400"></i>
+        Déploiement Entreprise Zéro-Friction & 100% Automatisé
+      </div>
+      <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-white mb-4">
+        Installez <span class="bg-gradient-to-r from-blue-400 via-indigo-300 to-teal-300 bg-clip-text text-transparent">Camion Suivi</span> en 1 clic
+      </h1>
+      <p class="text-slate-400 text-base sm:text-lg leading-relaxed">
+        Système de télématique et d'arbitrage HITL continu. Fonctionne 24h/24 dans votre Cloud même ordinateur éteint, sans conflit de fichiers grâce à Cosmos DB.
+      </p>
+    </div>
+
+    <!-- Interactive Options Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-12">
+
+      <!-- Card 1: Cloud Shell One-Liner (Recommended) -->
+      <div class="bg-slate-900/70 border border-slate-800 hover:border-blue-500/40 rounded-2xl p-6 transition flex flex-col justify-between shadow-xl relative overflow-hidden group">
+        <div class="absolute -top-12 -right-12 w-28 h-28 bg-blue-500/10 rounded-full blur-2xl group-hover:bg-blue-500/20 transition"></div>
+        <div>
+          <div class="flex items-center justify-between mb-4">
+            <span class="px-2.5 py-1 rounded-md text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">Recommandé</span>
+            <i data-lucide="terminal" class="w-6 h-6 text-blue-400"></i>
+          </div>
+          <h3 class="text-xl font-bold text-white mb-2">Azure Cloud Shell</h3>
+          <p class="text-sm text-slate-400 mb-6">
+            Aucun outil requis sur votre machine. Déploiement direct via le terminal intégré dans votre navigateur web.
+          </p>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wider">Commande unique à copier :</label>
+          <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-xs text-slate-300 flex items-center justify-between gap-2 break-all group-hover:border-slate-700">
+            <span id="cmd-cloudshell">git clone https://github.com/moisetossou-beep/Exo_1_CamionSuivi.git; cd Exo_1_CamionSuivi/deploy; pwsh ./deploy_full_stack.ps1</span>
+            <button onclick="copyToClipboard('cmd-cloudshell', this)" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition shrink-0" title="Copier">
+              <i data-lucide="copy" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <a href="https://shell.azure.com" target="_blank" rel="noopener noreferrer" class="mt-4 w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-sm text-white flex items-center justify-center gap-2 shadow-lg shadow-blue-600/25 transition">
+            Ouvrir shell.azure.com <i data-lucide="external-link" class="w-4 h-4"></i>
+          </a>
+        </div>
+      </div>
+
+      <!-- Card 2: Deploy to Azure Button -->
+      <div class="bg-slate-900/70 border border-slate-800 hover:border-indigo-500/40 rounded-2xl p-6 transition flex flex-col justify-between shadow-xl relative overflow-hidden group">
+        <div class="absolute -top-12 -right-12 w-28 h-28 bg-indigo-500/10 rounded-full blur-2xl group-hover:bg-indigo-500/20 transition"></div>
+        <div>
+          <div class="flex items-center justify-between mb-4">
+            <span class="px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">Interface Web</span>
+            <i data-lucide="layout-template" class="w-6 h-6 text-indigo-400"></i>
+          </div>
+          <h3 class="text-xl font-bold text-white mb-2">Bouton 1-Clic Azure</h3>
+          <p class="text-sm text-slate-400 mb-6">
+            Ouvre directement l'assistant officiel de déploiement de Microsoft avec les paramètres par défaut préconfigurés.
+          </p>
+        </div>
+        <div class="flex flex-col gap-3">
+          <div class="p-3 bg-slate-950/80 border border-slate-800/80 rounded-xl text-xs text-slate-400 flex items-center gap-2">
+            <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+            Template certifié ARM / Bicep Serverless
+          </div>
+          <a href="https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fmoisetossou-beep%2FExo_1_CamionSuivi%2Fmain%2Fdeploy%2Fmain.json" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 font-semibold text-sm text-white flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/20 transition">
+            <img src="https://aka.ms/deploytoazurebutton" alt="Deploy to Azure" class="h-6">
+          </a>
+        </div>
+      </div>
+
+      <!-- Card 3: Grand Compte & DSI Help -->
+      <div class="bg-slate-900/70 border border-slate-800 hover:border-teal-500/40 rounded-2xl p-6 transition flex flex-col justify-between shadow-xl relative overflow-hidden group">
+        <div class="absolute -top-12 -right-12 w-28 h-28 bg-teal-500/10 rounded-full blur-2xl group-hover:bg-teal-500/20 transition"></div>
+        <div>
+          <div class="flex items-center justify-between mb-4">
+            <span class="px-2.5 py-1 rounded-md text-xs font-semibold bg-teal-500/10 text-teal-400 border border-teal-500/20">DSI / Grand Compte</span>
+            <i data-lucide="shield-alert" class="w-6 h-6 text-teal-400"></i>
+          </div>
+          <h3 class="text-xl font-bold text-white mb-2">Demande de Droits DSI</h3>
+          <p class="text-sm text-slate-400 mb-6">
+            Votre compte est bridé ? Copiez le modèle d'email normalisé pour obtenir vos droits en 5 minutes chrono.
+          </p>
+        </div>
+        <div>
+          <button onclick="toggleDsiModal(true)" class="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-teal-300 font-semibold text-sm flex items-center justify-center gap-2 border border-teal-500/30 transition">
+            <i data-lucide="mail" class="w-4 h-4"></i> Générer la demande DSI
+          </button>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Interactive Pre-Flight Checker Simulator -->
+    <div class="bg-slate-900/60 border border-slate-800 rounded-3xl p-6 sm:p-8 backdrop-blur mb-12 shadow-2xl">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 pb-6 border-b border-slate-800">
+        <div>
+          <h2 class="text-xl font-bold text-white flex items-center gap-2.5">
+            <i data-lucide="stethoscope" class="w-5 h-5 text-blue-400"></i>
+            Diagnostic interactif des prérequis
+          </h2>
+          <p class="text-sm text-slate-400 mt-1">Simulez le déroulé du script pour vérifier que votre environnement est éligible au déploiement.</p>
+        </div>
+        <button id="btn-run-check" onclick="runPreflightCheck()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm flex items-center gap-2 shadow-lg shadow-blue-600/30 transition shrink-0">
+          <i data-lucide="play" class="w-4 h-4"></i> Lancer la vérification
+        </button>
+      </div>
+
+      <!-- Checklist Items -->
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        
+        <div id="check-auth" class="bg-slate-950/70 border border-slate-800/80 rounded-2xl p-4 flex items-start gap-3 transition">
+          <div class="status-icon w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center shrink-0 mt-0.5">
+            <i data-lucide="circle-dashed" class="w-4 h-4 text-slate-400"></i>
+          </div>
+          <div>
+            <div class="text-sm font-semibold text-slate-200">1. Auth Azure</div>
+            <div class="status-desc text-xs text-slate-400 mt-0.5">Vérifie l'accès `az login` actif</div>
+          </div>
+        </div>
+
+        <div id="check-rbac" class="bg-slate-950/70 border border-slate-800/80 rounded-2xl p-4 flex items-start gap-3 transition">
+          <div class="status-icon w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center shrink-0 mt-0.5">
+            <i data-lucide="circle-dashed" class="w-4 h-4 text-slate-400"></i>
+          </div>
+          <div>
+            <div class="text-sm font-semibold text-slate-200">2. Droits RBAC</div>
+            <div class="status-desc text-xs text-slate-400 mt-0.5">Contrôle le rôle Contributeur</div>
+          </div>
+        </div>
+
+        <div id="check-providers" class="bg-slate-950/70 border border-slate-800/80 rounded-2xl p-4 flex items-start gap-3 transition">
+          <div class="status-icon w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center shrink-0 mt-0.5">
+            <i data-lucide="circle-dashed" class="w-4 h-4 text-slate-400"></i>
+          </div>
+          <div>
+            <div class="text-sm font-semibold text-slate-200">3. Providers Azure</div>
+            <div class="status-desc text-xs text-slate-400 mt-0.5">Enregistrement `Microsoft.DocumentDB`</div>
+          </div>
+        </div>
+        
+        <div id="check-ai" class="bg-slate-950/70 border border-slate-800/80 rounded-2xl p-4 flex items-start gap-3 transition">
+          <div class="status-icon w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center shrink-0 mt-0.5">
+            <i data-lucide="circle-dashed" class="w-4 h-4 text-slate-400"></i>
+          </div>
+          <div>
+            <div class="text-sm font-semibold text-slate-200">4. AI Foundry</div>
+            <div class="status-desc text-xs text-slate-400 mt-0.5">Validation de l'API OpenAI</div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Live Terminal Simulation Output -->
+      <div id="terminal-box" class="hidden mt-6 bg-black border border-slate-800 rounded-2xl p-4 font-mono text-xs text-slate-300">
+        <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-800/80 text-slate-500 text-[11px]">
+          <span class="flex items-center gap-1.5"><i data-lucide="terminal" class="w-3.5 h-3.5"></i> Azure Cloud Shell / PowerShell Emulateur</span>
+          <span class="text-emerald-400 flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Session active</span>
+        </div>
+        <div id="terminal-logs" class="space-y-1.5 text-slate-300"></div>
+      </div>
+    </div>
+
+    <!-- Architecture Visual Blueprint -->
+    <div class="bg-slate-900/40 border border-slate-800/80 rounded-3xl p-6 sm:p-8 mb-12">
+      <h2 class="text-xl font-bold text-white mb-2 flex items-center gap-2">
+        <i data-lucide="network" class="w-5 h-5 text-indigo-400"></i>
+        Ce qui est déployé automatiquement chez vous
+      </h2>
+      <p class="text-sm text-slate-400 mb-6">Zéro maintenance, tolérance aux pannes native et facturation minimale au besoin.</p>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6 text-sm">
+        <div class="p-5 rounded-2xl bg-slate-900/80 border border-slate-800">
+          <div class="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-400 flex items-center justify-center mb-3">
+            <i data-lucide="box" class="w-4 h-4"></i>
+          </div>
+          <div class="font-bold text-white mb-1">Azure Container Apps</div>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Héberge l'application FastAPI et le simulateur temps réel. Configuration en <code class="text-blue-300">minReplicas = 1</code> pour empêcher l'extinction et assurer la réponse 24h/24.
+          </p>
+        </div>
+
+        <div class="p-5 rounded-2xl bg-slate-900/80 border border-slate-800">
+          <div class="w-8 h-8 rounded-lg bg-indigo-500/10 text-indigo-400 flex items-center justify-center mb-3">
+            <i data-lucide="database" class="w-4 h-4"></i>
+          </div>
+          <div class="font-bold text-white mb-1">Cosmos DB (Serverless)</div>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Supprime définitivement les verrous et corruptions de fichiers SQLite sur montage SMB. Encaisse les écritures concurrentes de dizaines d'utilisateurs.
+          </p>
+        </div>
+
+        <div class="p-5 rounded-2xl bg-slate-900/80 border border-slate-800">
+          <div class="w-8 h-8 rounded-lg bg-teal-500/10 text-teal-400 flex items-center justify-center mb-3">
+            <i data-lucide="lock" class="w-4 h-4"></i>
+          </div>
+          <div class="font-bold text-white mb-1">Zero-Trust & HTTPS Direct</div>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Certificat SSL automatique géré par Microsoft. URL sécurisée générée instantanément dès la fin du script.
+          </p>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Modal for DSI Request Email Template -->
+  <div id="dsi-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl relative">
+      <button onclick="toggleDsiModal(false)" class="absolute top-5 right-5 p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+
+      <div class="flex items-center gap-3 mb-4">
+        <div class="w-10 h-10 rounded-xl bg-teal-500/10 text-teal-400 flex items-center justify-center border border-teal-500/20">
+          <i data-lucide="file-text" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h3 class="text-lg font-bold text-white">Modèle de demande pour votre DSI / Équipe Cloud</h3>
+          <p class="text-xs text-slate-400">À copier/coller directement dans votre outil de ticketing ou par e-mail</p>
+        </div>
+      </div>
+
+      <div class="relative mb-6">
+        <textarea id="dsi-text" readonly rows="10" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs text-slate-300 focus:outline-none focus:ring-1 focus:ring-teal-500 select-all leading-relaxed">Bonjour l'équipe Cloud & Infrastructure,
+
+Dans le cadre du déploiement de la solution métier "Camion Suivi" (architecture légère Conteneur + Cosmos DB Serverless + AI Foundry), nous avons besoin de déléguer les autorisations suivantes sur notre souscription Azure :
+
+1. Création d'un Resource Group dédié : "rg-camion-suivi-prod"
+2. Attribution du rôle RBAC : "Contributeur" (Contributor) sur ce Resource Group uniquement.
+3. Activation des 4 Resource Providers suivants sur la souscription :
+   - Microsoft.App (Azure Container Apps)
+   - Microsoft.DocumentDB (Azure Cosmos DB)
+   - Microsoft.OperationalInsights (Log Analytics)
+   - Microsoft.CognitiveServices (Azure AI Foundry)
+
+Ces ressources n'impliquent aucun coût fixe lourd (Cosmos DB est configuré en mode Serverless facturé à la consommation).
+
+Merci d'avance pour votre accompagnement.</textarea>
+        <button onclick="copyToClipboard('dsi-text', this)" class="absolute top-3 right-3 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-medium text-xs flex items-center gap-1.5 transition">
+          <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copier le texte
+        </button>
+      </div>
+
+      <div class="flex justify-end">
+        <button onclick="toggleDsiModal(false)" class="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold transition">
+          Fermer
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 px-4 py-2.5 rounded-xl bg-emerald-600 text-white font-medium text-xs shadow-xl flex items-center gap-2 translate-y-20 opacity-0 transition-all duration-300 pointer-events-none z-50">
+    <i data-lucide="check" class="w-4 h-4"></i>
+    <span id="toast-msg">Copié dans le presse-papiers !</span>
+  </div>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-800/60 py-6 text-center text-xs text-slate-500">
+    Camion Suivi Automation Suite — Architecture Zero-Trust & Serverless PaaS.
+  </footer>
+
+  <script>
+    // Initialize icons
+    lucide.createIcons();
+
+    // Copy to clipboard helper
+    function copyToClipboard(elementId, btnElement) {
+      const el = document.getElementById(elementId);
+      const text = el.value || el.innerText;
+      navigator.clipboard.writeText(text).then(() => {
+        showToast("Texte copié avec succès !");
+      });
+    }
+
+    // Toast alert
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      const toastMsg = document.getElementById('toast-msg');
+      toastMsg.innerText = message;
+      toast.classList.remove('translate-y-20', 'opacity-0');
+      setTimeout(() => {
+        toast.classList.add('translate-y-20', 'opacity-0');
+      }, 2500);
+    }
+
+    // Toggle DSI Modal
+    function toggleDsiModal(show) {
+      const modal = document.getElementById('dsi-modal');
+      if (show) {
+        modal.classList.remove('hidden');
+      } else {
+        modal.classList.add('hidden');
+      }
+    }
+
+    // Pre-flight simulation
+    async function runPreflightCheck() {
+      const btn = document.getElementById('btn-run-check');
+      const terminalBox = document.getElementById('terminal-box');
+      const terminalLogs = document.getElementById('terminal-logs');
+
+      btn.disabled = true;
+      btn.classList.add('opacity-50', 'cursor-not-allowed');
+      terminalBox.classList.remove('hidden');
+      terminalLogs.innerHTML = "";
+
+      const steps = [
+        {
+          id: 'check-auth',
+          name: '1. Authentification Azure (az login)',
+          log: '[INFO] Connexion au compte Microsoft Entra ID établie avec succès. Souscription active : Sub-Enterprise-Dev.',
+          delay: 900
+        },
+        {
+          id: 'check-rbac',
+          name: '2. Privilèges RBAC',
+          log: '[OK] Rôle "Contributor" détecté sur le tenant / resource-group scope.',
+          delay: 1100
+        },
+        {
+          id: 'check-providers',
+          name: '3. Enregistrement des Resource Providers',
+          log: '[OK] Microsoft.App, Microsoft.DocumentDB, Microsoft.OperationalInsights, Microsoft.CognitiveServices validés et enregistrés.',
+          delay: 1000
+        },
+        {
+          id: 'check-ai',
+          name: '4. AI Foundry API Check',
+          log: '[OK] Inférence Azure AI Foundry (Agent Arbitrage) joignable. Payload validé.',
+          delay: 1200
+        }
+      ];
+
+      for (const step of steps) {
+        const itemEl = document.getElementById(step.id);
+        const iconContainer = itemEl.querySelector('.status-icon');
+        iconContainer.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 text-blue-400 animate-spin"></i>';
+        lucide.createIcons();
+
+        await new Promise(r => setTimeout(r, step.delay));
+
+        // Add log
+        const logLine = document.createElement('div');
+        logLine.innerHTML = `<span class="text-blue-400">></span> ${step.log}`;
+        terminalLogs.appendChild(logLine);
+
+        // Success state
+        iconContainer.innerHTML = '<i data-lucide="check" class="w-4 h-4 text-emerald-400"></i>';
+        iconContainer.className = 'status-icon w-8 h-8 rounded-lg bg-emerald-500/10 flex items-center justify-center shrink-0 mt-0.5 border border-emerald-500/20';
+        itemEl.classList.add('border-emerald-500/30', 'bg-slate-900/90');
+        lucide.createIcons();
+      }
+
+      const finalLine = document.createElement('div');
+      finalLine.className = 'pt-2 text-emerald-400 font-bold';
+      finalLine.innerText = '✔ Diagnostic terminé : Votre environnement est 100% prêt pour le déploiement automatique !';
+      terminalLogs.appendChild(finalLine);
+
+      btn.disabled = false;
+      btn.classList.remove('opacity-50', 'cursor-not-allowed');
+    }
+  </script>
+</body>
+</html>

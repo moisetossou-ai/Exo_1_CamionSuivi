@@ -60,9 +60,10 @@ export const state = {
     "A13 - Paris-Rouen": [49.20, 1.40] 
   },
 
+  // ---------------------------------------------------------------------------
   // Fonctions de calcul pour le débit glissant (Throughput)
-
-recordStreamEvent(epochMs = Date.now()) {
+  // ---------------------------------------------------------------------------
+  recordStreamEvent(epochMs = Date.now()) {
     this.streamMetrics.eventTimestamps.push(epochMs);
     return this.purgeStaleStreamEvents();
   },
@@ -88,5 +89,16 @@ recordStreamEvent(epochMs = Date.now()) {
     }
 
     return this.streamMetrics.eventsPerMinute;
+  },
+
+  // ---------------------------------------------------------------------------
+  // Gouvernance Mémoire Client (Protection fuite RAM sur sessions longues)
+  // ---------------------------------------------------------------------------
+  pushWithLimit(targetArray, item, maxItems = 500) {
+    if (!Array.isArray(targetArray)) return;
+    targetArray.unshift(item);
+    if (targetArray.length > maxItems) {
+      targetArray.pop();
+    }
   }
 };

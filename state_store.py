@@ -11,7 +11,8 @@ import sqlite3
 from datetime import UTC, datetime
 from typing import Any
 
-DB_PATH = "production_state.db"
+import os
+DB_PATH = os.getenv("DB_PATH", "/app/data/production_state.db")
 
 
 def init_state_store():

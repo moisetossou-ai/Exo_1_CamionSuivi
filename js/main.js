@@ -659,7 +659,8 @@ function processIncomingFabricEvent(data) {
     const existingIdx = state.pendingArbitrations.findIndex(p => p.truck_id === data.truck_id);
     if (existingIdx !== -1) state.pendingArbitrations.splice(existingIdx, 1);
     
-    state.pendingArbitrations.unshift(data); 
+    // Insertion avec limite de taille via l'instance state
+    state.pushWithLimit(state.pendingArbitrations, data, 500); 
     populateHitlTruckDropdown(); renderArbitrageQueue(); updateHitlTruckMarker(data);
     addLog("warn", `[ESCALADE] ${truck.id} [${truck.license_plate}] (P${truck.priority}) : ${data.decision || "Intervention requise."}`);
   } else {
@@ -672,12 +673,14 @@ async function resolveArbitrage(idx, action, skipRender = false) {
   if (!item) return;
 
   const choice = action === 'valider' ? 'approve' : 'postpone';
-  state.resolvedHistory.unshift({
+  
+  // Insertion avec rotation mémoire pour l'historique résolu
+  state.pushWithLimit(state.resolvedHistory, {
     id: item.id || Date.now().toString(), truck_id: item.truck_id, license_plate: item.license_plate || "XX-000-XX",
     driver_token: item.driver_token || "DRV-OVR", delay: item.delay, cost: item.cost, choice: choice, decision: item.decision,
     resolved_at: new Date().toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }), 
     timestamp: new Date().toISOString()
-  });
+  }, 500);
 
   try { await fetch('/api/hitl/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event_id: item.id || "sim", choice: choice }) }); } 
   catch (e) {}
@@ -1341,7 +1344,7 @@ function updateUsageView(entry) {
     state.tokenStats.model = entry.model_name || state.tokenStats.model;
     const activeModEl = document.getElementById('usage-active-model');
     if (activeModEl) activeModEl.innerText = state.tokenStats.model;
-    state.usageHistory.unshift(entry);
+    state.pushWithLimit(state.usageHistory, entry, 500);
     populateUsageTruckDropdown(); applyUsageFilters();
   }
 }
@@ -1710,7 +1713,7 @@ function exportTableToCSV(tbodyId, filename) {
       let data = cols[j].innerText.replace(/(\r\n|\n|\r)/gm, " ").replace(/"/g, '""');
       row.push('"' + data.trim() + '"');
     }
-    csv.push(row.join(";"));
+    csv.push(headerRow.join(";"));
   }
   
   const csvFile = new Blob(["\uFEFF" + csv.join("\n")], {type: "text/csv;charset=utf-8;"});
