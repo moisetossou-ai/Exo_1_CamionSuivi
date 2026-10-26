@@ -7,11 +7,11 @@ Stockage transactionnel SQLite (WAL mode) résilient aux redémarrages serveur.
 """
 
 import json
+import os
 import sqlite3
 from datetime import UTC, datetime
 from typing import Any
 
-import os
 DB_PATH = os.getenv("DB_PATH", "/app/data/production_state.db")
 
 
