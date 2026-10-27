@@ -256,7 +256,7 @@ Write-Host "Ressources cibles : Cosmos DB (Serverless), Log Analytics Workspace,
 $deployOutput = az deployment group create `
     --resource-group $ResourceGroupName `
     --template-file $bicepPath `
-    --parameters appName="tourcontrole" `
+    --parameters appName="tourcontrole" containerImage="mcr.microsoft.com/azuredocs/containerapps-helloworld:latest" `
     --output json | ConvertFrom-Json
 
 $appUrl = $deployOutput.properties.outputs.appUrl.value
