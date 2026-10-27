@@ -20,6 +20,10 @@ from state_store import init_state_store
 load_dotenv(override=True)
 logger = logging.getLogger("ControlTower-API")
 
+# Récupération des variables Entra ID injectées par GitHub Actions
+ENTRA_CLIENT_ID = os.getenv("ENTRA_CLIENT_ID")
+ENTRA_TENANT_ID = os.getenv("ENTRA_TENANT_ID")
+
 # -----------------------------------------------------------------------------
 # Cycle de vie et initialisation de l'application FastAPI
 # -----------------------------------------------------------------------------
@@ -39,13 +43,10 @@ app = FastAPI(
     title="Tour de Contrôle Logistique - Enterprise Edition", lifespan=lifespan
 )
 
+# Configuration CORS assouplie pour supporter les URLs dynamiques d'Azure Container Apps
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:8000",
-        "http://127.0.0.1:8000",
-        "https://app-camion-suivi.kindstone-4b0f2cd7.swedencentral.azurecontainerapps.io",
-    ],
+    allow_origins=["*"], 
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -65,3 +66,14 @@ def health():
     eventhub_name = os.getenv("FABRIC_CONSUMER_EVENTHUB_NAME") or os.getenv("FABRIC_EVENTSTREAM_NAME")
     consumer_group = os.getenv("FABRIC_CONSUMER_GROUP", "$Default")
     return {"status": "ok", "hub": eventhub_name, "group": consumer_group}
+
+@app.get("/api/auth-config")
+def get_auth_config():
+    """
+    Transmet la configuration Entra ID dynamique au frontend MSAL.js
+    Évite de hardcoder le Client ID ou le Tenant ID côté client.
+    """
+    return {
+        "clientId": ENTRA_CLIENT_ID,
+        "authority": f"https://login.microsoftonline.com/{ENTRA_TENANT_ID}" if ENTRA_TENANT_ID else None
+    }

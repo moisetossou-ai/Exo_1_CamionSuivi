@@ -127,10 +127,14 @@ jobs:
         run: |
           az account set --subscription "8d3bc08f-0ad1-4280-802b-9c60825f14f8"
           
-          # 0. Création du Resource Group
+          # 1. Extraction et verrouillage du Tenant ID
+          TENANT_ID=$(az account show --query tenantId -o tsv)
+          echo "🔒 Verrouillage du déploiement sur le Tenant Entra ID : $TENANT_ID"
+          
+          # 2. Création du Resource Group
           az group create --name rg-tourcontrole-prod --location swedencentral
           
-          # 1. Création dynamique du Cosmos DB en mode Serverless
+          # 3. Création dynamique Cosmos DB
           COSMOS_NAME="cosmos-tourcontrole-prod-$GITHUB_RUN_ID"
           az cosmosdb create \
             --name $COSMOS_NAME \
@@ -139,17 +143,25 @@ jobs:
             --capabilities EnableServerless \
             --default-consistency-level Session
             
-          # 2. Récupération des clés Cosmos DB
           DYN_COSMOS_ENDPOINT=$(az cosmosdb show --name $COSMOS_NAME --resource-group rg-tourcontrole-prod --query documentEndpoint -o tsv)
           DYN_COSMOS_KEY=$(az cosmosdb keys list --name $COSMOS_NAME --resource-group rg-tourcontrole-prod --type keys --query primaryMasterKey -o tsv)
           
-          # 3. Création de l'Environnement Container Apps
+          # 4. Création de l'Environnement Container Apps
           az containerapp env create \
             --name cae-tourcontrole \
             --resource-group rg-tourcontrole-prod \
             --location swedencentral
 
-          # 4. Création et configuration de la Container App
+          # 5. Création 100% automatisée de l'App Registration (Verrouillée sur le Tenant)
+          echo "🔐 Création de l'App Registration..."
+          APP_NAME="TourDeControle-Web-$GITHUB_RUN_ID"
+          
+          # L'argument AzureADMyOrg force le mode Mono-Locataire
+          CLIENT_ID=$(az ad app create --display-name $APP_NAME --sign-in-audience AzureADMyOrg --query appId -o tsv)
+          APP_OBJECT_ID=$(az ad app show --id $CLIENT_ID --query id -o tsv)
+          echo "✅ Entra ID App générée avec l'ID: $CLIENT_ID"
+
+          # 6. Création de la Container App (Injection du CLIENT_ID et du TENANT_ID)
           az containerapp create \
             --name app-tourcontrole \
             --resource-group rg-tourcontrole-prod \
@@ -169,7 +181,18 @@ jobs:
               AZURE_OPENAI_ENDPOINT="https://oai-tourcontrole-prod-arb-01.openai.azure.com/" \
               AZURE_OPENAI_DEPLOYMENT_NAME="agent-arbitrage-auditor" \
               USE_DEFAULT_AZURE_CREDENTIAL="false" \
-              AZURE_OPENAI_API_KEY="secretref:azure-openai-api-key"
+              AZURE_OPENAI_API_KEY="secretref:azure-openai-api-key" \
+              ENTRA_CLIENT_ID="$CLIENT_ID" \
+              ENTRA_TENANT_ID="$TENANT_ID"
+
+          # 7. Récupération de l'URL finale et configuration des Redirect URIs
+          APP_URL=$(az containerapp show --name app-tourcontrole --resource-group rg-tourcontrole-prod --query properties.configuration.ingress.fqdn -o tsv)
+          echo "🔗 Configuration des Redirect URIs pour https://$APP_URL"
+          
+          az rest --method PATCH \
+            --uri "https://graph.microsoft.com/v1.0/applications/$APP_OBJECT_ID" \
+            --headers 'Content-Type=application/json' \
+            --body "{\"spa\":{\"redirectUris\":[\"https://$APP_URL\",\"https://$APP_URL/docs\",\"https://$APP_URL/oauth2-redirect\"]}}"
 
       - name: E2E Validation (Health Check du Conteneur)
         run: |
@@ -182,7 +205,6 @@ jobs:
           IS_UP=false
 
           while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
-            # On ping la documentation FastAPI (/docs) pour s'assurer que le serveur web tourne
             HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" https://$APP_URL/docs || echo "000")
             
             if [ "$HTTP_STATUS" = "200" ] || [ "$HTTP_STATUS" = "307" ]; then
@@ -198,9 +220,8 @@ jobs:
 
           if [ "$IS_UP" = false ]; then
             echo "❌ CRITICAL ERROR : Le conteneur ne répond pas (Crash applicatif suspecté)."
-            echo "📜 --- DUMP DES DERNIERS LOGS DU CONTENEUR ---"
             az containerapp logs show --name app-tourcontrole --resource-group rg-tourcontrole-prod --type console --tail 50 || echo "Impossible de récupérer les logs."
-            exit 1 # Fait échouer brutalement le pipeline pour te prévenir
+            exit 1 
           fi
 
       - name: Generate Deployment Summary

@@ -5,27 +5,48 @@ import { showNotification, formatRoleLabel } from './utils.js';
 export async function initAuth() {
   if (typeof msal === "undefined") return console.warn("MSAL non chargé.");
   
-  let configData = { 
-    azure_client_id: "11a42419-6bd0-4c38-94de-babffa256981", 
-    azure_tenant_id: "0ae64439-b7eb-4d9b-97bd-fa2e2ae661a5" 
-  };
-
+  // 1. Récupération de la configuration visuelle (Branding)
   try {
     const res = await fetch('/api/config');
     if (res.ok) {
-      configData = await res.json();
-      if (configData.company_title && !localStorage.getItem('company_title')) localStorage.setItem('company_title', configData.company_title);
-      if (configData.company_logo_url && !localStorage.getItem('company_logo')) localStorage.setItem('company_logo', configData.company_logo_url);
+      const brandConfig = await res.json();
+      if (brandConfig.company_title && !localStorage.getItem('company_title')) localStorage.setItem('company_title', brandConfig.company_title);
+      if (brandConfig.company_logo_url && !localStorage.getItem('company_logo')) localStorage.setItem('company_logo', brandConfig.company_logo_url);
       document.dispatchEvent(new Event('brandingLoaded'));
     }
-  } catch (err) { console.warn("Utilisation des identifiants locaux."); }
+  } catch (err) { 
+    console.warn("Impossible de charger la configuration visuelle."); 
+  }
   
+  // 2. Récupération de la configuration dynamique d'authentification (Entra ID)
+  let authConfig = null;
+  try {
+    const response = await fetch('/api/auth-config');
+    if (response.ok) {
+        authConfig = await response.json();
+    }
+  } catch (err) {
+    console.error("Erreur réseau lors de la récupération de la configuration Entra ID :", err);
+  }
+
+  // Sécurité : on arrête l'initialisation si l'API ne renvoie pas les bons identifiants
+  if (!authConfig || !authConfig.clientId) {
+      console.warn("Configuration Entra ID dynamique manquante, vérifiez le backend.");
+      updateUserUI();
+      return; 
+  }
+
   const el = document.getElementById('admin-session-clientid');
-  if (el) el.innerText = configData.azure_client_id;
+  if (el) el.innerText = authConfig.clientId;
 
   try {
+    // 3. Initialisation de MSAL avec les paramètres dynamiques du conteneur
     state.msalInstance = new msal.PublicClientApplication({
-      auth: { clientId: configData.azure_client_id, authority: `https://login.microsoftonline.com/${configData.azure_tenant_id}`, redirectUri: window.location.origin },
+      auth: { 
+          clientId: authConfig.clientId, 
+          authority: authConfig.authority, 
+          redirectUri: window.location.origin 
+      },
       cache: { cacheLocation: "localStorage", storeAuthStateInCookie: true }
     });
     await state.msalInstance.initialize();
@@ -42,7 +63,9 @@ export async function initAuth() {
       state.currentUser = active || (accounts.length > 0 ? accounts[accounts.length - 1] : null);
       if (state.currentUser) state.msalInstance.setActiveAccount(state.currentUser);
     }
-  } catch (e) { console.error("Erreur MSAL :", e); }
+  } catch (e) { 
+    console.error("Erreur MSAL :", e); 
+  }
   
   updateUserUI();
 }
@@ -89,7 +112,7 @@ export function updateUserUI() {
   const btnEl = document.getElementById('auth-action-btn');
   const adminNameEl = document.getElementById('admin-session-name');
   const adminEmailEl = document.getElementById('admin-session-email');
-  const avatarIcon = document.getElementById('user-avatar-icon'); // <-- On cible l'icône d'avatar
+  const avatarIcon = document.getElementById('user-avatar-icon'); 
 
   if (!state.currentUser) {
     state.userRoles = [];
@@ -98,7 +121,7 @@ export function updateUserUI() {
     if (btnEl) { btnEl.innerText = "Connexion"; btnEl.className = "px-2 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold transition shadow-sm cursor-pointer"; }
     if (adminNameEl) adminNameEl.innerText = "--";
     if (adminEmailEl) adminEmailEl.innerText = "--";
-    if (avatarIcon) avatarIcon.className = "fa-solid fa-question text-xl"; // Retour à l'icône Invité
+    if (avatarIcon) avatarIcon.className = "fa-solid fa-question text-xl"; 
     applyRoleRestrictions(); 
     return;
   }
@@ -121,12 +144,11 @@ export function updateUserUI() {
   const adminRoles = document.getElementById('admin-session-roles');
   if (adminRoles) adminRoles.innerHTML = state.userRoles.map(r => `<span class="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-bold">${formatRoleLabel(r)}</span>`).join('');
   
-  // <-- Changement dynamique de l'avatar selon les droits
   if (avatarIcon) {
      if (hasRole("Admin.All") || hasRole("Fleet.Admin.All")) {
-         avatarIcon.className = "fa-solid fa-user-tie text-xl"; // Icône Admin
+         avatarIcon.className = "fa-solid fa-user-tie text-xl"; 
      } else {
-         avatarIcon.className = "fa-solid fa-user text-xl"; // Icône utilisateur classique
+         avatarIcon.className = "fa-solid fa-user text-xl"; 
      }
   }
 
@@ -147,12 +169,10 @@ export function applyRoleRestrictions() {
   const logoBox = document.getElementById('company-logo-container');
   const titleEl = document.getElementById('company-title');
 
-  // Gestion des boutons d'édition (Branding)
   if (editBtn) editBtn.style.display = isSuperAdmin ? "inline-block" : "none";
   if (logoBox) { logoBox.style.cursor = isSuperAdmin ? "pointer" : "default"; logoBox.title = isSuperAdmin ? "Cliquer pour configurer le logo et le titre" : ""; }
   if (titleEl) { titleEl.style.cursor = isSuperAdmin ? "pointer" : "default"; titleEl.title = isSuperAdmin ? "Cliquer pour renommer" : ""; }
 
-  // Fonction sécurisée pour afficher/masquer les onglets selon leur ID
   const setDisp = (id, condition) => { 
       const el = document.getElementById(id); 
       if (el) el.style.display = condition ? "flex" : "none"; 
@@ -167,7 +187,6 @@ export function applyRoleRestrictions() {
   setDisp('tab-fullscreen-map-btn', isSuperAdmin || isManager || !state.currentUser);
   setDisp('tab-rules-btn', isSuperAdmin || isManager || isFinops || !state.currentUser);
 
-  // Sécurisation du bloc WebSocket (Utilisation de "block" pour préserver la mise en page)
   const wsBlock = document.getElementById('websocket-admin-block');
   if (wsBlock) {
       wsBlock.style.display = isSuperAdmin ? "block" : "none";
