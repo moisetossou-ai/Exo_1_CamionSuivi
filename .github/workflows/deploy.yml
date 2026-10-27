@@ -153,11 +153,29 @@ jobs:
           docker build -t $IMAGE_TAG -t $IMAGE_LATEST .
           docker push ${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi --all-tags
 
-      - name: Deploy to Azure Container Apps
+      - name: Deploy to Azure Container Apps & Provision Cosmos DB
         run: |
           az account set --subscription "8d3bc08f-0ad1-4280-802b-9c60825f14f8"
           
-          # Configuration de l'authentification au registre (ACR)
+          # 1. Définition du nom du Cosmos DB (doit être unique globalement, on utilise un suffixe)
+          COSMOS_NAME="cosmos-tourcontrole-prod-$GITHUB_RUN_ID"
+          
+          # 2. Création dynamique du Cosmos DB en mode Serverless (Idempotent)
+          echo "Provisionnement de Cosmos DB : $COSMOS_NAME..."
+          az cosmosdb create \
+            --name $COSMOS_NAME \
+            --resource-group rg-tourcontrole-prod \
+            --locations regionName=swedencentral \
+            --capabilities EnableServerless \
+            --default-consistency-level Session
+            
+          # 3. Récupération à la volée de l'URI et de la clé primaire
+          DYN_COSMOS_ENDPOINT=$(az cosmosdb show --name $COSMOS_NAME --resource-group rg-tourcontrole-prod --query documentEndpoint -o tsv)
+          DYN_COSMOS_KEY=$(az cosmosdb keys list --name $COSMOS_NAME --resource-group rg-tourcontrole-prod --type keys --query primaryMasterKey -o tsv)
+          
+          echo "Cosmos DB provisionné avec succès. URI : $DYN_COSMOS_ENDPOINT"
+
+          # 4. Configuration de l'authentification au registre (ACR)
           az containerapp registry set \
             --name app-tourcontrole \
             --resource-group rg-tourcontrole-prod \
@@ -165,26 +183,26 @@ jobs:
             --username ${{ secrets.REGISTRY_USERNAME }} \
             --password ${{ secrets.REGISTRY_PASSWORD }}
             
-          # Configuration du réseau (Ingress) sur le port 8000
+          # 5. Configuration du réseau (Ingress) sur le port 8000
           az containerapp ingress enable \
             --name app-tourcontrole \
             --resource-group rg-tourcontrole-prod \
             --target-port 8000 \
             --type external
             
-          # Injection de la clé API OpenAI dans le coffre-fort ACA
+          # 6. Injection de la clé OpenAI ET de la nouvelle clé Cosmos dans le coffre-fort ACA
           az containerapp secret set \
             --name app-tourcontrole \
             --resource-group rg-tourcontrole-prod \
-            --secrets "azure-openai-api-key=${{ secrets.AZURE_OPENAI_API_KEY }}"
+            --secrets "azure-openai-api-key=${{ secrets.AZURE_OPENAI_API_KEY }}" "cosmos-key=$DYN_COSMOS_KEY"
             
-          # Déploiement de l'image avec l'état complet des variables d'environnement
+          # 7. Déploiement de l'image avec les variables d'environnement dynamiques
           az containerapp update \
             --name app-tourcontrole \
             --resource-group rg-tourcontrole-prod \
             --image ${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi:${{ github.sha }} \
             --set-env-vars \
-              COSMOS_ENDPOINT="https://cosmos-tourcontrole-trfx3f7vo7xls.documents.azure.com:443/" \
+              COSMOS_ENDPOINT="$DYN_COSMOS_ENDPOINT" \
               COSMOS_KEY="secretref:cosmos-key" \
               COSMOS_DATABASE="TourDeControleDB" \
               COSMOS_CONTAINER="production_state" \

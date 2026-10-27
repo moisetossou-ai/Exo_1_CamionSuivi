@@ -55,9 +55,9 @@ def init_state_store():
         now_iso = datetime.now(UTC).isoformat()
         default_seeds = [
             {
-                "id": "rbac_admin@moisetossounattyhotmail.onmicrosoft.com",
+                "id": "rbac_admin@moisetossouiahotmail.onmicrosoft.com",
                 "type": "rbac_assignment",
-                "identifier": "admin@moisetossounattyhotmail.onmicrosoft.com",
+                "identifier": "admin@moisetossouiahotmail.onmicrosoft.com",
                 "entity_type": "USER",
                 "roles": ["Admin.All"],
                 "updated_at": now_iso
@@ -71,9 +71,9 @@ def init_state_store():
                 "updated_at": now_iso
             },
             {
-                "id": "rbac_utilisateur01@moisetossounattyhotmail.onmicrosoft.com",
+                "id": "rbac_utilisateur01@moisetossouiahotmail.onmicrosoft.com",
                 "type": "rbac_assignment",
-                "identifier": "utilisateur01@moisetossounattyhotmail.onmicrosoft.com",
+                "identifier": "utilisateur01@moisetossouiahotmail.onmicrosoft.com",
                 "entity_type": "USER",
                 "roles": ["Dispatcher.Approver"],
                 "updated_at": now_iso
