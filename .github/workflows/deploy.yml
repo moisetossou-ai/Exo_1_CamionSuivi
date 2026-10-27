@@ -97,7 +97,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           echo "Exécution des évaluations en mode MOCK (PR)"
-          # python evals/run_evaluations.py --mock --threshold 0.85 || true
+          python evals/run_evaluations.py --mock --threshold 0.85
 
       - name: Run LLM Benchmarks (Push - Mode Réel)
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
@@ -106,14 +106,7 @@ jobs:
           AZURE_OPENAI_DEPLOYMENT_NAME: ${{ vars.AZURE_OPENAI_DEPLOYMENT_NAME }}
         run: |
           echo "Exécution des évaluations en mode RÉEL (Push sur Main)"
-          # python evals/run_evaluations.py --threshold 0.85 || true
-
-      - name: Publish Test Summary to Job Dashboard
-        if: always()
-        run: |
-          echo "### 📊 Rapport d'Évaluation LLMOps" >> $GITHUB_STEP_SUMMARY
-          echo "- **Déclencheur** : \`${{ github.event_name }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "- **Statut des tests** : Validation AI Act en cours" >> $GITHUB_STEP_SUMMARY
+          python evals/run_evaluations.py --threshold 0.85
 
   # ===========================================================================
   # PHASE 3 : DÉPLOIEMENT CONTINU EN PRODUCTION (Azure Container Apps)
