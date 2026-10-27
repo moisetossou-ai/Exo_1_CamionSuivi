@@ -157,6 +157,7 @@ jobs:
         run: |
           az account set --subscription "8d3bc08f-0ad1-4280-802b-9c60825f14f8"
           
+          # Configuration de l'authentification au registre (ACR)
           az containerapp registry set \
             --name app-tourcontrole \
             --resource-group rg-tourcontrole-prod \
@@ -164,10 +165,33 @@ jobs:
             --username ${{ secrets.REGISTRY_USERNAME }} \
             --password ${{ secrets.REGISTRY_PASSWORD }}
             
+          # Configuration du réseau (Ingress) sur le port 8000
+          az containerapp ingress enable \
+            --name app-tourcontrole \
+            --resource-group rg-tourcontrole-prod \
+            --target-port 8000 \
+            --type external
+            
+          # Injection de la clé API OpenAI dans le coffre-fort ACA
+          az containerapp secret set \
+            --name app-tourcontrole \
+            --resource-group rg-tourcontrole-prod \
+            --secrets "azure-openai-api-key=${{ secrets.AZURE_OPENAI_API_KEY }}"
+            
+          # Déploiement de l'image avec l'état complet des variables d'environnement
           az containerapp update \
             --name app-tourcontrole \
             --resource-group rg-tourcontrole-prod \
-            --image ${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi:${{ github.sha }}
+            --image ${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi:${{ github.sha }} \
+            --set-env-vars \
+              COSMOS_ENDPOINT="https://cosmos-tourcontrole-trfx3f7vo7xls.documents.azure.com:443/" \
+              COSMOS_KEY="secretref:cosmos-key" \
+              COSMOS_DATABASE="TourDeControleDB" \
+              COSMOS_CONTAINER="production_state" \
+              AZURE_OPENAI_ENDPOINT="https://oai-tourcontrole-prod-arb-01.openai.azure.com/" \
+              AZURE_OPENAI_DEPLOYMENT_NAME="agent-arbitrage-auditor" \
+              USE_DEFAULT_AZURE_CREDENTIAL="false" \
+              AZURE_OPENAI_API_KEY="secretref:azure-openai-api-key"
 
       - name: Generate Deployment Summary
         if: always()
