@@ -150,6 +150,14 @@ jobs:
       - name: Deploy to Azure Container Apps
         run: |
           az account set --subscription "8d3bc08f-0ad1-4280-802b-9c60825f14f8"
+          
+          az containerapp registry set \
+            --name app-tourcontrole \
+            --resource-group rg-tourcontrole-prod \
+            --server ${{ secrets.REGISTRY_LOGIN_SERVER }} \
+            --username ${{ secrets.REGISTRY_USERNAME }} \
+            --password ${{ secrets.REGISTRY_PASSWORD }}
+            
           az containerapp update \
             --name app-tourcontrole \
             --resource-group rg-tourcontrole-prod \
