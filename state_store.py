@@ -41,10 +41,11 @@ def init_state_store():
     
     # Création automatique de la BDD et du conteneur (Partitionné par 'type' de document)
     database = _cosmos_client.create_database_if_not_exists(id=DATABASE_NAME)
+    
+    # CORRECTION ICI : Retrait de offer_throughput=400 pour le mode Serverless
     container = database.create_container_if_not_exists(
         id=CONTAINER_NAME,
-        partition_key=PartitionKey(path="/type"),
-        offer_throughput=400
+        partition_key=PartitionKey(path="/type")
     )
 
     # Seeding initial de sécurité (RBAC)
