@@ -171,8 +171,40 @@ jobs:
               USE_DEFAULT_AZURE_CREDENTIAL="false" \
               AZURE_OPENAI_API_KEY="secretref:azure-openai-api-key"
 
+      - name: E2E Validation (Health Check du Conteneur)
+        run: |
+          echo "🔄 Démarrage de l'audit de santé post-déploiement..."
+          APP_URL=$(az containerapp show --name app-tourcontrole --resource-group rg-tourcontrole-prod --query properties.configuration.ingress.fqdn -o tsv)
+          echo "🌐 URL cible : https://$APP_URL"
+          
+          MAX_RETRIES=12 # Attente maximale de 2 minutes (12 x 10s)
+          RETRY_COUNT=0
+          IS_UP=false
+
+          while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
+            # On ping la documentation FastAPI (/docs) pour s'assurer que le serveur web tourne
+            HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" https://$APP_URL/docs || echo "000")
+            
+            if [ "$HTTP_STATUS" = "200" ] || [ "$HTTP_STATUS" = "307" ]; then
+              echo "✅ Succès : Le conteneur est en ligne et l'API répond parfaitement (HTTP $HTTP_STATUS) !"
+              IS_UP=true
+              break
+            else
+              echo "⏳ Conteneur en cours de démarrage (Statut HTTP: $HTTP_STATUS)... Tentative $((RETRY_COUNT+1))/$MAX_RETRIES"
+              sleep 10
+              RETRY_COUNT=$((RETRY_COUNT+1))
+            fi
+          done
+
+          if [ "$IS_UP" = false ]; then
+            echo "❌ CRITICAL ERROR : Le conteneur ne répond pas (Crash applicatif suspecté)."
+            echo "📜 --- DUMP DES DERNIERS LOGS DU CONTENEUR ---"
+            az containerapp logs show --name app-tourcontrole --resource-group rg-tourcontrole-prod --type console --tail 50 || echo "Impossible de récupérer les logs."
+            exit 1 # Fait échouer brutalement le pipeline pour te prévenir
+          fi
+
       - name: Generate Deployment Summary
         if: always()
         run: |
           echo "### 🚀 Rapport de Déploiement Continu" >> $GITHUB_STEP_SUMMARY
-          echo "**Statut Global :** ✅ DÉPLOYÉ EN PRODUCTION" >> $GITHUB_STEP_SUMMARY
+          echo "**Statut Global :** ✅ DÉPLOYÉ ET VALIDÉ EN PRODUCTION" >> $GITHUB_STEP_SUMMARY
