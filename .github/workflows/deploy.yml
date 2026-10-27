@@ -157,6 +157,9 @@ jobs:
         run: |
           az account set --subscription "8d3bc08f-0ad1-4280-802b-9c60825f14f8"
           
+          # 0. Création automatique du Resource Group (Idempotent)
+          az group create --name rg-tourcontrole-prod --location swedencentral
+          
           # 1. Définition du nom du Cosmos DB (doit être unique globalement, on utilise un suffixe)
           COSMOS_NAME="cosmos-tourcontrole-prod-$GITHUB_RUN_ID"
           
