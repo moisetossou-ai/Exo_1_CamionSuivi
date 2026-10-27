@@ -17,6 +17,14 @@ DB_PATH = os.getenv("DB_PATH", "/app/data/production_state.db")
 
 def init_state_store():
     """Initialise les tables de persistance de production (Offsets EventHub + File HITL + RBAC Entra ID)."""
+    
+    # -------------------------------------------------------------------------
+    # CORRECTION CLOUD : Création garantie du dossier parent avant connexion
+    # -------------------------------------------------------------------------
+    db_dir = os.path.dirname(DB_PATH)
+    if db_dir:
+        os.makedirs(db_dir, exist_ok=True)
+    
     with sqlite3.connect(DB_PATH) as conn:
         conn.execute("PRAGMA journal_mode=WAL;")
 
@@ -98,7 +106,7 @@ def init_state_store():
             )
 
     print(
-        "💾 [STATE STORE] Base de persistance transactionnelle 'production_state.db' prête (AMQP, HITL & RBAC)."
+        "💾 [STATE STORE] Base de persistance transactionnelle prête (AMQP, HITL & RBAC)."
     )
 
 
@@ -201,7 +209,6 @@ def get_last_100_resolutions() -> list[dict[str, Any]]:
             except (json.JSONDecodeError, TypeError):
                 payload = {}
 
-            # FIX MAJEUR : On ne détruit plus la date ISO. On transmet la date complète au JS.
             results.append(
                 {
                     "id": event_id,
@@ -212,7 +219,7 @@ def get_last_100_resolutions() -> list[dict[str, Any]]:
                     "cost": payload.get("cost", 0.0),
                     "choice": operator_choice,
                     "decision": payload.get("decision", "Arbitrage finalisé"),
-                    "resolved_at": resolved_at,  # Garde le format ISO "YYYY-MM-DDTHH:MM:SS"
+                    "resolved_at": resolved_at,
                     "timestamp": resolved_at,    
                 }
             )
