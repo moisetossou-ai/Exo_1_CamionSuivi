@@ -225,6 +225,7 @@ async def run_benchmark_tests(use_mock: bool, passes: int) -> float:
     mode_label = "MOCK SIMULÉ (Hors ligne)" if use_mock else "HYBRIDE (LangGraph)"
     print("=" * 65)
     print("🚀 DÉMARRAGE DES ÉVALUATIONS AUTOMATISÉES LLMOps")
+    print(f"Mode d'exécution : {mode_label}")
     print("=" * 65)
 
     results = []
@@ -262,7 +263,7 @@ async def run_benchmark_tests(use_mock: bool, passes: int) -> float:
                 if hitl_matches and decision_matches:
                     scenario_passes_success += 1
             except Exception as e:  # noqa: BLE001
-                pass
+                print(f"  └─ Erreur lors de l'inférence : {e}")
 
         pass_rate = scenario_passes_success / passes
         test_success = pass_rate >= 0.80
