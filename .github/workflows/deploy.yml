@@ -37,9 +37,7 @@ jobs:
 
       - name: Run Linter (Ruff)
         run: |
-          # Génération du rapport pour archivage
           ruff check . --output-format=junit --output-file=ruff-report.xml || true
-
           if ruff check . --output-format=github; then
             echo "### 🛡️ Audit de Qualité de Code et Sécurité Statique (Ruff)" >> $GITHUB_STEP_SUMMARY
             echo "**Statut Global :** ✅ CONFORME (Zero-Defect)" >> $GITHUB_STEP_SUMMARY
@@ -159,19 +157,16 @@ jobs:
           CLIENT_ID=$(az ad app create --display-name $APP_NAME --sign-in-audience AzureADMyOrg --query appId -o tsv)
           echo "✅ Entra ID App générée. En attente de propagation (CLIENT_ID: $CLIENT_ID)..."
           
-          MAX_RETRIES_APP=12 # 12 essais x 5s = 60s max
+          MAX_RETRIES_APP=12
           RETRY_COUNT_APP=0
           APP_OBJECT_ID=""
 
           while [ $RETRY_COUNT_APP -lt $MAX_RETRIES_APP ]; do
-            # 2>/dev/null cache l'erreur retournée par Azure CLI si l'app n'existe pas encore
             APP_OBJECT_ID=$(az ad app show --id $CLIENT_ID --query id -o tsv 2>/dev/null || echo "")
-            
             if [ -n "$APP_OBJECT_ID" ]; then
               echo "✅ Application propagée ! Object ID: $APP_OBJECT_ID"
               break
             fi
-            
             echo "🔄 Application non visible. Nouvelle tentative dans 5s... ($((RETRY_COUNT_APP+1))/$MAX_RETRIES_APP)"
             sleep 5
             RETRY_COUNT_APP=$((RETRY_COUNT_APP+1))
@@ -182,7 +177,14 @@ jobs:
             exit 1
           fi
 
-          # 6. Création de la Container App (Injection du CLIENT_ID et du TENANT_ID)
+          # 6. Patch de l'Application ID URI (api://<CLIENT_ID>) indispensable pour MSAL
+          echo "🔗 Configuration de l'Application ID URI pour l'API..."
+          az rest --method PATCH \
+            --uri "https://graph.microsoft.com/v1.0/applications/$APP_OBJECT_ID" \
+            --headers 'Content-Type=application/json' \
+            --body "{\"identifierUris\":[\"api://$CLIENT_ID\"]}"
+
+          # 7. Création de la Container App
           az containerapp create \
             --name app-tourcontrole \
             --resource-group rg-tourcontrole-prod \
@@ -206,7 +208,7 @@ jobs:
               ENTRA_CLIENT_ID="$CLIENT_ID" \
               ENTRA_TENANT_ID="$TENANT_ID"
 
-          # 7. Récupération de l'URL finale et configuration des Redirect URIs
+          # 8. Récupération de l'URL finale et configuration des Redirect URIs
           APP_URL=$(az containerapp show --name app-tourcontrole --resource-group rg-tourcontrole-prod --query properties.configuration.ingress.fqdn -o tsv)
           echo "🔗 Configuration des Redirect URIs pour https://$APP_URL"
           
@@ -215,18 +217,22 @@ jobs:
             --headers 'Content-Type=application/json' \
             --body "{\"spa\":{\"redirectUris\":[\"https://$APP_URL\",\"https://$APP_URL/docs\",\"https://$APP_URL/oauth2-redirect\"]}}"
 
+          # 9. Exportation des variables pour le rapport final
+          echo "APP_URL=$APP_URL" >> $GITHUB_ENV
+          echo "CLIENT_ID=$CLIENT_ID" >> $GITHUB_ENV
+          echo "COSMOS_NAME=$COSMOS_NAME" >> $GITHUB_ENV
+
       - name: E2E Validation (Health Check du Conteneur)
         run: |
           echo "🔄 Démarrage de l'audit de santé post-déploiement..."
-          APP_URL=$(az containerapp show --name app-tourcontrole --resource-group rg-tourcontrole-prod --query properties.configuration.ingress.fqdn -o tsv)
-          echo "🌐 URL cible : https://$APP_URL"
+          echo "🌐 URL cible : https://${{ env.APP_URL }}"
           
-          MAX_RETRIES=12 # Attente maximale de 2 minutes (12 x 10s)
+          MAX_RETRIES=12
           RETRY_COUNT=0
           IS_UP=false
 
           while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
-            HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" https://$APP_URL/docs || echo "000")
+            HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" https://${{ env.APP_URL }}/docs || echo "000")
             
             if [ "$HTTP_STATUS" = "200" ] || [ "$HTTP_STATUS" = "307" ]; then
               echo "✅ Succès : Le conteneur est en ligne et l'API répond parfaitement (HTTP $HTTP_STATUS) !"
@@ -245,8 +251,25 @@ jobs:
             exit 1 
           fi
 
-      - name: Generate Deployment Summary
-        if: always()
+      - name: Generate Success Summary
+        if: success()
         run: |
           echo "### 🚀 Rapport de Déploiement Continu" >> $GITHUB_STEP_SUMMARY
           echo "**Statut Global :** ✅ DÉPLOYÉ ET VALIDÉ EN PRODUCTION" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### 🔗 Accès à la Plateforme" >> $GITHUB_STEP_SUMMARY
+          echo "- **URL Publique de l'Application :** [https://${{ env.APP_URL }}](https://${{ env.APP_URL }})" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### ⚙️ Détails de l'Infrastructure Dynamique" >> $GITHUB_STEP_SUMMARY
+          echo "- **Resource Group :** \`rg-tourcontrole-prod\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Base Cosmos DB (Serverless) :** \`${{ env.COSMOS_NAME }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Entra ID App (Client ID) :** \`${{ env.CLIENT_ID }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "💡 *Rappel : L'application est configurée en mode Zero-Trust. Seuls les utilisateurs assignés au groupe d'administration dans Entra ID peuvent interagir avec la flotte.*" >> $GITHUB_STEP_SUMMARY
+
+      - name: Generate Failure Summary
+        if: failure()
+        run: |
+          echo "### 🚨 Rapport de Déploiement Continu" >> $GITHUB_STEP_SUMMARY
+          echo "**Statut Global :** ❌ ÉCHEC DU DÉPLOIEMENT" >> $GITHUB_STEP_SUMMARY
+          echo "Veuillez vérifier les logs GitHub Actions pour identifier l'étape en erreur (Création Azure, Polling Entra ID, ou Health Check)." >> $GITHUB_STEP_SUMMARY
