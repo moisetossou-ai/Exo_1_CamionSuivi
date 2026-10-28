@@ -152,14 +152,35 @@ jobs:
             --resource-group rg-tourcontrole-prod \
             --location swedencentral
 
-          # 5. Création 100% automatisée de l'App Registration (Verrouillée sur le Tenant)
+          # 5. Création automatisée de l'App Registration avec Polling
           echo "🔐 Création de l'App Registration..."
           APP_NAME="TourDeControle-Web-$GITHUB_RUN_ID"
           
-          # L'argument AzureADMyOrg force le mode Mono-Locataire
           CLIENT_ID=$(az ad app create --display-name $APP_NAME --sign-in-audience AzureADMyOrg --query appId -o tsv)
-          APP_OBJECT_ID=$(az ad app show --id $CLIENT_ID --query id -o tsv)
-          echo "✅ Entra ID App générée avec l'ID: $CLIENT_ID"
+          echo "✅ Entra ID App générée. En attente de propagation (CLIENT_ID: $CLIENT_ID)..."
+          
+          MAX_RETRIES_APP=12 # 12 essais x 5s = 60s max
+          RETRY_COUNT_APP=0
+          APP_OBJECT_ID=""
+
+          while [ $RETRY_COUNT_APP -lt $MAX_RETRIES_APP ]; do
+            # 2>/dev/null cache l'erreur retournée par Azure CLI si l'app n'existe pas encore
+            APP_OBJECT_ID=$(az ad app show --id $CLIENT_ID --query id -o tsv 2>/dev/null || echo "")
+            
+            if [ -n "$APP_OBJECT_ID" ]; then
+              echo "✅ Application propagée ! Object ID: $APP_OBJECT_ID"
+              break
+            fi
+            
+            echo "🔄 Application non visible. Nouvelle tentative dans 5s... ($((RETRY_COUNT_APP+1))/$MAX_RETRIES_APP)"
+            sleep 5
+            RETRY_COUNT_APP=$((RETRY_COUNT_APP+1))
+          done
+
+          if [ -z "$APP_OBJECT_ID" ]; then
+            echo "❌ CRITICAL ERROR : L'application n'est pas propagée après $((MAX_RETRIES_APP * 5)) secondes."
+            exit 1
+          fi
 
           # 6. Création de la Container App (Injection du CLIENT_ID et du TENANT_ID)
           az containerapp create \
