@@ -14,7 +14,7 @@ on:
 
 jobs:
   # ===========================================================================
-  # PHASE 1 : QUALITÉ DU CODE & TESTS UNITAIRES (Stratégie Fail-Fast)
+  # PHASE 1 : QUALITÉ DU CODE & TESTS UNITAIRES (Stratégie Fail-Fast) 
   # ===========================================================================
   lint-and-unit-tests:
     name: 1. Code Quality & Unit Tests
@@ -176,6 +176,10 @@ jobs:
             echo "❌ CRITICAL ERROR : L'application n'est pas propagée après $((MAX_RETRIES_APP * 5)) secondes."
             exit 1
           fi
+          
+          # 5b. Création du Service Principal (Enterprise App) associé pour autoriser les tokens
+          echo "🛡️ Instanciation du Service Principal..."
+          az ad sp create --id $CLIENT_ID
 
           # 6. Patch de l'Application ID URI (api://<CLIENT_ID>) indispensable pour MSAL
           echo "🔗 Configuration de l'Application ID URI pour l'API..."
