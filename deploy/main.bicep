@@ -5,7 +5,7 @@ param appName string = 'tourcontrole'
 param location string = resourceGroup().location
 
 @description('Image Docker du conteneur Tour de Contrôle')
-param containerImage string = 'ca686415b634acr.azurecr.io/app-camion-suivi:latest'
+param containerImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 
 var uniqueSuffix = uniqueString(resourceGroup().id)
 var cosmosAccountName = 'cosmos-${appName}-${uniqueSuffix}'

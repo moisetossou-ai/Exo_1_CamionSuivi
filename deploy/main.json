@@ -25,7 +25,7 @@
     },
     "containerImage": {
       "type": "string",
-      "defaultValue": "ca686415b634acr.azurecr.io/app-camion-suivi:latest",
+      "defaultValue": "mcr.microsoft.com/azuredocs/containerapps-helloworld:latest",
       "metadata": {
         "description": "Image Docker du conteneur Tour de Contrôle"
       }
