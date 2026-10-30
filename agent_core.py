@@ -79,12 +79,12 @@ tools = [check_slot_availability, update_delivery_schedule, send_client_proactiv
 
 
 def init_llm():
-    apim_key = os.getenv("AZURE_APIM_SUBSCRIPTION_KEY", "")
+    apim_key = os.getenv("AZURE_APIM_SUBSCRIPTION_KEY")
     endpoint = os.getenv("AZURE_APIM_ENDPOINT")
     deployment = os.getenv("AZURE_OPENAI_DEPLOYMENT")
     api_version = os.getenv("AZURE_OPENAI_API_VERSION", "2024-08-01-preview")
 
-    if apim_key and apim_key != "ta_cle_apim_ici":
+    if apim_key:
         return AzureChatOpenAI(
             azure_endpoint=endpoint,
             api_key=apim_key,
@@ -105,7 +105,6 @@ def init_llm():
             azure_deployment=deployment,
             api_version=api_version,
         )
-
 
 llm = init_llm()
 llm_with_tools = llm.bind_tools(tools)
