@@ -1495,7 +1495,6 @@ function stopRecording() {
   if (text) text.innerText = "Activer le micro et parler";
   if (status) { status.innerText = "Micro en veille"; status.className = "mono text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200"; }
 }
-
 async function sendCustomTruckEvent(event) {
   if (event && event.preventDefault) event.preventDefault();
   const btn = document.getElementById('sim-send-btn');
@@ -1531,14 +1530,19 @@ async function sendCustomTruckEvent(event) {
 
     let tokenResponse;
     try {
+      // NOUVEAU : Récupération dynamique du Client ID depuis la config MSAL
+      const dynamicClientId = state.msalInstance.config.auth.clientId;
+      const dynamicScope = `api://${dynamicClientId}/access_as_user`;
+
       tokenResponse = await state.msalInstance.acquireTokenSilent({
-        scopes: ["api://11a42419-6bd0-4c38-94de-babffa256981/access_as_user"],
+        scopes: [dynamicScope],
         account: account
       });
     } catch (silentErr) {
       console.warn("Jeton d'accès expiré ou manquant, popup d'authentification requise.");
+      const dynamicClientId = state.msalInstance.config.auth.clientId;
       tokenResponse = await state.msalInstance.acquireTokenPopup({
-        scopes: ["api://11a42419-6bd0-4c38-94de-babffa256981/access_as_user"]
+        scopes: [`api://${dynamicClientId}/access_as_user`]
       });
     }
 
