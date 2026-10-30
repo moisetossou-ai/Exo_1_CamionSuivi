@@ -96,14 +96,7 @@ export async function handleAuthAction() {
     } catch (err) { console.error(err); }
   }
 
-  // FIX MAJEUR : Forcer explicitement les rôles Admin dans l'objet de session local (Fallback)
-  state.currentUser = { 
-    name: "Moïse Tossou (Admin)", 
-    username: "admin@moisetossounattyhotmail.onmicrosoft.com",
-    idTokenClaims: { roles: ["Admin.All"] } // Indispensable pour déverrouiller l'interface
-  };
-  updateUserUI();
-  showNotification("Connecté avec le compte Super Admin.", "success");
+  showNotification("Erreur de connexion MSAL. Veuillez réessayer.", "error");
 }
 
 export function updateUserUI() {
