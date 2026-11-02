@@ -177,9 +177,28 @@ jobs:
             exit 1
           fi
           
-          # 5b. Création du Service Principal (Enterprise App) associé pour autoriser les tokens
-          echo "🛡️ Instanciation du Service Principal..."
-          az ad sp create --id $CLIENT_ID
+          # 5b. Création du Service Principal (Enterprise App) associé pour autoriser les tokens (AVEC POLLING)
+          echo "🛡️ Instanciation du Service Principal (avec gestion du délai de réplication)..."
+          MAX_RETRIES_SP=8
+          RETRY_COUNT_SP=0
+          SP_CREATED=false
+
+          while [ $RETRY_COUNT_SP -lt $MAX_RETRIES_SP ]; do
+            if az ad sp create --id $CLIENT_ID >/dev/null 2>&1; then
+              echo "✅ Service Principal instancié avec succès !"
+              SP_CREATED=true
+              break
+            else
+              echo "🔄 En attente de la réplication globale Entra ID (Tentative $((RETRY_COUNT_SP+1))/$MAX_RETRIES_SP)..."
+              sleep 10
+              RETRY_COUNT_SP=$((RETRY_COUNT_SP+1))
+            fi
+          done
+
+          if [ "$SP_CREATED" = false ]; then
+            echo "❌ CRITICAL ERROR : Impossible de créer le Service Principal après 80 secondes."
+            exit 1
+          fi
 
           # 6. Patch de l'Application ID URI (api://<CLIENT_ID>) ET création du Scope (access_as_user) indispensable pour MSAL
           echo "🔗 Configuration de l'Application ID URI et du Scope API..."
