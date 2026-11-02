@@ -181,12 +181,29 @@ jobs:
           echo "🛡️ Instanciation du Service Principal..."
           az ad sp create --id $CLIENT_ID
 
-          # 6. Patch de l'Application ID URI (api://<CLIENT_ID>) indispensable pour MSAL
-          echo "🔗 Configuration de l'Application ID URI pour l'API..."
+          # 6. Patch de l'Application ID URI (api://<CLIENT_ID>) ET création du Scope (access_as_user) indispensable pour MSAL
+          echo "🔗 Configuration de l'Application ID URI et du Scope API..."
+          SCOPE_ID=$(uuidgen)
           az rest --method PATCH \
             --uri "https://graph.microsoft.com/v1.0/applications/$APP_OBJECT_ID" \
             --headers 'Content-Type=application/json' \
-            --body "{\"identifierUris\":[\"api://$CLIENT_ID\"]}"
+            --body "{
+              \"identifierUris\": [\"api://$CLIENT_ID\"],
+              \"api\": {
+                \"oauth2PermissionScopes\": [
+                  {
+                    \"adminConsentDescription\": \"Allow the application to access the API on behalf of the signed-in user.\",
+                    \"adminConsentDisplayName\": \"Access Tour de Controle API\",
+                    \"id\": \"$SCOPE_ID\",
+                    \"isEnabled\": true,
+                    \"type\": \"User\",
+                    \"userConsentDescription\": \"Allow the application to access the API on your behalf.\",
+                    \"userConsentDisplayName\": \"Access API\",
+                    \"value\": \"access_as_user\"
+                  }
+                ]
+              }
+            }"
 
           # 7. Création de la Container App
           az containerapp create \
