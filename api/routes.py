@@ -111,8 +111,8 @@ manager = ConnectionManager()
 def get_public_config():
     return JSONResponse(
         {
-            "azure_client_id": os.getenv("AZURE_CLIENT_ID", "11a42419-6bd0-4c38-94de-babffa256981"),
-            "azure_tenant_id": os.getenv("AZURE_TENANT_ID", "0ae64439-b7eb-4d9b-97bd-fa2e2ae661a5"),
+            "azure_client_id": os.getenv("ENTRA_CLIENT_ID"),
+            "azure_tenant_id": os.getenv("ENTRA_TENANT_ID"),
         }
     )
 
@@ -245,7 +245,7 @@ async def simulate_custom_truck_endpoint(
     return JSONResponse({"status": "ok", "event_id": event_id})
 
 @router.get("/api/admin/roles")
-async def get_roles_endpoint():
+async def get_roles_endpoint(user: dict = Depends(verify_azure_token)):  # noqa: B008
     assignments = await asyncio.to_thread(get_all_rbac_assignments)
     return JSONResponse(assignments)
 
