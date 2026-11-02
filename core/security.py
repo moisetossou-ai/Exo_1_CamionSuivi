@@ -5,16 +5,17 @@ import jwt
 from fastapi import Depends, HTTPException, Security, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
+from state_store import get_all_rbac_assignments, save_rbac_assignment
 
 logger = logging.getLogger("ControlTower-Security")
 
 security = HTTPBearer(auto_error=False)
 
+# Verrou en mémoire pour ne pas interroger Cosmos DB à chaque requête
+_rbac_bootstrapped = False
+
 def verify_azure_token(credentials: HTTPAuthorizationCredentials | None = Security(security)):  # noqa: B008
-    """
-    Validation stricte de production (Zero-Trust). Aucun fallback autorisé.
-    1. Validation cryptographique via JWKS Microsoft (RS256, Audience, Issuer, Exp).
-    """
+    global _rbac_bootstrapped
     if not credentials:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -22,16 +23,12 @@ def verify_azure_token(credentials: HTTPAuthorizationCredentials | None = Securi
         )
 
     token = credentials.credentials
-    
-    # 1. Récupération des ID dynamiques fournis par Azure Container Apps (Zero-Trust)
     TENANT_ID = os.getenv("ENTRA_TENANT_ID")
     CLIENT_ID = os.getenv("ENTRA_CLIENT_ID")
     
     if not TENANT_ID or not CLIENT_ID:
-        logger.error("Configuration Azure AD manquante côté serveur.")
         raise HTTPException(status_code=500, detail="Erreur de configuration serveur (OIDC).")
 
-    # 2. Récupération dynamique des clés de signature Microsoft
     JWKS_URL = f"https://login.microsoftonline.com/{TENANT_ID}/discovery/v2.0/keys"
     jwks_client = PyJWKClient(JWKS_URL)
     
@@ -47,38 +44,33 @@ def verify_azure_token(credentials: HTTPAuthorizationCredentials | None = Securi
             algorithms=["RS256"],
             audience=[CLIENT_ID, f"api://{CLIENT_ID}"],
             issuer=valid_issuers,
-            options={
-                "verify_signature": True,
-                "verify_aud": True,
-                "verify_iss": True,
-                "verify_exp": True,
-            }
+            options={"verify_signature": True, "verify_aud": True, "verify_iss": True, "verify_exp": True}
         )
+        
+        # --- LOGIQUE FIRST-USER BOOTSTRAP (Zero-Hardcoding) ---
+        if not _rbac_bootstrapped:
+            existing_roles = get_all_rbac_assignments()
+            # Si aucun utilisateur n'existe en base, le premier connecté devient Admin
+            if not any(r.get("type") == "USER" for r in existing_roles):
+                email = payload.get("preferred_username") or payload.get("upn") or payload.get("email")
+                if email:
+                    logger.info(f"🚀 Bootstrap Initial : Promotion de {email} en tant qu'Admin Global.")
+                    save_rbac_assignment(email, "USER", ["Admin.All"])
+            _rbac_bootstrapped = True
+        # ------------------------------------------------------
+        
         return payload
     except jwt.ExpiredSignatureError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Le jeton Microsoft Entra ID a expiré. Veuillez vous reconnecter."
-        )
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Jeton expiré.")
     except (jwt.InvalidAudienceError, jwt.InvalidIssuerError) as e:
         logger.warning(f"Rejet strict JWKS ({type(e).__name__}): {e}")
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Jeton invalide (émetteur ou audience non reconnue)."
-        )
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Jeton invalide (émetteur/audience).")
     except Exception as e:  # noqa: BLE001
         logger.error(f"Rejet de sécurité : {e}")
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Jeton invalide, expiré ou falsifié."
-        )
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Jeton falsifié.")
 
 def require_admin_or_manager(payload: dict = Depends(verify_azure_token)):  # noqa: B008
-    """Contrôle RBAC serveur : Vérifie que l'utilisateur possède les droits d'injection."""
     roles = payload.get("roles", [])
     if "Fleet.Admin.All" not in roles and "Fleet.Operations.Manager" not in roles:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, 
-            detail="Privilèges insuffisants. Rôle Administrateur ou Manager requis."
-        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Privilèges insuffisants.")
     return payload

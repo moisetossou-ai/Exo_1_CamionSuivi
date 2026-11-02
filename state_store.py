@@ -55,36 +55,21 @@ def init_state_store():
     if not count_result or count_result[0] == 0:
         now_iso = datetime.now(UTC).isoformat()
         
-        # AUCUNE ADRESSE E-MAIL EN DUR - Lecture stricte depuis l'environnement
-        admin_email = os.environ.get("INITIAL_ADMIN_EMAIL")
-        
-        default_seeds = []
-        
-        if admin_email:
-            clean_email = admin_email.strip().lower()
-            default_seeds.append({
-                "id": f"rbac_{clean_email}",
+        # Base 100% Vierge : on n'injecte aucun e-mail
+        default_seeds = [
+            {
+                "id": "rbac_sg-fleet-globaladmins",
                 "type": "rbac_assignment",
-                "identifier": clean_email,
-                "entity_type": "USER",
+                "identifier": "sg-fleet-globaladmins",
+                "entity_type": "GROUP",
                 "roles": ["Admin.All"],
                 "updated_at": now_iso
-            })
-            
-        # Groupe de sécurité générique Entra ID (ce n'est pas un email, c'est un nom de groupe)
-        default_seeds.append({
-            "id": "rbac_sg-fleet-globaladmins",
-            "type": "rbac_assignment",
-            "identifier": "sg-fleet-globaladmins",
-            "entity_type": "GROUP",
-            "roles": ["Admin.All"],
-            "updated_at": now_iso
-        })
-        
+            }
+        ]
         for seed in default_seeds:
             container.upsert_item(seed)
 
-    print(f"☁️ [STATE STORE] Cosmos DB '{DATABASE_NAME}/{CONTAINER_NAME}' initialisé avec succès.")
+    print(f"☁️ [STATE STORE] Cosmos DB '{DATABASE_NAME}/{CONTAINER_NAME}' initialisé.")
 
 # -----------------------------------------------------------------------------
 # Checkpoints AMQP Event Hub
