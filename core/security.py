@@ -10,13 +10,6 @@ logger = logging.getLogger("ControlTower-Security")
 
 security = HTTPBearer(auto_error=False)
 
-TENANT_ID = os.getenv("AZURE_TENANT_ID", "0ae64439-b7eb-4d9b-97bd-fa2e2ae661a5")
-CLIENT_ID = os.getenv("AZURE_CLIENT_ID", "11a42419-6bd0-4c38-94de-babffa256981")
-
-JWKS_URL = f"https://login.microsoftonline.com/{TENANT_ID}/discovery/v2.0/keys"
-jwks_client = PyJWKClient(JWKS_URL)
-
-
 def verify_azure_token(credentials: HTTPAuthorizationCredentials | None = Security(security)):  # noqa: B008
     """
     Validation stricte de production (Zero-Trust). Aucun fallback autorisé.
@@ -29,6 +22,18 @@ def verify_azure_token(credentials: HTTPAuthorizationCredentials | None = Securi
         )
 
     token = credentials.credentials
+    
+    # 1. Récupération des ID dynamiques fournis par Azure Container Apps (Zero-Trust)
+    TENANT_ID = os.getenv("ENTRA_TENANT_ID")
+    CLIENT_ID = os.getenv("ENTRA_CLIENT_ID")
+    
+    if not TENANT_ID or not CLIENT_ID:
+        logger.error("Configuration Azure AD manquante côté serveur.")
+        raise HTTPException(status_code=500, detail="Erreur de configuration serveur (OIDC).")
+
+    # 2. Récupération dynamique des clés de signature Microsoft
+    JWKS_URL = f"https://login.microsoftonline.com/{TENANT_ID}/discovery/v2.0/keys"
+    jwks_client = PyJWKClient(JWKS_URL)
     
     try:
         signing_key = jwks_client.get_signing_key_from_jwt(token)
@@ -67,7 +72,6 @@ def verify_azure_token(credentials: HTTPAuthorizationCredentials | None = Securi
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Jeton invalide, expiré ou falsifié."
         )
-
 
 def require_admin_or_manager(payload: dict = Depends(verify_azure_token)):  # noqa: B008
     """Contrôle RBAC serveur : Vérifie que l'utilisateur possède les droits d'injection."""
