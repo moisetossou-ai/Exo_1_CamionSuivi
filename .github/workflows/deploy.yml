@@ -203,26 +203,46 @@ jobs:
           # 6. Patch de l'Application ID URI (api://<CLIENT_ID>) ET création du Scope (access_as_user) indispensable pour MSAL
           echo "🔗 Configuration de l'Application ID URI et du Scope API..."
           SCOPE_ID=$(uuidgen)
-          az rest --method PATCH \
-            --uri "https://graph.microsoft.com/v1.0/applications/$APP_OBJECT_ID" \
-            --headers 'Content-Type=application/json' \
-            --body "{
-              \"identifierUris\": [\"api://$CLIENT_ID\"],
-              \"api\": {
-                \"oauth2PermissionScopes\": [
-                  {
-                    \"adminConsentDescription\": \"Allow the application to access the API on behalf of the signed-in user.\",
-                    \"adminConsentDisplayName\": \"Access Tour de Controle API\",
-                    \"id\": \"$SCOPE_ID\",
-                    \"isEnabled\": true,
-                    \"type\": \"User\",
-                    \"userConsentDescription\": \"Allow the application to access the API on your behalf.\",
-                    \"userConsentDisplayName\": \"Access API\",
-                    \"value\": \"access_as_user\"
-                  }
-                ]
-              }
-            }"
+          
+          MAX_RETRIES_GRAPH=12
+          RETRY_COUNT_GRAPH=0
+          PATCH_SUCCESS=false
+
+          while [ $RETRY_COUNT_GRAPH -lt $MAX_RETRIES_GRAPH ]; do
+            if az rest --method PATCH \
+              --uri "https://graph.microsoft.com/v1.0/applications/$APP_OBJECT_ID" \
+              --headers 'Content-Type=application/json' \
+              --body "{
+                \"identifierUris\": [\"api://$CLIENT_ID\"],
+                \"api\": {
+                  \"oauth2PermissionScopes\": [
+                    {
+                      \"adminConsentDescription\": \"Allow the application to access the API on behalf of the signed-in user.\",
+                      \"adminConsentDisplayName\": \"Access Tour de Controle API\",
+                      \"id\": \"$SCOPE_ID\",
+                      \"isEnabled\": true,
+                      \"type\": \"User\",
+                      \"userConsentDescription\": \"Allow the application to access the API on your behalf.\",
+                      \"userConsentDisplayName\": \"Access API\",
+                      \"value\": \"access_as_user\"
+                    }
+                  ]
+                }
+              }" >/dev/null 2>&1; then
+              echo "✅ API Microsoft Graph synchronisée et patchée avec succès !"
+              PATCH_SUCCESS=true
+              break
+            else
+              echo "🔄 Attente de réplication sur l'API Microsoft Graph (Tentative $((RETRY_COUNT_GRAPH+1))/$MAX_RETRIES_GRAPH)..."
+              sleep 10
+              RETRY_COUNT_GRAPH=$((RETRY_COUNT_GRAPH+1))
+            fi
+          done
+
+          if [ "$PATCH_SUCCESS" = false ]; then
+            echo "❌ CRITICAL ERROR : Impossible de patcher l'App Registration via Graph API après 120s."
+            exit 1
+          fi
 
           # 7. Création de la Container App
           az containerapp create \
