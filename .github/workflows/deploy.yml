@@ -281,10 +281,11 @@ jobs:
           echo "APP_URL=$APP_URL" >> $GITHUB_ENV
           echo "CLIENT_ID=$CLIENT_ID" >> $GITHUB_ENV
           echo "COSMOS_NAME=$COSMOS_NAME" >> $GITHUB_ENV
+          echo "TENANT_ID=$TENANT_ID" >> $GITHUB_ENV
 
-      - name: E2E Validation (Health Check du Conteneur)
+      - name: E2E Security & Functional Validation (Fil d'Ariane)
         run: |
-          echo "🔄 Démarrage de l'audit de santé post-déploiement..."
+          echo "🔄 Démarrage de l'audit approfondi de sécurité et connectivité (Fil d'Ariane)..."
           echo "🌐 URL cible : https://${{ env.APP_URL }}"
           
           MAX_RETRIES=12
@@ -295,21 +296,42 @@ jobs:
             HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" https://${{ env.APP_URL }}/docs || echo "000")
             
             if [ "$HTTP_STATUS" = "200" ] || [ "$HTTP_STATUS" = "307" ]; then
-              echo "✅ Succès : Le conteneur est en ligne et l'API répond parfaitement (HTTP $HTTP_STATUS) !"
+              echo "✅ [Contrôle 1/3] Conteneur en ligne (HTTP $HTTP_STATUS)."
               IS_UP=true
               break
             else
-              echo "⏳ Conteneur en cours de démarrage (Statut HTTP: $HTTP_STATUS)... Tentative $((RETRY_COUNT+1))/$MAX_RETRIES"
+              echo "⏳ Attente du démarrage du conteneur (Statut: $HTTP_STATUS)... Tentative $((RETRY_COUNT+1))/$MAX_RETRIES"
               sleep 10
               RETRY_COUNT=$((RETRY_COUNT+1))
             fi
           done
 
           if [ "$IS_UP" = false ]; then
-            echo "❌ CRITICAL ERROR : Le conteneur ne répond pas (Crash applicatif suspecté)."
-            az containerapp logs show --name app-tourcontrole --resource-group rg-tourcontrole-prod --type console --tail 50 || echo "Impossible de récupérer les logs."
+            echo "❌ [ÉCHEC CRITIQUE] Le conteneur ne répond pas."
+            az containerapp logs show --name app-tourcontrole --resource-group rg-tourcontrole-prod --type console --tail 50 || echo "Logs indisponibles."
             exit 1 
           fi
+
+          echo "🔍 [Contrôle 2/3] Validation de l'exposition du endpoint OIDC (/api/config)..."
+          CONFIG_RESPONSE=$(curl -s https://${{ env.APP_URL }}/api/config)
+          
+          if echo "$CONFIG_RESPONSE" | grep -q "${{ env.CLIENT_ID }}"; then
+             echo "✅ [Contrôle 2/3] CLIENT_ID MSAL dynamiquement injecté au Frontend."
+          else
+             echo "❌ [ÉCHEC CRITIQUE] CLIENT_ID manquant ou invalide dans /api/config !"
+             echo "Réponse reçue : $CONFIG_RESPONSE"
+             exit 1
+          fi
+
+          if echo "$CONFIG_RESPONSE" | grep -q "${{ env.TENANT_ID }}"; then
+             echo "✅ [Contrôle 3/3] TENANT_ID MSAL dynamiquement injecté au Frontend."
+          else
+             echo "❌ [ÉCHEC CRITIQUE] TENANT_ID manquant ou invalide dans /api/config !"
+             echo "Réponse reçue : $CONFIG_RESPONSE"
+             exit 1
+          fi
+
+          echo "🚀 TOUS LES CONTRÔLES DE SÉCURITÉ SONT VALIDÉS."
 
       - name: Generate Success Summary
         if: success()
@@ -320,16 +342,19 @@ jobs:
           echo "#### 🔗 Accès à la Plateforme" >> $GITHUB_STEP_SUMMARY
           echo "- **URL Publique de l'Application :** [https://${{ env.APP_URL }}](https://${{ env.APP_URL }})" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "#### ⚙️ Détails de l'Infrastructure Dynamique" >> $GITHUB_STEP_SUMMARY
+          echo "#### ⚙️ Détails de l'Infrastructure Dynamique (Zero-Trust)" >> $GITHUB_STEP_SUMMARY
           echo "- **Resource Group :** \`rg-tourcontrole-prod\`" >> $GITHUB_STEP_SUMMARY
           echo "- **Base Cosmos DB (Serverless) :** \`${{ env.COSMOS_NAME }}\`" >> $GITHUB_STEP_SUMMARY
           echo "- **Entra ID App (Client ID) :** \`${{ env.CLIENT_ID }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "💡 *Rappel : L'application est configurée en mode Zero-Trust. Seuls les utilisateurs assignés au groupe d'administration dans Entra ID peuvent interagir avec la flotte.*" >> $GITHUB_STEP_SUMMARY
+          echo "#### 🛡️ Checklist de Validation Automatique" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Conteneur FastAPI opérationnel (Route /docs accessible)" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Injection OIDC vérifiée au Frontend (Client ID valide)" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Paramètres MSAL synchronisés (Tenant ID valide)" >> $GITHUB_STEP_SUMMARY
 
       - name: Generate Failure Summary
         if: failure()
         run: |
           echo "### 🚨 Rapport de Déploiement Continu" >> $GITHUB_STEP_SUMMARY
-          echo "**Statut Global :** ❌ ÉCHEC DU DÉPLOIEMENT" >> $GITHUB_STEP_SUMMARY
-          echo "Veuillez vérifier les logs GitHub Actions pour identifier l'étape en erreur (Création Azure, Polling Entra ID, ou Health Check)." >> $GITHUB_STEP_SUMMARY
+          echo "**Statut Global :** ❌ ÉCHEC DU DÉPLOIEMENT OU DE LA VALIDATION" >> $GITHUB_STEP_SUMMARY
+          echo "Veuillez vérifier les logs GitHub Actions pour identifier l'étape en erreur." >> $GITHUB_STEP_SUMMARY
