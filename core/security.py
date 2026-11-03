@@ -52,7 +52,7 @@ def verify_azure_token(credentials: HTTPAuthorizationCredentials | None = Securi
         if not _rbac_bootstrapped:
             existing_roles = get_all_rbac_assignments()
             # Si aucun utilisateur n'existe en base, le premier connecté devient Admin
-            if not any(r.get("type") == "USER" for r in existing_roles):
+            if not any(r.get("entity_type") == "USER" for r in existing_roles):
                 # On cherche l'e-mail, mais on accepte aussi le "name" (ex: "admin") ou l'ID unique (sub)
                 identifier = payload.get("preferred_username") or payload.get("upn") or payload.get("email") or payload.get("name") or payload.get("sub")
                 
