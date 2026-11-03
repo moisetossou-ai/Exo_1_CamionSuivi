@@ -56,18 +56,49 @@ export async function initAuth() {
     if (redirectResponse && redirectResponse.account) {
       state.currentUser = redirectResponse.account;
       state.msalInstance.setActiveAccount(state.currentUser);
+      
+      // DECLENCHEMENT DU BOOTSTRAP BACKEND
+      await triggerBackendBootstrap();
+      
       showNotification(`Bienvenue, ${state.currentUser.name || state.currentUser.username}`, "success");
     } else {
       const active = state.msalInstance.getActiveAccount();
       const accounts = state.msalInstance.getAllAccounts();
       state.currentUser = active || (accounts.length > 0 ? accounts[accounts.length - 1] : null);
-      if (state.currentUser) state.msalInstance.setActiveAccount(state.currentUser);
+      if (state.currentUser) {
+          state.msalInstance.setActiveAccount(state.currentUser);
+          // S'assurer que le bootstrap est appelé même si la session était déjà active
+          await triggerBackendBootstrap();
+      }
     }
   } catch (e) { 
     console.error("Erreur MSAL :", e); 
   }
   
   updateUserUI();
+}
+
+// Fonction ajoutée pour forcer l'appel backend et récupérer les rôles à jour
+async function triggerBackendBootstrap() {
+    try {
+        const tokenResponse = await state.msalInstance.acquireTokenSilent({
+            scopes: ["User.Read"],
+            account: state.currentUser
+        });
+        
+        // Appel d'une route protégée pour déclencher verify_azure_token côté serveur
+        const res = await fetch('/api/admin/roles', {
+            headers: { 'Authorization': `Bearer ${tokenResponse.accessToken}` }
+        });
+        
+        if (res.ok) {
+            // Mise à jour de la liste des utilisateurs autorisés pour refléter le bootstrap potentiel
+            state.adminAuthorizedUsers = await res.json();
+            document.dispatchEvent(new Event('renderAdminUsers'));
+        }
+    } catch (err) {
+        console.warn("Échec du déclenchement du bootstrap backend :", err);
+    }
 }
 
 export async function handleAuthAction() {

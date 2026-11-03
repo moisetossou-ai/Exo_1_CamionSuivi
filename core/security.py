@@ -59,6 +59,8 @@ def verify_azure_token(credentials: HTTPAuthorizationCredentials | None = Securi
                 if identifier:
                     logger.info(f"🚀 Bootstrap Initial : Promotion de {identifier} en tant qu'Admin Global.")
                     save_rbac_assignment(identifier, "USER", ["Admin.All"])
+                    # Injection du rôle dans le payload pour déverrouiller la requête API en cours
+                    payload["roles"] = ["Admin.All"]
                 else:
                     logger.error("❌ Bootstrap échoué : Aucun identifiant trouvé dans le jeton Entra ID.")
             _rbac_bootstrapped = True
