@@ -268,7 +268,7 @@ jobs:
               ENTRA_CLIENT_ID="$CLIENT_ID" \
               ENTRA_TENANT_ID="$TENANT_ID"
 
-          # 8. Récupération de l'URL finale et configuration des Redirect URIs
+          # 8. Récupération de l'URL finale et configuration des Redirect URIs. 
           APP_URL=$(az containerapp show --name app-tourcontrole --resource-group rg-tourcontrole-prod --query properties.configuration.ingress.fqdn -o tsv)
           echo "🔗 Configuration des Redirect URIs pour https://$APP_URL"
           
