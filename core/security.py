@@ -48,15 +48,19 @@ def verify_azure_token(credentials: HTTPAuthorizationCredentials | None = Securi
             options={"verify_signature": True, "verify_aud": True, "verify_iss": True, "verify_exp": True}
         )
         
-        # --- LOGIQUE FIRST-USER BOOTSTRAP (Zero-Hardcoding) ---
+        # --- LOGIQUE FIRST-USER BOOTSTRAP (ÉLARGIE) ---
         if not _rbac_bootstrapped:
             existing_roles = get_all_rbac_assignments()
             # Si aucun utilisateur n'existe en base, le premier connecté devient Admin
             if not any(r.get("type") == "USER" for r in existing_roles):
-                email = payload.get("preferred_username") or payload.get("upn") or payload.get("email")
-                if email:
-                    logger.info(f"🚀 Bootstrap Initial : Promotion de {email} en tant qu'Admin Global.")
-                    save_rbac_assignment(email, "USER", ["Admin.All"])
+                # On cherche l'e-mail, mais on accepte aussi le "name" (ex: "admin") ou l'ID unique (sub)
+                identifier = payload.get("preferred_username") or payload.get("upn") or payload.get("email") or payload.get("name") or payload.get("sub")
+                
+                if identifier:
+                    logger.info(f"🚀 Bootstrap Initial : Promotion de {identifier} en tant qu'Admin Global.")
+                    save_rbac_assignment(identifier, "USER", ["Admin.All"])
+                else:
+                    logger.error("❌ Bootstrap échoué : Aucun identifiant trouvé dans le jeton Entra ID.")
             _rbac_bootstrapped = True
         # ------------------------------------------------------
         
