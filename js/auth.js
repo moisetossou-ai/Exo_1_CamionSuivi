@@ -12,7 +12,9 @@ async function getAuthToken() {
             scopes: [`api://${clientId}/access_as_user`],
             account: state.currentUser
         });
-        return tokenResponse.idToken || tokenResponse.accessToken;
+        // CORRECTION CRITIQUE : On force l'utilisation de l'Access Token (conçu pour l'API)
+        // L'ID Token a pour audience le Frontend, ce qui provoque le 401 sur le Backend.
+        return tokenResponse.accessToken;
     } catch(e) {
         console.warn("Acquisition de jeton silencieuse échouée", e);
         return null;
