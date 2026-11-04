@@ -7,12 +7,11 @@ async function getAuthToken() {
     if (!state.msalInstance || !state.currentUser) return null;
     try {
         const clientId = state.msalInstance.config.auth.clientId;
-        // On demande le clientId comme scope pour récupérer un idToken valide pour notre backend
+        // CORRECTION : On demande le scope personnalisé que nous avons créé dans l'App Registration
         const tokenResponse = await state.msalInstance.acquireTokenSilent({
-            scopes: [clientId],
+            scopes: [`api://${clientId}/access_as_user`],
             account: state.currentUser
         });
-        // L'idToken possède la bonne 'audience' pour notre API (contrairement au accessToken User.Read)
         return tokenResponse.idToken || tokenResponse.accessToken;
     } catch(e) {
         console.warn("Acquisition de jeton silencieuse échouée", e);
@@ -21,7 +20,10 @@ async function getAuthToken() {
 }
 
 export async function initAuth() {
-  if (typeof msal === "undefined") return console.warn("MSAL non chargé.");
+  if (typeof msal === "undefined") {
+      console.error("❌ MSAL CDN non chargé. Vérifiez votre connexion internet ou vos bloqueurs de pub.");
+      return showNotification("Librairie MSAL introuvable.", "error");
+  }
   
   try {
     const res = await fetch('/api/config');
@@ -40,13 +42,16 @@ export async function initAuth() {
     const response = await fetch('/api/auth-config');
     if (response.ok) {
         authConfig = await response.json();
+        console.log("✅ Configuration Entra ID reçue :", authConfig);
+    } else {
+        console.error("❌ L'API /api/auth-config a renvoyé une erreur:", response.status);
     }
   } catch (err) {
-    console.error("Erreur réseau :", err);
+    console.error("❌ Erreur réseau lors de l'appel à /api/auth-config :", err);
   }
 
   if (!authConfig || !authConfig.clientId) {
-      console.warn("Configuration Entra ID manquante.");
+      console.error("❌ Configuration Entra ID dynamique manquante. Impossible d'initialiser MSAL.");
       updateUserUI();
       return; 
   }
@@ -65,7 +70,10 @@ export async function initAuth() {
     });
     await state.msalInstance.initialize();
 
-    const redirectResponse = await state.msalInstance.handleRedirectPromise().catch(console.error);
+    const redirectResponse = await state.msalInstance.handleRedirectPromise().catch(err => {
+        console.error("❌ Erreur lors du retour de redirection MSAL :", err);
+    });
+    
     if (redirectResponse && redirectResponse.account) {
       state.currentUser = redirectResponse.account;
       state.msalInstance.setActiveAccount(state.currentUser);
@@ -82,7 +90,7 @@ export async function initAuth() {
       }
     }
   } catch (e) { 
-    console.error("Erreur MSAL :", e); 
+    console.error("❌ Erreur lors de l'initialisation de MSAL :", e); 
   }
   
   updateUserUI();
@@ -100,16 +108,18 @@ async function triggerBackendBootstrap() {
         if (res.ok) {
             state.adminAuthorizedUsers = await res.json();
             document.dispatchEvent(new Event('renderAdminUsers'));
+        } else {
+            console.error("❌ Échec RBAC backend. Statut:", res.status);
         }
     } catch (err) {
-        console.warn("Échec du déclenchement du bootstrap backend :", err);
+        console.error("❌ Échec du déclenchement du bootstrap backend :", err);
     }
 }
 
 export async function handleAuthAction() {
   if (state.currentUser) {
     if (state.msalInstance) {
-        await state.msalInstance.logoutPopup({ account: state.currentUser }).catch(() => {});
+        await state.msalInstance.logoutPopup({ account: state.currentUser }).catch(err => console.error("❌ Erreur logout:", err));
     }
     state.currentUser = null;
     state.userRoles = [];
@@ -123,8 +133,8 @@ export async function handleAuthAction() {
   if (typeof msal !== "undefined" && state.msalInstance) {
     try {
       const clientId = state.msalInstance.config.auth.clientId;
-      // On passe en mode Popup pour éviter la perte de contexte au rechargement de la page
-      const loginResponse = await state.msalInstance.loginPopup({ scopes: [clientId], prompt: "select_account" });
+      // CORRECTION : On demande le scope personnalisé que nous avons créé dans l'App Registration
+      const loginResponse = await state.msalInstance.loginPopup({ scopes: [`api://${clientId}/access_as_user`], prompt: "select_account" });
       
       if (loginResponse && loginResponse.account) {
           state.currentUser = loginResponse.account;
@@ -135,12 +145,14 @@ export async function handleAuthAction() {
       }
       return;
     } catch (err) { 
-        console.error("Erreur MSAL Popup :", err); 
-        showNotification("Erreur de connexion (Vérifiez que les popups sont autorisées).", "error");
+        console.error("❌ Erreur MSAL Popup :", err); 
+        showNotification("Erreur d'authentification (Voir console F12).", "error");
+        return; 
     }
   }
 
-  showNotification("Erreur d'initialisation MSAL.", "error");
+  console.error("❌ MSAL non initialisé. state.msalInstance est:", state.msalInstance);
+  showNotification("Erreur d'initialisation MSAL. Configuration backend introuvable.", "error");
 }
 
 export function updateUserUI() {
@@ -166,9 +178,7 @@ export function updateUserUI() {
   const claims = state.currentUser.idTokenClaims || {};
   const claimsRoles = claims.roles || [];
   
-  // CORRECTION : Extraction identique à security.py pour un matching parfait
   const userId = (claims.preferred_username || claims.upn || claims.email || claims.name || claims.sub || state.currentUser.username || "").toLowerCase();
-  
   const dbUser = (state.adminAuthorizedUsers || []).find(u => u.identifier && u.identifier.toLowerCase() === userId);
 
   if (claimsRoles.length > 0) state.userRoles = claimsRoles;
@@ -180,7 +190,7 @@ export function updateUserUI() {
   if (btnEl) { btnEl.innerText = "Déconnexion"; btnEl.className = "px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold transition shadow-sm cursor-pointer"; }
 
   if (adminNameEl) adminNameEl.innerText = state.currentUser.name || "Utilisateur Azure";
-  if (adminEmailEl) adminEmailEl.innerText = userId;
+  if (adminEmailEl) adminEmailEl.innerText = userEmail;
 
   const adminRoles = document.getElementById('admin-session-roles');
   if (adminRoles) adminRoles.innerHTML = state.userRoles.map(r => `<span class="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-bold">${formatRoleLabel(r)}</span>`).join('');
