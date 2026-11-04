@@ -285,7 +285,7 @@
       </div>
 
       <div class="relative mb-6">
-        <textarea id="dsi-text" readonly rows="10" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs text-slate-300 focus:outline-none focus:ring-1 focus:ring-teal-500 select-all leading-relaxed">Bonjour l'équipe Cloud & Infrastructure,
+        <textarea id="dsi-text" readonly rows="18" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs text-slate-300 focus:outline-none focus:ring-1 focus:ring-teal-500 select-all leading-relaxed">Bonjour l'équipe Cloud & Infrastructure,
 
 Dans le cadre du déploiement de la solution métier "Camion Suivi" (architecture légère Conteneur + Cosmos DB Serverless + AI Foundry), nous avons besoin de déléguer les autorisations suivantes sur notre souscription Azure :
 
@@ -298,6 +298,16 @@ Dans le cadre du déploiement de la solution métier "Camion Suivi" (architectur
    - Microsoft.CognitiveServices (Azure AI Foundry)
 
 Ces ressources n'impliquent aucun coût fixe lourd (Cosmos DB est configuré en mode Serverless facturé à la consommation).
+
+---
+Vérifications requises sur le portail Azure (Microsoft Entra ID) pour l'App Registration :
+
+1. Dans le menu "Exposer une API" (Expose an API) : 
+   - Confirmer que l'URI d'ID d'application (Application ID URI) est bien défini sur : api://[CLIENT ID].
+   - Confirmer qu'une étendue (Scope) nommée "access_as_user" est bien présente et activée.
+2. Dans le menu "API autorisées" (API permissions) :
+   - S'assurer que le scope "access_as_user" est bien ajouté.
+   - Point critique : Cliquer sur le bouton "Accorder le consentement d'administrateur" (Grant admin consent) afin de débloquer le jeton pour l'ensemble des utilisateurs.
 
 Merci d'avance pour votre accompagnement.</textarea>
         <button onclick="copyToClipboard('dsi-text', this)" class="absolute top-3 right-3 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-medium text-xs flex items-center gap-1.5 transition">

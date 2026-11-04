@@ -7,6 +7,12 @@ param location string = resourceGroup().location
 @description('Image Docker du conteneur Tour de Contrôle')
 param containerImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 
+@description('Client ID pour Azure AD (MSAL)')
+param entraClientId string = ''
+
+@description('Tenant ID pour Azure AD (MSAL)')
+param entraTenantId string = ''
+
 var uniqueSuffix = uniqueString(resourceGroup().id)
 var cosmosAccountName = 'cosmos-${appName}-${uniqueSuffix}'
 var databaseName = 'TourDeControleDB'
@@ -133,6 +139,14 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = {
             {
               name: 'COSMOS_CONTAINER'
               value: containerName
+            }
+            {
+              name: 'ENTRA_CLIENT_ID'
+              value: entraClientId
+            }
+            {
+              name: 'ENTRA_TENANT_ID'
+              value: entraTenantId
             }
           ]
         }

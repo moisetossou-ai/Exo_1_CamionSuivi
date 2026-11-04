@@ -29,6 +29,20 @@
       "metadata": {
         "description": "Image Docker du conteneur Tour de Contrôle"
       }
+    },
+    "entraClientId": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Client ID pour Azure AD (MSAL)"
+      }
+    },
+    "entraTenantId": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Tenant ID pour Azure AD (MSAL)"
+      }
     }
   },
   "variables": {
@@ -170,6 +184,14 @@
                 {
                   "name": "COSMOS_CONTAINER",
                   "value": "[variables('containerName')]"
+                },
+                {
+                  "name": "ENTRA_CLIENT_ID",
+                  "value": "[parameters('entraClientId')]"
+                },
+                {
+                  "name": "ENTRA_TENANT_ID",
+                  "value": "[parameters('entraTenantId')]"
                 }
               ]
             }
