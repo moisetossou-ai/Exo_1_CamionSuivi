@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   # ===========================================================================
-  # PHASE 1 : QUALITÉ DU CODE & TESTS UNITAIRES (Stratégie Fail-Fast) 
+  # PHASE 1 : QUALITÉ DU CODE & TESTS UNITAIRES (Stratégie Fail-Fast)- 
   # ===========================================================================
   lint-and-unit-tests:
     name: 1. Code Quality & Unit Tests
@@ -142,21 +142,13 @@ jobs:
           
           # 3. Création dynamique Cosmos DB
           COSMOS_NAME="cosmos-tourcontrole-prod-$GITHUB_RUN_ID"
-          az cosmosdb create \
-            --name $COSMOS_NAME \
-            --resource-group rg-tourcontrole-prod \
-            --locations regionName=swedencentral \
-            --capabilities EnableServerless \
-            --default-consistency-level Session
+          az cosmosdb create             --name $COSMOS_NAME             --resource-group rg-tourcontrole-prod             --locations regionName=swedencentral             --capabilities EnableServerless             --default-consistency-level Session
             
           DYN_COSMOS_ENDPOINT=$(az cosmosdb show --name $COSMOS_NAME --resource-group rg-tourcontrole-prod --query documentEndpoint -o tsv)
           DYN_COSMOS_KEY=$(az cosmosdb keys list --name $COSMOS_NAME --resource-group rg-tourcontrole-prod --type keys --query primaryMasterKey -o tsv)
           
           # 4. Création de l'Environnement Container Apps
-          az containerapp env create \
-            --name cae-tourcontrole \
-            --resource-group rg-tourcontrole-prod \
-            --location swedencentral
+          az containerapp env create             --name cae-tourcontrole             --resource-group rg-tourcontrole-prod             --location swedencentral
 
           # 5. Création automatisée de l'App Registration avec Polling
           echo "🔐 Création de l'App Registration..."
@@ -217,22 +209,19 @@ jobs:
           PATCH_SUCCESS=false
 
           while [ $RETRY_COUNT_GRAPH -lt $MAX_RETRIES_GRAPH ]; do
-            if az rest --method PATCH \
-              --uri "https://graph.microsoft.com/v1.0/applications/$APP_OBJECT_ID" \
-              --headers 'Content-Type=application/json' \
-              --body "{
-                \"identifierUris\": [\"api://$CLIENT_ID\"],
-                \"api\": {
-                  \"oauth2PermissionScopes\": [
+            if az rest --method PATCH               --uri "https://graph.microsoft.com/v1.0/applications/$APP_OBJECT_ID"               --headers 'Content-Type=application/json'               --body "{
+                "identifierUris": ["api://$CLIENT_ID"],
+                "api": {
+                  "oauth2PermissionScopes": [
                     {
-                      \"adminConsentDescription\": \"Allow the application to access the API on behalf of the signed-in user.\",
-                      \"adminConsentDisplayName\": \"Access Tour de Controle API\",
-                      \"id\": \"$SCOPE_ID\",
-                      \"isEnabled\": true,
-                      \"type\": \"User\",
-                      \"userConsentDescription\": \"Allow the application to access the API on your behalf.\",
-                      \"userConsentDisplayName\": \"Access API\",
-                      \"value\": \"access_as_user\"
+                      "adminConsentDescription": "Allow the application to access the API on behalf of the signed-in user.",
+                      "adminConsentDisplayName": "Access Tour de Controle API",
+                      "id": "$SCOPE_ID",
+                      "isEnabled": true,
+                      "type": "User",
+                      "userConsentDescription": "Allow the application to access the API on your behalf.",
+                      "userConsentDisplayName": "Access API",
+                      "value": "access_as_user"
                     }
                   ]
                 }
@@ -253,37 +242,13 @@ jobs:
           fi
 
           # 7. Création de la Container App
-          az containerapp create \
-            --name app-tourcontrole \
-            --resource-group rg-tourcontrole-prod \
-            --environment cae-tourcontrole \
-            --image ${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi:${{ github.sha }} \
-            --registry-server ${{ secrets.REGISTRY_LOGIN_SERVER }} \
-            --registry-username ${{ secrets.REGISTRY_USERNAME }} \
-            --registry-password ${{ secrets.REGISTRY_PASSWORD }} \
-            --ingress external \
-            --target-port 8000 \
-            --secrets "azure-openai-api-key=${{ secrets.AZURE_OPENAI_API_KEY }}" "cosmos-key=$DYN_COSMOS_KEY" \
-            --env-vars \
-              COSMOS_ENDPOINT="$DYN_COSMOS_ENDPOINT" \
-              COSMOS_KEY="secretref:cosmos-key" \
-              COSMOS_DATABASE="TourDeControleDB" \
-              COSMOS_CONTAINER="production_state" \
-              AZURE_OPENAI_ENDPOINT="https://oai-tourcontrole-prod-arb-01.openai.azure.com/" \
-              AZURE_OPENAI_DEPLOYMENT_NAME="agent-arbitrage-auditor" \
-              USE_DEFAULT_AZURE_CREDENTIAL="false" \
-              AZURE_OPENAI_API_KEY="secretref:azure-openai-api-key" \
-              ENTRA_CLIENT_ID="$CLIENT_ID" \
-              ENTRA_TENANT_ID="$TENANT_ID"
+          az containerapp create             --name app-tourcontrole             --resource-group rg-tourcontrole-prod             --environment cae-tourcontrole             --image ${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi:${{ github.sha }}             --registry-server ${{ secrets.REGISTRY_LOGIN_SERVER }}             --registry-username ${{ secrets.REGISTRY_USERNAME }}             --registry-password ${{ secrets.REGISTRY_PASSWORD }}             --ingress external             --target-port 8000             --secrets "azure-openai-api-key=${{ secrets.AZURE_OPENAI_API_KEY }}" "cosmos-key=$DYN_COSMOS_KEY"             --env-vars               COSMOS_ENDPOINT="$DYN_COSMOS_ENDPOINT"               COSMOS_KEY="secretref:cosmos-key"               COSMOS_DATABASE="TourDeControleDB"               COSMOS_CONTAINER="production_state"               AZURE_OPENAI_ENDPOINT="https://oai-tourcontrole-prod-arb-01.openai.azure.com/"               AZURE_OPENAI_DEPLOYMENT_NAME="agent-arbitrage-auditor"               USE_DEFAULT_AZURE_CREDENTIAL="false"               AZURE_OPENAI_API_KEY="secretref:azure-openai-api-key"               ENTRA_CLIENT_ID="$CLIENT_ID"               ENTRA_TENANT_ID="$TENANT_ID"
 
           # 8. Récupération de l'URL finale et configuration des Redirect URIs. 
           APP_URL=$(az containerapp show --name app-tourcontrole --resource-group rg-tourcontrole-prod --query properties.configuration.ingress.fqdn -o tsv)
           echo "🔗 Configuration des Redirect URIs pour https://$APP_URL"
           
-          az rest --method PATCH \
-            --uri "https://graph.microsoft.com/v1.0/applications/$APP_OBJECT_ID" \
-            --headers 'Content-Type=application/json' \
-            --body "{\"spa\":{\"redirectUris\":[\"https://$APP_URL\",\"https://$APP_URL/docs\",\"https://$APP_URL/oauth2-redirect\"]}}"
+          az rest --method PATCH             --uri "https://graph.microsoft.com/v1.0/applications/$APP_OBJECT_ID"             --headers 'Content-Type=application/json'             --body "{"spa":{"redirectUris":["https://$APP_URL","https://$APP_URL/docs","https://$APP_URL/oauth2-redirect"]}}"
 
           # 9. Exportation des variables pour le rapport final
           echo "APP_URL=$APP_URL" >> $GITHUB_ENV
@@ -320,13 +285,14 @@ jobs:
             exit 1 
           fi
 
-          echo "🔍 [Contrôle 2/3] Validation de l'exposition du endpoint OIDC (/api/config)..."
-          CONFIG_RESPONSE=$(curl -s https://${{ env.APP_URL }}/api/config)
+          # NOTE: La route /api/auth-config a remplacé /api/config pour les paramètres OIDC
+          echo "🔍 [Contrôle 2/3] Validation de l'exposition du endpoint OIDC (/api/auth-config)..."
+          CONFIG_RESPONSE=$(curl -s https://${{ env.APP_URL }}/api/auth-config)
           
           if echo "$CONFIG_RESPONSE" | grep -q "${{ env.CLIENT_ID }}"; then
              echo "✅ [Contrôle 2/3] CLIENT_ID MSAL dynamiquement injecté au Frontend."
           else
-             echo "❌ [ÉCHEC CRITIQUE] CLIENT_ID manquant ou invalide dans /api/config !"
+             echo "❌ [ÉCHEC CRITIQUE] CLIENT_ID manquant ou invalide dans /api/auth-config !"
              echo "Réponse reçue : $CONFIG_RESPONSE"
              exit 1
           fi
@@ -334,7 +300,7 @@ jobs:
           if echo "$CONFIG_RESPONSE" | grep -q "${{ env.TENANT_ID }}"; then
              echo "✅ [Contrôle 3/3] TENANT_ID MSAL dynamiquement injecté au Frontend."
           else
-             echo "❌ [ÉCHEC CRITIQUE] TENANT_ID manquant ou invalide dans /api/config !"
+             echo "❌ [ÉCHEC CRITIQUE] TENANT_ID manquant ou invalide dans /api/auth-config !"
              echo "Réponse reçue : $CONFIG_RESPONSE"
              exit 1
           fi
