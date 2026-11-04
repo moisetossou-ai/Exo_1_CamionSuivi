@@ -14,7 +14,60 @@ import { initAuth, handleAuthAction, loadRbacUsersFromApi, assignRole, revokeRol
 import { initRules } from './rules.js';
 
 // ==========================================
-// 1. ÉVÉNEMENTS GLOBAUX & INITIALISATION
+// 1. SÉCURITÉ DE L'INTERFACE (RENDU CONDITIONNEL)
+// ==========================================
+export function updateMenuVisibility(isAuthenticated) {
+    state.isAuthenticated = isAuthenticated;
+    
+    const restrictedTabs = [
+        'tab-hitl-btn',
+        'tab-history-btn',
+        'tab-fleet-manager-btn',
+        'tab-rules-btn',
+        'tab-usage-btn',
+        'tab-admin-roles-btn'
+    ];
+    
+    const restrictedViews = [
+        'view-hitl',
+        'view-history',
+        'view-fleet-manager',
+        'view-rules',
+        'view-usage',
+        'view-admin-roles'
+    ];
+
+    // 1. Masquer ou afficher les boutons du menu latéral
+    restrictedTabs.forEach(tabId => {
+        const tab = document.getElementById(tabId);
+        if (tab) {
+            if (isAuthenticated) {
+                tab.classList.remove('hidden');
+            } else {
+                tab.classList.add('hidden');
+            }
+        }
+    });
+
+    // 2. Sécurité des vues : redirection vers le Dashboard si l'utilisateur 
+    // déconnecté se trouvait sur une page restreinte
+    if (!isAuthenticated) {
+        let onRestrictedView = false;
+        restrictedViews.forEach(viewId => {
+            const view = document.getElementById(viewId);
+            if (view && !view.classList.contains('hidden')) {
+                onRestrictedView = true;
+            }
+        });
+        if (onRestrictedView) {
+            switchTab('dashboard'); 
+        }
+    }
+}
+window.updateMenuVisibility = updateMenuVisibility;
+
+// ==========================================
+// 2. ÉVÉNEMENTS GLOBAUX & INITIALISATION
 // ==========================================
 document.addEventListener('brandingLoaded', loadCompanyBranding);
 document.addEventListener('renderAdminUsers', renderAdminUsers);
@@ -28,6 +81,9 @@ document.addEventListener('truckFocused', (e) => {
 });
 
 window.addEventListener('DOMContentLoaded', async () => {
+  // Verrouillage immédiat de l'interface en mode invité avant le chargement MSAL
+  updateMenuVisibility(false);
+  
   setupEventListeners();
   loadCompanyBranding();
   initRules();
@@ -38,7 +94,6 @@ window.addEventListener('DOMContentLoaded', async () => {
   connectWebSocket();
   initSpeechRecognition();
 
-  // Initialisation du timer d'épuration du vumètre (redescente fluide vers 0 quand le flux stoppe)
   initThroughputMonitor();
 
   try {
@@ -74,7 +129,6 @@ function updateThroughputUI(eventsPerMin) {
   const barEl = document.getElementById('stream-meter-bar');
   const dotEl = document.getElementById('stream-pulse-dot');
 
-  // Affiche au moins le nombre brut de trames reçues si le débit extrapolable est faible
   const displayVal = Math.max(0, eventsPerMin);
 
   if (countEl) {
@@ -82,7 +136,6 @@ function updateThroughputUI(eventsPerMin) {
   }
 
   if (barEl) {
-    // Échelle calibrée pour le simulateur (20 trames/min = 100%)
     const maxGauge = 20; 
     const percentage = Math.min(100, Math.max(displayVal > 0 ? 15 : 0, Math.round((displayVal / maxGauge) * 100)));
     barEl.style.width = `${percentage}%`;
@@ -606,7 +659,6 @@ function connectWebSocket() {
 }
 
 function processIncomingFabricEvent(data) {
-  // Enregistrement immédiat dans le buffer glissant de 60s pour le vumètre
   const eventEpoch = data.epoch_ms || Date.now();
   if (typeof state.recordStreamEvent === 'function') {
     const currentRate = state.recordStreamEvent(eventEpoch);
@@ -659,7 +711,6 @@ function processIncomingFabricEvent(data) {
     const existingIdx = state.pendingArbitrations.findIndex(p => p.truck_id === data.truck_id);
     if (existingIdx !== -1) state.pendingArbitrations.splice(existingIdx, 1);
     
-    // Insertion avec limite de taille via l'instance state
     state.pushWithLimit(state.pendingArbitrations, data, 500); 
     populateHitlTruckDropdown(); renderArbitrageQueue(); updateHitlTruckMarker(data);
     addLog("warn", `[ESCALADE] ${truck.id} [${truck.license_plate}] (P${truck.priority}) : ${data.decision || "Intervention requise."}`);
@@ -674,7 +725,6 @@ async function resolveArbitrage(idx, action, skipRender = false) {
 
   const choice = action === 'valider' ? 'approve' : 'postpone';
   
-  // Insertion avec rotation mémoire pour l'historique résolu
   state.pushWithLimit(state.resolvedHistory, {
     id: item.id || Date.now().toString(), truck_id: item.truck_id, license_plate: item.license_plate || "XX-000-XX",
     driver_token: item.driver_token || "DRV-OVR", delay: item.delay, cost: item.cost, choice: choice, decision: item.decision,
@@ -774,6 +824,12 @@ function rebuildFleetFromHistory() {
 // 6. GESTION DES VUES ET FILTRES (Moteur de rendu UI)
 // ==========================================
 function switchTab(tab) {
+  // Vérification de sécurité des vues (URL directe ou manipulation DOM)
+  const restrictedTabsList = ['hitl', 'history', 'fleet-manager', 'rules', 'usage', 'admin-roles'];
+  if (!state.isAuthenticated && restrictedTabsList.includes(tab)) {
+      return showNotification("Accès refusé : Veuillez vous connecter avec Entra ID.", "error");
+  }
+
   if (tab === 'admin-roles' && !state.userRoles.some(r => r === "Admin.All" || r === "Fleet.Admin.All")) {
     return showNotification("Accès refusé : Privilèges Administrateur requis.", "error");
   }
@@ -1530,7 +1586,6 @@ async function sendCustomTruckEvent(event) {
 
     let tokenResponse;
     try {
-      // NOUVEAU : Récupération dynamique du Client ID depuis la config MSAL
       const dynamicClientId = state.msalInstance.config.auth.clientId;
       const dynamicScope = `api://${dynamicClientId}/access_as_user`;
 

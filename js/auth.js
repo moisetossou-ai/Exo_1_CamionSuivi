@@ -7,13 +7,10 @@ async function getAuthToken() {
     if (!state.msalInstance || !state.currentUser) return null;
     try {
         const clientId = state.msalInstance.config.auth.clientId;
-        // CORRECTION : On demande le scope personnalisé que nous avons créé dans l'App Registration
         const tokenResponse = await state.msalInstance.acquireTokenSilent({
             scopes: [`api://${clientId}/access_as_user`],
             account: state.currentUser
         });
-        // CORRECTION CRITIQUE : On force l'utilisation de l'Access Token (conçu pour l'API)
-        // L'ID Token a pour audience le Frontend, ce qui provoque le 401 sur le Backend.
         return tokenResponse.accessToken;
     } catch(e) {
         console.warn("Acquisition de jeton silencieuse échouée", e);
@@ -44,7 +41,6 @@ export async function initAuth() {
     const response = await fetch('/api/auth-config');
     if (response.ok) {
         authConfig = await response.json();
-        console.log("✅ Configuration Entra ID reçue :", authConfig);
     } else {
         console.error("❌ L'API /api/auth-config a renvoyé une erreur:", response.status);
     }
@@ -54,6 +50,9 @@ export async function initAuth() {
 
   if (!authConfig || !authConfig.clientId) {
       console.error("❌ Configuration Entra ID dynamique manquante. Impossible d'initialiser MSAL.");
+      if (typeof window.updateMenuVisibility === 'function') {
+          window.updateMenuVisibility(false);
+      }
       updateUserUI();
       return; 
   }
@@ -81,6 +80,10 @@ export async function initAuth() {
       state.msalInstance.setActiveAccount(state.currentUser);
       
       await triggerBackendBootstrap();
+      
+      if (typeof window.updateMenuVisibility === 'function') {
+          window.updateMenuVisibility(true);
+      }
       showNotification(`Bienvenue, ${state.currentUser.name || state.currentUser.username}`, "success");
     } else {
       const active = state.msalInstance.getActiveAccount();
@@ -89,10 +92,21 @@ export async function initAuth() {
       if (state.currentUser) {
           state.msalInstance.setActiveAccount(state.currentUser);
           await triggerBackendBootstrap();
+          
+          if (typeof window.updateMenuVisibility === 'function') {
+              window.updateMenuVisibility(true);
+          }
+      } else {
+          if (typeof window.updateMenuVisibility === 'function') {
+              window.updateMenuVisibility(false);
+          }
       }
     }
   } catch (e) { 
     console.error("❌ Erreur lors de l'initialisation de MSAL :", e); 
+    if (typeof window.updateMenuVisibility === 'function') {
+        window.updateMenuVisibility(false);
+    }
   }
   
   updateUserUI();
@@ -125,6 +139,11 @@ export async function handleAuthAction() {
     }
     state.currentUser = null;
     state.userRoles = [];
+    
+    if (typeof window.updateMenuVisibility === 'function') {
+        window.updateMenuVisibility(false);
+    }
+    
     updateUserUI();
     
     const dashBtn = document.querySelector('.nav-tab-btn[data-target="dashboard"]');
@@ -135,13 +154,17 @@ export async function handleAuthAction() {
   if (typeof msal !== "undefined" && state.msalInstance) {
     try {
       const clientId = state.msalInstance.config.auth.clientId;
-      // CORRECTION : On demande le scope personnalisé que nous avons créé dans l'App Registration
       const loginResponse = await state.msalInstance.loginPopup({ scopes: [`api://${clientId}/access_as_user`], prompt: "select_account" });
       
       if (loginResponse && loginResponse.account) {
           state.currentUser = loginResponse.account;
           state.msalInstance.setActiveAccount(state.currentUser);
           await triggerBackendBootstrap();
+          
+          if (typeof window.updateMenuVisibility === 'function') {
+              window.updateMenuVisibility(true);
+          }
+          
           updateUserUI();
           showNotification(`Bienvenue, ${state.currentUser.name || state.currentUser.username}`, "success");
       }
@@ -231,14 +254,16 @@ export function applyRoleRestrictions() {
       if (el) el.style.display = condition ? "flex" : "none"; 
   };
   
-  setDisp('tab-admin-roles-btn', isSuperAdmin);
-  setDisp('tab-hitl-btn', isSuperAdmin || isManager || isApprover || !state.currentUser);
-  setDisp('tab-history-btn', isSuperAdmin || isManager || isFinops || !state.currentUser);
-  setDisp('tab-usage-btn', isSuperAdmin || isManager || isFinops || !state.currentUser);
-  setDisp('tab-fleet-manager-btn', isSuperAdmin || isManager || !state.currentUser);
-  setDisp('tab-simulator-btn', isSuperAdmin || isManager || !state.currentUser);
-  setDisp('tab-fullscreen-map-btn', isSuperAdmin || isManager || !state.currentUser);
-  setDisp('tab-rules-btn', isSuperAdmin || isManager || isFinops || !state.currentUser);
+  if (state.currentUser) {
+      setDisp('tab-admin-roles-btn', isSuperAdmin);
+      setDisp('tab-hitl-btn', isSuperAdmin || isManager || isApprover);
+      setDisp('tab-history-btn', isSuperAdmin || isManager || isFinops);
+      setDisp('tab-usage-btn', isSuperAdmin || isManager || isFinops);
+      setDisp('tab-fleet-manager-btn', isSuperAdmin || isManager);
+      setDisp('tab-simulator-btn', isSuperAdmin || isManager);
+      setDisp('tab-fullscreen-map-btn', isSuperAdmin || isManager);
+      setDisp('tab-rules-btn', isSuperAdmin || isManager || isFinops);
+  }
 
   const wsBlock = document.getElementById('websocket-admin-block');
   if (wsBlock) {
