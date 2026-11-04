@@ -2,10 +2,27 @@
 import { state } from './state.js';
 import { showNotification, formatRoleLabel } from './utils.js';
 
+// Helper pour récupérer le bon jeton d'API (ID Token valide pour notre backend)
+async function getAuthToken() {
+    if (!state.msalInstance || !state.currentUser) return null;
+    try {
+        const clientId = state.msalInstance.config.auth.clientId;
+        // On demande le clientId comme scope pour récupérer un idToken valide pour notre backend
+        const tokenResponse = await state.msalInstance.acquireTokenSilent({
+            scopes: [clientId],
+            account: state.currentUser
+        });
+        // L'idToken possède la bonne 'audience' pour notre API (contrairement au accessToken User.Read)
+        return tokenResponse.idToken || tokenResponse.accessToken;
+    } catch(e) {
+        console.warn("Acquisition de jeton silencieuse échouée", e);
+        return null;
+    }
+}
+
 export async function initAuth() {
   if (typeof msal === "undefined") return console.warn("MSAL non chargé.");
   
-  // 1. Récupération de la configuration visuelle (Branding)
   try {
     const res = await fetch('/api/config');
     if (res.ok) {
@@ -18,7 +35,6 @@ export async function initAuth() {
     console.warn("Impossible de charger la configuration visuelle."); 
   }
   
-  // 2. Récupération de la configuration dynamique d'authentification (Entra ID)
   let authConfig = null;
   try {
     const response = await fetch('/api/auth-config');
@@ -26,12 +42,11 @@ export async function initAuth() {
         authConfig = await response.json();
     }
   } catch (err) {
-    console.error("Erreur réseau lors de la récupération de la configuration Entra ID :", err);
+    console.error("Erreur réseau :", err);
   }
 
-  // Sécurité : on arrête l'initialisation si l'API ne renvoie pas les bons identifiants
   if (!authConfig || !authConfig.clientId) {
-      console.warn("Configuration Entra ID dynamique manquante, vérifiez le backend.");
+      console.warn("Configuration Entra ID manquante.");
       updateUserUI();
       return; 
   }
@@ -40,7 +55,6 @@ export async function initAuth() {
   if (el) el.innerText = authConfig.clientId;
 
   try {
-    // 3. Initialisation de MSAL avec les paramètres dynamiques du conteneur
     state.msalInstance = new msal.PublicClientApplication({
       auth: { 
           clientId: authConfig.clientId, 
@@ -51,15 +65,12 @@ export async function initAuth() {
     });
     await state.msalInstance.initialize();
 
-    // MSAL gère ici le retour après la redirection Microsoft
     const redirectResponse = await state.msalInstance.handleRedirectPromise().catch(console.error);
     if (redirectResponse && redirectResponse.account) {
       state.currentUser = redirectResponse.account;
       state.msalInstance.setActiveAccount(state.currentUser);
       
-      // DECLENCHEMENT DU BOOTSTRAP BACKEND
       await triggerBackendBootstrap();
-      
       showNotification(`Bienvenue, ${state.currentUser.name || state.currentUser.username}`, "success");
     } else {
       const active = state.msalInstance.getActiveAccount();
@@ -67,7 +78,6 @@ export async function initAuth() {
       state.currentUser = active || (accounts.length > 0 ? accounts[accounts.length - 1] : null);
       if (state.currentUser) {
           state.msalInstance.setActiveAccount(state.currentUser);
-          // S'assurer que le bootstrap est appelé même si la session était déjà active
           await triggerBackendBootstrap();
       }
     }
@@ -78,21 +88,16 @@ export async function initAuth() {
   updateUserUI();
 }
 
-// Fonction ajoutée pour forcer l'appel backend et récupérer les rôles à jour
 async function triggerBackendBootstrap() {
     try {
-        const tokenResponse = await state.msalInstance.acquireTokenSilent({
-            scopes: ["User.Read"],
-            account: state.currentUser
-        });
+        const token = await getAuthToken();
+        if (!token) return;
         
-        // Appel d'une route protégée pour déclencher verify_azure_token côté serveur
         const res = await fetch('/api/admin/roles', {
-            headers: { 'Authorization': `Bearer ${tokenResponse.accessToken}` }
+            headers: { 'Authorization': `Bearer ${token}` }
         });
         
         if (res.ok) {
-            // Mise à jour de la liste des utilisateurs autorisés pour refléter le bootstrap potentiel
             state.adminAuthorizedUsers = await res.json();
             document.dispatchEvent(new Event('renderAdminUsers'));
         }
@@ -104,7 +109,6 @@ async function triggerBackendBootstrap() {
 export async function handleAuthAction() {
   if (state.currentUser) {
     if (state.msalInstance) {
-        // Utilisation de logoutRedirect au lieu de logoutPopup
         await state.msalInstance.logoutRedirect({ account: state.currentUser }).catch(() => {});
         return;
     }
@@ -113,7 +117,6 @@ export async function handleAuthAction() {
     state.userRoles = [];
     updateUserUI();
     
-    // Forcer le retour sur le tableau de bord à la déconnexion
     const dashBtn = document.querySelector('.nav-tab-btn[data-target="dashboard"]');
     if(dashBtn) dashBtn.click();
     return;
@@ -121,8 +124,8 @@ export async function handleAuthAction() {
   
   if (typeof msal !== "undefined" && state.msalInstance) {
     try {
-      // Utilisation de loginRedirect au lieu de loginPopup
-      await state.msalInstance.loginRedirect({ scopes: ["User.Read"], prompt: "select_account" });
+      const clientId = state.msalInstance.config.auth.clientId;
+      await state.msalInstance.loginRedirect({ scopes: [clientId], prompt: "select_account" });
       return;
     } catch (err) { console.error(err); }
   }
@@ -150,20 +153,24 @@ export function updateUserUI() {
     return;
   }
 
-  const userEmail = (state.currentUser.username || state.currentUser.email || "").toLowerCase();
-  const claimsRoles = (state.currentUser.idTokenClaims || {}).roles || [];
-  const dbUser = state.adminAuthorizedUsers.find(u => u.identifier.toLowerCase() === userEmail);
+  const claims = state.currentUser.idTokenClaims || {};
+  const claimsRoles = claims.roles || [];
+  
+  // CORRECTION : Extraction identique à security.py pour un matching parfait
+  const userId = (claims.preferred_username || claims.upn || claims.email || claims.name || claims.sub || state.currentUser.username || "").toLowerCase();
+  
+  const dbUser = (state.adminAuthorizedUsers || []).find(u => u.identifier && u.identifier.toLowerCase() === userId);
 
   if (claimsRoles.length > 0) state.userRoles = claimsRoles;
   else if (dbUser && dbUser.roles && dbUser.roles.length > 0) state.userRoles = dbUser.roles;
   else state.userRoles = ["Invité - Accès Restreint"];
 
-  if (nameEl) nameEl.innerText = state.currentUser.name || userEmail;
+  if (nameEl) nameEl.innerText = state.currentUser.name || userId;
   if (badgeEl) badgeEl.innerText = formatRoleLabel(state.userRoles[0]);
   if (btnEl) { btnEl.innerText = "Déconnexion"; btnEl.className = "px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold transition shadow-sm cursor-pointer"; }
 
   if (adminNameEl) adminNameEl.innerText = state.currentUser.name || "Utilisateur Azure";
-  if (adminEmailEl) adminEmailEl.innerText = userEmail;
+  if (adminEmailEl) adminEmailEl.innerText = userId;
 
   const adminRoles = document.getElementById('admin-session-roles');
   if (adminRoles) adminRoles.innerHTML = state.userRoles.map(r => `<span class="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-bold">${formatRoleLabel(r)}</span>`).join('');
@@ -219,7 +226,10 @@ export function applyRoleRestrictions() {
 
 export async function loadRbacUsersFromApi() {
   try {
-    const res = await fetch('/api/admin/roles');
+    const token = await getAuthToken();
+    const res = await fetch('/api/admin/roles', {
+        headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+    });
     if (res.ok) {
       state.adminAuthorizedUsers = await res.json();
       document.dispatchEvent(new Event('renderAdminUsers'));
@@ -231,9 +241,13 @@ export async function assignRole(type, identifier, role) {
   if (!identifier) return showNotification(type === "GROUP" ? "Saisis un nom de groupe valide." : "Saisis une adresse email valide.", "error");
 
   try {
+    const token = await getAuthToken();
     const res = await fetch('/api/admin/roles', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+      },
       body: JSON.stringify({ identifier, entity_type: type, role })
     });
     if (res.ok) {
@@ -246,11 +260,16 @@ export async function assignRole(type, identifier, role) {
 
 export async function revokeRole(identifierToRevoke) {
   if (!identifierToRevoke) return;
-  const activeEmail = (state.currentUser && (state.currentUser.username || state.currentUser.email || "")).toLowerCase();
+  const claims = state.currentUser.idTokenClaims || {};
+  const activeEmail = (claims.preferred_username || claims.upn || claims.email || claims.name || claims.sub || state.currentUser.username || "").toLowerCase();
   if (activeEmail && activeEmail === identifierToRevoke.toLowerCase()) return showNotification("Action impossible : vous ne pouvez pas révoquer votre propre compte actif.", "error");
 
   try {
-    const res = await fetch(`/api/admin/roles/${encodeURIComponent(identifierToRevoke)}`, { method: 'DELETE' });
+    const token = await getAuthToken();
+    const res = await fetch(`/api/admin/roles/${encodeURIComponent(identifierToRevoke)}`, { 
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${token}` }
+    });
     if (res.ok) {
       showNotification(`Accès révoqués pour ${identifierToRevoke}.`, "success");
       await loadRbacUsersFromApi();
