@@ -37,12 +37,58 @@ Write-Host "`n==================================================================
 Write-Host " [2/4] CREATION DU SERVICE PRINCIPAL (IDENTITE GITHUB ACTIONS)" -ForegroundColor Cyan
 Write-Host "==========================================================================" -ForegroundColor Cyan
 
+# Création 100% automatisée de l'App Registration pour la CI/CD
 $spName = "GitHub-TourControle-Deploy"
+Write-Host "Creation de l'App Registration CI/CD..."
+$APP_ID = az ad app create --display-name $spName --query appId -o tsv
 
-Write-Host "Generation du SPN avec droits 'Contributor' sur la souscription cible..." -ForegroundColor Yellow
-$spAuthJson = az ad sp create-for-rbac --name $spName --role contributor --scopes "/subscriptions/$subId/resourceGroups/$ResourceGroupName" --json-auth
+# Boucle de résilience pour l'instanciation du Service Principal (jusqu'à 4 minutes)
+$maxAttempts = 24
+$attempt = 1
+$ASSIGNEE_OBJECT_ID = $null
 
-Write-Host "[OK] Service Principal genere." -ForegroundColor Green
+Write-Host "Instanciation du Service Principal (avec gestion du délai de réplication étendu)..." -ForegroundColor Yellow
+
+while ($attempt -le $maxAttempts) {
+    Write-Host "En attente de la réplication globale Entra ID (Tentative $attempt/$maxAttempts)..." -ForegroundColor Gray
+    
+    # On tente de créer le SP. On masque les erreurs normales de réplication (2>$null)
+    $ASSIGNEE_OBJECT_ID = az ad sp create --id $APP_ID --query id -o tsv 2>$null
+    
+    if ($ASSIGNEE_OBJECT_ID) {
+        Write-Host "✔ Service Principal genere automatiquement avec succes !" -ForegroundColor Green
+        break
+    }
+    
+    Start-Sleep -Seconds 10
+    $attempt++
+}
+
+if (-not $ASSIGNEE_OBJECT_ID) {
+    Write-Error "CRITICAL ERROR : Impossible de creer le Service Principal apres $($maxAttempts * 10) secondes. Les serveurs Microsoft sont anormalement lents."
+    exit 1
+}
+
+Write-Host "Attribution automatique des droits RBAC..."
+Start-Sleep -Seconds 15 # Pause de sécurité post-création
+az role assignment create --role contributor --subscription $subId --assignee-object-id $ASSIGNEE_OBJECT_ID --assignee-principal-type ServicePrincipal --scope "/subscriptions/$subId/resourceGroups/$ResourceGroupName"
+
+# Génération du JSON d'authentification pour GitHub
+Write-Host "Generation du mot de passe pour le Service Principal..."
+$spPassword = az ad app credential reset --id $APP_ID --append --query password -o tsv
+$tenantId = az account show --query tenantId -o tsv
+
+$spAuthJson = @"
+{
+  "clientId": "$APP_ID",
+  "clientSecret": "$spPassword",
+  "subscriptionId": "$subId",
+  "tenantId": "$tenantId"
+}
+"@
+
+Write-Host "[OK] Service Principal configure et identifiants generes." -ForegroundColor Green
+
 
 Write-Host "`n==========================================================================" -ForegroundColor Cyan
 Write-Host " [3/4] INJECTION DES SECRETS DANS GITHUB (via GH CLI)" -ForegroundColor Cyan
@@ -124,7 +170,7 @@ $yamlContent | Set-Content -Path $workflowPath -Encoding UTF8
 Write-Host "Commit et Push vers GitHub pour declencher l'action..." -ForegroundColor Yellow
 Set-Location (Split-Path $PSScriptRoot -Parent)
 git add .github/workflows/deploy.yml
-git commit -m "ci: automatisation complete (fix multi-subscription et az containerapp update)"
+git commit -m "ci: automatisation complete avec resilience SPN Entra ID"
 git push origin main
 
 Write-Host "`n==========================================================================" -ForegroundColor Green
