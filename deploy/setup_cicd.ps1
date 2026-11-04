@@ -110,7 +110,7 @@ $spAuthJson | gh secret set AZURE_CREDENTIALS
 Write-Host "[OK] Secrets injectes avec succes dans GitHub." -ForegroundColor Green
 
 Write-Host "`n==========================================================================" -ForegroundColor Cyan
-Write-Host " [4/4] GENERATION DU WORKFLOW ET DECLENCHEMENT DU DEPLOIEMENT" -ForegroundColor Cyan
+Write-Host " [4/4] GENERATION DU WORKFLOW ET DECLENCHEMENT DU DEPLOIEMENT " -ForegroundColor Cyan
 Write-Host "==========================================================================" -ForegroundColor Cyan
 
 $githubDir = Join-Path (Split-Path $PSScriptRoot -Parent) ".github\workflows"
