@@ -190,7 +190,7 @@ export function updateUserUI() {
   if (btnEl) { btnEl.innerText = "Déconnexion"; btnEl.className = "px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold transition shadow-sm cursor-pointer"; }
 
   if (adminNameEl) adminNameEl.innerText = state.currentUser.name || "Utilisateur Azure";
-  if (adminEmailEl) adminEmailEl.innerText = userEmail;
+  if (adminEmailEl) adminEmailEl.innerText = userId;
 
   const adminRoles = document.getElementById('admin-session-roles');
   if (adminRoles) adminRoles.innerHTML = state.userRoles.map(r => `<span class="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-bold">${formatRoleLabel(r)}</span>`).join('');
