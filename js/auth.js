@@ -109,10 +109,8 @@ async function triggerBackendBootstrap() {
 export async function handleAuthAction() {
   if (state.currentUser) {
     if (state.msalInstance) {
-        await state.msalInstance.logoutRedirect({ account: state.currentUser }).catch(() => {});
-        return;
+        await state.msalInstance.logoutPopup({ account: state.currentUser }).catch(() => {});
     }
-    
     state.currentUser = null;
     state.userRoles = [];
     updateUserUI();
@@ -125,12 +123,24 @@ export async function handleAuthAction() {
   if (typeof msal !== "undefined" && state.msalInstance) {
     try {
       const clientId = state.msalInstance.config.auth.clientId;
-      await state.msalInstance.loginRedirect({ scopes: [clientId], prompt: "select_account" });
+      // On passe en mode Popup pour éviter la perte de contexte au rechargement de la page
+      const loginResponse = await state.msalInstance.loginPopup({ scopes: [clientId], prompt: "select_account" });
+      
+      if (loginResponse && loginResponse.account) {
+          state.currentUser = loginResponse.account;
+          state.msalInstance.setActiveAccount(state.currentUser);
+          await triggerBackendBootstrap();
+          updateUserUI();
+          showNotification(`Bienvenue, ${state.currentUser.name || state.currentUser.username}`, "success");
+      }
       return;
-    } catch (err) { console.error(err); }
+    } catch (err) { 
+        console.error("Erreur MSAL Popup :", err); 
+        showNotification("Erreur de connexion (Vérifiez que les popups sont autorisées).", "error");
+    }
   }
 
-  showNotification("Erreur de connexion MSAL. Veuillez réessayer.", "error");
+  showNotification("Erreur d'initialisation MSAL.", "error");
 }
 
 export function updateUserUI() {
