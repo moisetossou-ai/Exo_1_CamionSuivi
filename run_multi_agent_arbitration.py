@@ -29,6 +29,22 @@ tools = [calculer_itineraire_camion]
 tool_node = ToolNode(tools)
 
 
+def calculate_sla_penalty(priority: int, delay_minutes: int) -> float:
+    """Calcule la pénalité stricte selon la matrice définie dans le Frontend."""
+    rules = {
+        3: {"tolerance": 0, "pen_per_min": 15.0, "fixed": 500.0},
+        2: {"tolerance": 30, "pen_per_min": 5.0, "fixed": 150.0},
+        1: {"tolerance": 120, "pen_per_min": 1.5, "fixed": 50.0}
+    }
+    
+    rule = rules.get(priority, rules[1])
+    billable_delay = max(0, delay_minutes - rule["tolerance"])
+    
+    if billable_delay > 0:
+        return rule["fixed"] + (billable_delay * rule["pen_per_min"])
+    return 0.0
+
+
 # ==========================================
 # 2. DÉFINITION DU STATE (CONTEXTE MÉMOIRE)
 # ==========================================
@@ -41,6 +57,8 @@ class AgentState(TypedDict):
     incident_reason: str
     driver_voice_transcript: str
     warehouse_text_note: str
+    current_gps_coords: str
+    calculated_penalty_eur: float  # Nouvelle variable stockant le calcul strict
     rse_status: Any
     dock_status: Any
     logistics_analysis: str
@@ -128,19 +146,26 @@ def financial_supervisor(state: AgentState):
     log_analysis = state.get("logistics_analysis", "Analyse logistique inconnue.")
     rse_analysis = state.get("rse_analysis", "Analyse RSE inconnue.")
     
-    prompt = f"""Tu es le Superviseur Financier. Voici les rapports de tes deux agents :
-    - Rapport Logistique : "{log_analysis}"
-    - Rapport RSE (Temps de Repos) : "{rse_analysis}"
+    penalty = state.get("calculated_penalty_eur", 0.0)
+    warehouse_note = state.get("warehouse_text_note", "Aucune consigne.")
     
-    Règles d'escalade strictes :
-    - Si Retard > 60 min, OU si le Rapport RSE alerte sur une infraction au temps de conduite, tu DOIS exiger un arbitrage humain (requires_hitl: true).
-    - Sinon, gère automatiquement (requires_hitl: false).
-    - Estime un surcoût en euros (effective_cost_eur) lié au retard.
+    prompt = f"""Tu es l'Agent Superviseur Financier.
+    Le retard déclaré est de {state['delay_minutes']} minutes pour une livraison de priorité P{state.get('priority', 3)}.
+    
+    Le moteur de règles SLA a calculé une pénalité contractuelle EXACTE de {penalty} € pour le dépôt {state['warehouse_id']}.
+    Information en direct du quai : "{warehouse_note}"
+    
+    Rapport Logistique : "{log_analysis}"
+    Rapport RSE (Temps de Repos) : "{rse_analysis}"
+    
+    Ta mission : 
+    1. Valide ce surcoût exact. Ne l'invente pas (utilise la valeur calculée : {penalty}).
+    2. Règle métier stricte : Si ce surcoût strict dépasse le seuil critique de 300 €, OU si l'alerte RSE est critique, l'autonomie est suspendue. Tu dois imposer l'escalade (requires_hitl = true) et expliquer financièrement pourquoi.
     
     Réponds UNIQUEMENT avec un objet JSON valide contenant :
-    "final_decision" (chaîne expliquant l'action recommandée en te basant sur les 2 rapports),
+    "final_decision" (chaîne expliquant l'action recommandée),
     "requires_hitl" (booléen),
-    "effective_cost_eur" (nombre)."""
+    "effective_cost_eur" (nombre, ici : {penalty})."""
 
     response = llm.invoke([HumanMessage(content=prompt)])
     
@@ -240,6 +265,12 @@ def run_arbitration(data: dict[str, Any] | None = None) -> dict[str, Any]:
         "incident_reason": data.get("incident_reason") or data.get("IncidentReason", "Trafic nominal"),
         "driver_voice_transcript": data.get("driver_voice_transcript", ""),
         "warehouse_text_note": data.get("warehouse_text_note", ""),
+        "current_gps_coords": data.get("current_gps_coords", "0,0"),
+        "calculated_penalty_eur": calculate_sla_penalty(
+            int(data.get("priority") or data.get("Priority", 3)),
+            int(data.get("delay_minutes") or data.get("DelayMinutes", 0))
+        ),
+        "priority": int(data.get("priority") or data.get("Priority", 3)),
         "rse_status": None,
         "dock_status": None,
         "logistics_analysis": "",
