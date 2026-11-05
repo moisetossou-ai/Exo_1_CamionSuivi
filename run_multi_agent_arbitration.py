@@ -26,7 +26,7 @@ def calculer_itineraire_camion(origine: str, destination: str) -> str:
     # Dans la version finale Zero Trust, on utilisera azure-identity (DefaultAzureCredential)
     # pour interroger Azure Maps sans aucune clé API dans le code.
     # Pour l'instant, on simule le retour de l'API pour valider l'orchestration LangGraph :
-    return f"Distance calculée via Azure Maps : 42 km restants. ETA estimé : 45 minutes selon trafic."
+    return "Distance calculée via Azure Maps : 42 km restants. ETA estimé : 45 minutes selon trafic."
 
 tools = [calculer_itineraire_camion]
 tool_node = ToolNode(tools)
