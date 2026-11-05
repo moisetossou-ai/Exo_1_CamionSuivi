@@ -1568,11 +1568,14 @@ async function sendCustomTruckEvent(event) {
     driver_token: document.getElementById('sim-driver-token')?.value || "DRV-999",
     axis: document.getElementById('sim-axis')?.value || "A1",
     destination: document.getElementById('sim-destination')?.value || "STANDARD_WH",
+    warehouse_id: document.getElementById('sim-destination')?.value || "STANDARD_WH",
     priority: parseInt(document.getElementById('sim-priority')?.value, 10) || 3,
     cargo_type: document.getElementById('sim-cargo')?.value || "Fret",
     delay_minutes: parseInt(document.getElementById('sim-delay')?.value, 10) || 45,
     incident_reason: incidentText,
     driver_voice_transcript: voiceText,
+    warehouse_text_note: document.getElementById('sim-warehouse-note')?.value || "",
+    current_gps_coords: document.getElementById('sim-gps-coords')?.value || "48.8566,2.3522",
   };
 
   try {
