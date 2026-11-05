@@ -38,5 +38,5 @@ ruff>=0.8.0
 kokoro-onnx>=0.6.1
 soundfile>=0.13.0
 
-azure-identity>=1.15.0
+# --- Azure Maps ---
 azure-maps-routing>=1.0.0b1
