@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     Automatisation 100% Zero-Touch de l infrastructure CI/CD.
-    IDEMPOTENT : Gere parfaitement les relances sans crasher.
+    IDEMPOTENT : CREE LE GROUPE DE RESSOURCES SI MANQUANT.
 #>
 
 $ErrorActionPreference = "Stop"
@@ -14,13 +14,16 @@ Write-Host "====================================================================
 Write-Host " [1/3] PREPARATION ET CREATION DU REGISTRE DE CONTENEURS (ACR)" -ForegroundColor Cyan
 Write-Host "==========================================================================" -ForegroundColor Cyan
 
-$rgId = az group show --name $ResourceGroupName --query id -o tsv 2>$null
-if ($rgId) {
-    $subId = ($rgId -split '/')[2]
-    az account set --subscription $subId
-    Write-Host "[INFO] Souscription alignee sur le groupe de ressources : $subId" -ForegroundColor Gray
+$subId = az account show --query id -o tsv
+
+Write-Host "Verification du groupe de ressources '$ResourceGroupName'..." -ForegroundColor Gray
+$rgExists = az group exists --name $ResourceGroupName
+if ($rgExists -match "false") {
+    Write-Host "Creation automatique du groupe de ressources..." -ForegroundColor Yellow
+    az group create --name $ResourceGroupName --location $Location --output none
+    Write-Host "Groupe de ressources cree avec succes." -ForegroundColor Green
 } else {
-    $subId = az account show --query id -o tsv
+    Write-Host "Groupe de ressources existant trouve." -ForegroundColor Green
 }
 
 Write-Host "Verification du fournisseur Microsoft.ContainerRegistry..." -ForegroundColor Gray
@@ -63,7 +66,6 @@ if (-not $APP_ID) {
 }
 
 Write-Host "Verification du Service Principal..." -ForegroundColor Gray
-# FIX : Retrait de l'argument --show-mine false qui faisait planter Azure CLI
 $ASSIGNEE_OBJECT_ID = az ad sp list --all --filter "appId eq '$APP_ID'" --query "[0].id" -o tsv
 
 if (-not $ASSIGNEE_OBJECT_ID) {
