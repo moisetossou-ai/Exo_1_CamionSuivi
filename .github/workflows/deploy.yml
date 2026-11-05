@@ -392,15 +392,21 @@ jobs:
           echo "🤖 Provisionnement Azure OpenAI ($OAI_NAME)..."
           az cognitiveservices account create -n $OAI_NAME -g $RG -l $LOC --kind OpenAI --sku s0 --yes
           
-          echo "🔍 Recherche dynamique du modèle le plus économique ('mini') à partir de la version 4..."
-          # On filtre les modèles "mini" (les moins chers) et on trie par nom ascendant pour privilégier l'entrée de gamme disponible (ex: gpt-4o-mini avant gpt-5o-mini)
-          MODEL_JSON=$(az cognitiveservices account list-models -g $RG -n $OAI_NAME --query "[?model.format=='OpenAI' && contains(model.name, 'mini')].model | sort_by(@, &name) | [0]" -o json)
+          echo "🔍 Recherche dynamique du modèle le plus économique ('mini') post-4o..."
+          # Exclusion stricte de la branche 4o (obsolète mars 2026) et sélection du modèle mini d'entrée de gamme
+          MODEL_JSON=$(az cognitiveservices account list-models -g $RG -n $OAI_NAME --query "[?(contains(name, 'mini') || contains(model.name, 'mini')) && !contains(name, '4o') && !contains(model.name, '4o')] | sort_by(@, &name) | [0]" -o json 2>/dev/null || echo "{}")
           
-          MODEL_NAME=$(echo $MODEL_JSON | jq -r '.name // "gpt-5o-mini"')
-          MODEL_VERSION=$(echo $MODEL_JSON | jq -r '.version // "2026-05-13"')
+          MODEL_NAME=$(echo "$MODEL_JSON" | jq -r 'if .model.name then .model.name elif .name then .name else "gpt-5o-mini" end')
+          MODEL_VERSION=$(echo "$MODEL_JSON" | jq -r 'if .model.version then .model.version elif .version then .version else "2026-05-13" end')
+          
+          # Sécurité absolue : si l'API est muette au démarrage, on force un standard pérenne 2026
+          if [ -z "$MODEL_NAME" ] || [ "$MODEL_NAME" == "null" ]; then
+              MODEL_NAME="gpt-5o-mini"
+              MODEL_VERSION="2026-05-13"
+          fi
           
           echo "🧠 Déploiement du modèle $MODEL_NAME (Version: $MODEL_VERSION) sous le nom gpt-5-mini-Agent-arbitrage-auditor..."
-          az cognitiveservices account deployment create -g $RG -n $OAI_NAME --deployment-name gpt-5-mini-Agent-arbitrage-auditor --model-name $MODEL_NAME --model-version $MODEL_VERSION --model-format OpenAI --sku-name "Standard" --sku-capacity 10
+          az cognitiveservices account deployment create -g $RG -n $OAI_NAME --deployment-name gpt-5-mini-Agent-arbitrage-auditor --model-name "$MODEL_NAME" --model-version "$MODEL_VERSION" --model-format OpenAI --sku-name "Standard" --sku-capacity 10
           
           OAI_ENDPOINT=$(az cognitiveservices account show -n $OAI_NAME -g $RG --query properties.endpoint -o tsv)
           OAI_KEY=$(az cognitiveservices account keys list -n $OAI_NAME -g $RG --query key1 -o tsv)
