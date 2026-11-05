@@ -249,7 +249,22 @@ jobs:
             exit 1
           fi
 
-          # 7. Création de la Container App
+          # 6b. Création Automatisée d'Azure Maps (Généré par Gemini)
+          echo "🗺️ Provisionnement du compte Azure Maps..."
+          MAPS_ACCOUNT_NAME="maps-tourcontrole-$GITHUB_RUN_ID"
+          
+          # Vérifier si l'extension Azure CLI pour Maps est installée, sinon l'installer silencieusement
+          az extension add --name maps -y >/dev/null 2>&1
+          
+          az maps account create \
+            --name $MAPS_ACCOUNT_NAME \
+            --resource-group rg-tourcontrole-prod \
+            --sku S0 \
+            --accept-tos
+            
+          MAPS_CLIENT_ID=$(az maps account show --name $MAPS_ACCOUNT_NAME --resource-group rg-tourcontrole-prod --query properties.uniqueId -o tsv)
+          
+          # 7. Création de la Container App avec Identité Managée (SystemAssigned)
           az containerapp create \
             --name app-tourcontrole \
             --resource-group rg-tourcontrole-prod \
@@ -260,6 +275,7 @@ jobs:
             --registry-password ${{ secrets.REGISTRY_PASSWORD }} \
             --ingress external \
             --target-port 8000 \
+            --system-assigned \
             --secrets "azure-openai-api-key=${{ secrets.AZURE_OPENAI_API_KEY }}" "cosmos-key=$DYN_COSMOS_KEY" \
             --env-vars \
               COSMOS_ENDPOINT="$DYN_COSMOS_ENDPOINT" \
@@ -271,7 +287,18 @@ jobs:
               USE_DEFAULT_AZURE_CREDENTIAL="false" \
               AZURE_OPENAI_API_KEY="secretref:azure-openai-api-key" \
               ENTRA_CLIENT_ID="$CLIENT_ID" \
-              ENTRA_TENANT_ID="$TENANT_ID"
+              ENTRA_TENANT_ID="$TENANT_ID" \
+              AZURE_MAPS_CLIENT_ID="$MAPS_CLIENT_ID"
+
+          # 7b. Assignation du rôle RBAC (Zero Trust) pour l'API Azure Maps
+          echo "🛡️ Application du rôle 'Azure Maps Data Reader' (RBAC)..."
+          PRINCIPAL_ID=$(az containerapp identity show --name app-tourcontrole --resource-group rg-tourcontrole-prod --query principalId -o tsv)
+          MAPS_RESOURCE_ID=$(az maps account show --name $MAPS_ACCOUNT_NAME --resource-group rg-tourcontrole-prod --query id -o tsv)
+          
+          az role assignment create \
+            --assignee $PRINCIPAL_ID \
+            --role "Azure Maps Data Reader" \
+            --scope $MAPS_RESOURCE_ID
 
           # 8. Récupération de l'URL finale et configuration des Redirect URIs. 
           APP_URL=$(az containerapp show --name app-tourcontrole --resource-group rg-tourcontrole-prod --query properties.configuration.ingress.fqdn -o tsv)
