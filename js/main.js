@@ -397,6 +397,36 @@ function setupEventListeners() {
   document.getElementById('btn-clear-sim-transcript')?.addEventListener('click', () => { const el = document.getElementById('sim-voice-text'); if (el) el.value = ''; });
   document.getElementById('sim-send-btn')?.addEventListener('click', sendCustomTruckEvent);
 
+  document.getElementById('btn-add-depot')?.addEventListener('click', () => {
+    const tbody = document.getElementById('depot-table-body');
+    if (!tbody) return;
+    const newRow = document.createElement('tr');
+    newRow.className = "hover:bg-slate-50 transition-colors";
+    newRow.innerHTML = `
+      <td class="px-6 py-3"><input type="text" value="NOUVEAU_DEPOT" class="w-32 border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-700 bg-slate-50 outline-none focus:border-emerald-500"></td>
+      <td class="px-6 py-3"><input type="text" value="Nouveau Site Logistique" class="w-48 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none focus:border-emerald-500"></td>
+      <td class="px-6 py-3">
+        <select class="border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold text-slate-700 bg-slate-100 outline-none focus:border-emerald-500">
+          <option value="3">P3 - Sensible</option>
+          <option value="2">P2 - Prioritaire</option>
+          <option value="1" selected>P1 - Standard</option>
+        </select>
+      </td>
+      <td class="px-6 py-3"><div class="relative w-24"><input type="number" value="60" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">min</span></div></td>
+      <td class="px-6 py-3"><div class="relative w-28"><input type="number" step="0.5" value="10.00" class="w-full border border-rose-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-rose-700 font-bold bg-rose-50 shadow-sm"><span class="absolute right-2.5 top-2 text-rose-400 font-bold text-[10px]">€</span></div></td>
+      <td class="px-6 py-3 text-center"><button type="button" data-action="delete-depot" class="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"><i class="fa-solid fa-trash pointer-events-none"></i></button></td>
+    `;
+    tbody.appendChild(newRow);
+    newRow.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  });
+
+  document.getElementById('btn-save-rules')?.addEventListener('click', () => {
+    showNotification("Déploiement de la matrice SLA en cours...", "info");
+    setTimeout(() => {
+        showNotification("Moteur de règles et SLA déployés avec succès.", "success");
+    }, 1200);
+  });
+
   // ==========================================
   // ÉCOUTEURS GLOBAUX DE DÉLÉGATION
   // ==========================================
@@ -445,6 +475,13 @@ function setupEventListeners() {
     else if (action === 'remove-truck') removeTruck(id);
     else if (action === 'revoke-role') revokeRole(id);
     else if (action === 'speak-text') speakText(actionTarget.dataset.text);
+    else if (action === 'delete-depot') {
+        const row = actionTarget.closest('tr');
+        if (row) {
+            row.remove();
+            showNotification("Dépôt supprimé de la matrice.", "info");
+        }
+    }
     else if (action === 'export-pdf') {
         exportArbitrationPDF(id);
     }
