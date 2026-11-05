@@ -1,17 +1,39 @@
+# ruff: noqa: I001
 from __future__ import annotations
 
 import json
 import os
 from collections.abc import Sequence
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
 from langchain_core.messages import BaseMessage, HumanMessage
+from langchain_core.tools import tool
 from langchain_openai import AzureChatOpenAI
 from langgraph.graph import END, StateGraph
+from langgraph.prebuilt import ToolNode
+from langgraph.graph.message import add_messages
 
 
 # ==========================================
-# 1. DÉFINITION DU STATE (CONTEXTE MÉMOIRE)
+# 1. OUTILS (TOOLS) - ZERO TRUST
+# ==========================================
+@tool
+def calculer_itineraire_camion(origine: str, destination: str) -> str:
+    """
+    Calcule la distance restante et le temps de trajet estimé (ETA) entre le camion et l'entrepôt.
+    À utiliser systématiquement pour évaluer la gravité spatiale d'un retard.
+    """
+    # Dans la version finale Zero Trust, on utilisera azure-identity (DefaultAzureCredential)
+    # pour interroger Azure Maps sans aucune clé API dans le code.
+    # Pour l'instant, on simule le retour de l'API pour valider l'orchestration LangGraph :
+    return f"Distance calculée via Azure Maps : 42 km restants. ETA estimé : 45 minutes selon trafic."
+
+tools = [calculer_itineraire_camion]
+tool_node = ToolNode(tools)
+
+
+# ==========================================
+# 2. DÉFINITION DU STATE (CONTEXTE MÉMOIRE)
 # ==========================================
 class AgentState(TypedDict):
     truck_id: str
@@ -24,6 +46,7 @@ class AgentState(TypedDict):
     warehouse_text_note: str
     rse_status: Any
     dock_status: Any
+    logistics_analysis: str
     final_decision: str
     requires_hitl: bool
     effective_cost_eur: float
@@ -32,73 +55,99 @@ class AgentState(TypedDict):
     prompt_tokens: int
     completion_tokens: int
     total_tokens: int
-    messages: Annotated[Sequence[BaseMessage], "add_messages"]
+    messages: Annotated[Sequence[BaseMessage], add_messages]
+
 
 # ==========================================
-# 2. CONFIGURATION DU MODÈLE AZURE AI FOUNDRY
+# 3. CONFIGURATION DU MODÈLE AZURE AI FOUNDRY
 # ==========================================
 llm = AzureChatOpenAI(
     azure_deployment=os.getenv("AZURE_OPENAI_DEPLOYMENT_NAME", "gpt-5o-mini"),
     api_version=os.getenv("AZURE_OPENAI_API_VERSION", "2024-02-15-preview"),
     temperature=0.1,
 )
+llm_with_tools = llm.bind_tools(tools)
+
 
 # ==========================================
-# 3. NŒUDS DE TRAITEMENT (NODES)
+# 4. NŒUDS DE TRAITEMENT (NODES MULTI-AGENTS)
 # ==========================================
-def analyze_incident(state: AgentState):
-    """Demande au LLM d'analyser l'impact de l'incident et de statuer sur le HITL."""
-    prompt = f"""Tu es l'agent d'arbitrage logistique de la Tour de Contrôle.
-    Analyse ce signal télématique :
-    - Camion : {state['truck_id']}
-    - Chauffeur : {state['driver_name']}
-    - Axe : {state['current_axis']}
-    - Incident : {state['incident_reason']}
-    - Retard déclaré : {state['delay_minutes']} min
-    - Message vocal transcrit : {state['driver_voice_transcript']}
-    - Note entrepôt : {state['warehouse_text_note']}
+def logistics_agent(state: AgentState):
+    """Agent 1 : Analyse la situation et utilise l'outil GPS si besoin."""
+    if not state.get("messages"):
+        prompt = f"""Tu es l'Expert Logistique de la Tour de Contrôle.
+        Incident : {state['incident_reason']} (Retard annoncé : {state['delay_minutes']} min).
+        Camion : {state['truck_id']} ({state['driver_name']})
+        Localisation actuelle : {state['current_axis']}. Destination : {state['warehouse_id']}.
+        Note vocale chauffeur : {state['driver_voice_transcript']}
+        Note entrepôt : {state['warehouse_text_note']}
+        
+        1. Utilise l'outil 'calculer_itineraire_camion' pour vérifier la distance réelle (origine: {state['current_axis']}, destination: {state['warehouse_id']}).
+        2. Ensuite, fais un résumé strict de la situation opérationnelle en une phrase."""
+        messages = [HumanMessage(content=prompt)]
+    else:
+        messages = state["messages"]
+
+    response = llm_with_tools.invoke(messages)
+    
+    usage = response.response_metadata.get("token_usage", {})
+    p_tokens = usage.get("prompt_tokens", 0)
+    c_tokens = usage.get("completion_tokens", 0)
+    
+    analysis = response.content if not response.tool_calls else ""
+    
+    return {
+        "messages": [response], 
+        "logistics_analysis": analysis,
+        "prompt_tokens": p_tokens,
+        "completion_tokens": c_tokens,
+        "total_tokens": p_tokens + c_tokens,
+        "model_name": response.response_metadata.get("model_name", "gpt-5o-mini")
+    }
+
+def financial_supervisor(state: AgentState):
+    """Agent 2 : Arbitrage financier final."""
+    analysis = state.get("logistics_analysis", "Analyse logistique inconnue.")
+    
+    prompt = f"""Tu es le Superviseur Financier. Rapport logistique reçu de l'Agent 1 :
+    "{analysis}"
     
     Règles d'escalade strictes :
-    - Si Retard > 60 min, tu DOIS exiger un arbitrage humain (requires_hitl: true).
-    - Sinon, tente de résoudre l'incident de manière autonome (requires_hitl: false).
-    - Estime un surcoût logique (effective_cost_eur) en euros lié au retard (ex: 50€/heure de retard).
+    - Si Retard > 60 min (actuellement {state['delay_minutes']} min), tu DOIS exiger un arbitrage humain (requires_hitl: true).
+    - Sinon, gère automatiquement (requires_hitl: false).
+    - Estime un surcoût en euros (effective_cost_eur) lié au retard.
     
-    Réponds UNIQUEMENT avec un objet JSON valide contenant les clés:
+    Réponds UNIQUEMENT avec un objet JSON valide contenant :
     "final_decision" (chaîne expliquant l'action recommandée),
     "requires_hitl" (booléen),
     "effective_cost_eur" (nombre)."""
 
     response = llm.invoke([HumanMessage(content=prompt)])
-
+    
     usage = response.response_metadata.get("token_usage", {})
-    prompt_tokens = usage.get("prompt_tokens", 0)
-    completion_tokens = usage.get("completion_tokens", 0)
-    total_tokens = usage.get("total_tokens", 0)
-    model_name = response.response_metadata.get("model_name", "gpt-5o-mini")
-
+    p_tokens = state.get("prompt_tokens", 0) + usage.get("prompt_tokens", 0)
+    c_tokens = state.get("completion_tokens", 0) + usage.get("completion_tokens", 0)
+    
     try:
-        # FIX B005: Utilisation de replace au lieu de strip pour éviter les faux nettoyages
         clean_content = response.content.replace("```json", "").replace("```", "").strip()
         result = json.loads(clean_content)
 
         return {
-            "final_decision": result.get("final_decision", "Analyse terminée."),
+            "final_decision": result.get("final_decision", "Analyse financière terminée."),
             "requires_hitl": result.get("requires_hitl", True),
-            "effective_cost_eur": float(result.get("effective_cost_eur", state["effective_cost_eur"])),
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": completion_tokens,
-            "total_tokens": total_tokens,
-            "model_name": model_name,
+            "effective_cost_eur": float(result.get("effective_cost_eur", state.get("effective_cost_eur", 0.0))),
+            "prompt_tokens": p_tokens,
+            "completion_tokens": c_tokens,
+            "total_tokens": p_tokens + c_tokens,
         }
     except Exception as e:  # noqa: BLE001
-        print(f"Erreur de parsing LLM: {e}")
+        print(f"Erreur de parsing LLM (Finances): {e}")
         return {
-            "final_decision": "Erreur de formatage IA - Escalade de sécurité.",
+            "final_decision": "Erreur Superviseur - Escalade requise.",
             "requires_hitl": True,
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": completion_tokens,
-            "total_tokens": total_tokens,
-            "model_name": model_name,
+            "prompt_tokens": p_tokens,
+            "completion_tokens": c_tokens,
+            "total_tokens": p_tokens + c_tokens,
         }
 
 def format_for_hitl(state: AgentState):
@@ -109,33 +158,52 @@ def auto_resolve(state: AgentState):
     """Valide et clôture silencieusement l'incident sans intervention humaine."""
     return {"arbitration_summary": f"🟢 [RÉSOLUTION AUTO] {state.get('final_decision', '')}"}
 
+
 # ==========================================
-# 4. LOGIQUE DE ROUTAGE (CONDITIONAL EDGES)
+# 5. LOGIQUE DE ROUTAGE (CONDITIONAL EDGES)
 # ==========================================
+def route_tools(state: AgentState) -> Literal["tools", "financial_supervisor"]:
+    """Si le LLM demande à utiliser l'outil GPS, on route vers le nœud Tools."""
+    messages = state.get("messages", [])
+    if not messages:
+        return "financial_supervisor"
+    last_message = messages[-1]
+    if hasattr(last_message, 'tool_calls') and last_message.tool_calls:
+        return "tools"
+    return "financial_supervisor"
+
 def route_arbitration(state: AgentState):
     if state.get("requires_hitl", False):
         return "hitl_queue"
     return "auto_resolve"
 
+
 # ==========================================
-# 5. ASSEMBLAGE DU GRAPHE LANGGRAPH
+# 6. ASSEMBLAGE DU GRAPHE LANGGRAPH
 # ==========================================
 workflow = StateGraph(AgentState)
 
-workflow.add_node("analyzer", analyze_incident)
+workflow.add_node("logistics_agent", logistics_agent)
+workflow.add_node("tools", tool_node)
+workflow.add_node("financial_supervisor", financial_supervisor)
 workflow.add_node("hitl_queue", format_for_hitl)
 workflow.add_node("auto_resolve", auto_resolve)
 
-workflow.set_entry_point("analyzer")
-workflow.add_conditional_edges("analyzer", route_arbitration)
+workflow.set_entry_point("logistics_agent")
+
+workflow.add_conditional_edges("logistics_agent", route_tools)
+workflow.add_edge("tools", "logistics_agent")
+
+workflow.add_conditional_edges("financial_supervisor", route_arbitration)
 
 workflow.add_edge("hitl_queue", END)
 workflow.add_edge("auto_resolve", END)
 
 arbitration_agent = workflow.compile()
 
+
 # ==========================================
-# 6. POINT D'ENTRÉE PRINCIPAL
+# 7. POINT D'ENTRÉE PRINCIPAL
 # ==========================================
 def run_arbitration(data: dict[str, Any] | None = None) -> dict[str, Any]:
     """Exécute l'arbitrage multi-agents à partir des données de télémétrie fournies."""
@@ -153,6 +221,7 @@ def run_arbitration(data: dict[str, Any] | None = None) -> dict[str, Any]:
         "warehouse_text_note": data.get("warehouse_text_note", ""),
         "rse_status": None,
         "dock_status": None,
+        "logistics_analysis": "",
         "final_decision": "",
         "requires_hitl": False,
         "effective_cost_eur": 0.0,
