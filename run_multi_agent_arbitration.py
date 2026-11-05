@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-import os
 import json
-from typing import Any, TypedDict, Annotated, Sequence
+import os
+from collections.abc import Sequence
+from typing import Annotated, Any, TypedDict
+
 from langchain_core.messages import BaseMessage, HumanMessage
 from langchain_openai import AzureChatOpenAI
-from langgraph.graph import StateGraph, END
+from langgraph.graph import END, StateGraph
 
 # ==========================================
 # 1. DÉFINITION DU STATE (CONTEXTE MÉMOIRE)
@@ -37,7 +39,7 @@ class AgentState(TypedDict):
 llm = AzureChatOpenAI(
     azure_deployment=os.getenv("AZURE_OPENAI_DEPLOYMENT_NAME", "gpt-5o-mini"),
     api_version=os.getenv("AZURE_OPENAI_API_VERSION", "2024-02-15-preview"),
-    temperature=0.1
+    temperature=0.1,
 )
 
 # ==========================================
@@ -45,7 +47,6 @@ llm = AzureChatOpenAI(
 # ==========================================
 def analyze_incident(state: AgentState):
     """Demande au LLM d'analyser l'impact de l'incident et de statuer sur le HITL."""
-    
     prompt = f"""Tu es l'agent d'arbitrage logistique de la Tour de Contrôle.
     Analyse ce signal télématique :
     - Camion : {state['truck_id']}
@@ -65,20 +66,20 @@ def analyze_incident(state: AgentState):
     "final_decision" (chaîne expliquant l'action recommandée),
     "requires_hitl" (booléen),
     "effective_cost_eur" (nombre)."""
-    
+
     response = llm.invoke([HumanMessage(content=prompt)])
-    
-    # Récupération de la consommation de tokens depuis les métadonnées Azure
+
     usage = response.response_metadata.get("token_usage", {})
     prompt_tokens = usage.get("prompt_tokens", 0)
     completion_tokens = usage.get("completion_tokens", 0)
     total_tokens = usage.get("total_tokens", 0)
     model_name = response.response_metadata.get("model_name", "gpt-5o-mini")
-    
+
     try:
-        clean_content = response.content.strip().strip('```json').strip('```')
+        # FIX B005: Utilisation de replace au lieu de strip pour éviter les faux nettoyages
+        clean_content = response.content.replace("```json", "").replace("```", "").strip()
         result = json.loads(clean_content)
-        
+
         return {
             "final_decision": result.get("final_decision", "Analyse terminée."),
             "requires_hitl": result.get("requires_hitl", True),
@@ -86,17 +87,17 @@ def analyze_incident(state: AgentState):
             "prompt_tokens": prompt_tokens,
             "completion_tokens": completion_tokens,
             "total_tokens": total_tokens,
-            "model_name": model_name
+            "model_name": model_name,
         }
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         print(f"Erreur de parsing LLM: {e}")
         return {
-            "final_decision": "Erreur de formatage IA - Escalade de sécurité.", 
+            "final_decision": "Erreur de formatage IA - Escalade de sécurité.",
             "requires_hitl": True,
             "prompt_tokens": prompt_tokens,
             "completion_tokens": completion_tokens,
             "total_tokens": total_tokens,
-            "model_name": model_name
+            "model_name": model_name,
         }
 
 def format_for_hitl(state: AgentState):
@@ -159,14 +160,14 @@ def run_arbitration(data: dict[str, Any] | None = None) -> dict[str, Any]:
         "prompt_tokens": 0,
         "completion_tokens": 0,
         "total_tokens": 0,
-        "messages": []
+        "messages": [],
     }
 
     # Exécution synchrone du graphe LangGraph
     final_state = arbitration_agent.invoke(initial_state)
-    
+
     # Nettoyage de l'historique des messages internes avant le renvoi JSON
     if "messages" in final_state:
         del final_state["messages"]
-        
+
     return final_state
