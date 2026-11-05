@@ -363,3 +363,93 @@ jobs:
           echo "### 🚨 Rapport de Déploiement Continu" >> $GITHUB_STEP_SUMMARY
           echo "**Statut Global :** ❌ ÉCHEC DU DÉPLOIEMENT OU DE LA VALIDATION" >> $GITHUB_STEP_SUMMARY
           echo "Veuillez vérifier les logs GitHub Actions pour identifier l'étape en erreur." >> $GITHUB_STEP_SUMMARY
+
+  # ===========================================================================
+  # PHASE 4 : PROVISIONNEMENT IA, APIM & DATA STREAMING (100% Automatisé)
+  # ===========================================================================
+  deploy-ai-data:
+    name: 4. Provision AI, APIM & Data Streaming
+    needs: build-and-deploy
+    if: (github.ref == 'refs/heads/main' && github.event_name == 'push') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Login to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy Azure OpenAI, APIM & Event Hubs
+        run: |
+          az account set --subscription ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          RG="rg-tourcontrole-prod"
+          LOC="swedencentral"
+          RUN_ID=$GITHUB_RUN_ID
+          
+          # 1. Azure OpenAI (LLM Inference Engine)
+          OAI_NAME="oai-tourcontrole-$RUN_ID"
+          echo "🤖 Provisionnement Azure OpenAI ($OAI_NAME)..."
+          az cognitiveservices account create -n $OAI_NAME -g $RG -l $LOC --kind OpenAI --sku s0 --yes
+          
+          echo "🔍 Recherche dynamique du modèle le plus économique ('mini') à partir de la version 4..."
+          # On filtre les modèles "mini" (les moins chers) et on trie par nom ascendant pour privilégier l'entrée de gamme disponible (ex: gpt-4o-mini avant gpt-5o-mini)
+          MODEL_JSON=$(az cognitiveservices account list-models -g $RG -n $OAI_NAME --query "[?model.format=='OpenAI' && contains(model.name, 'mini')].model | sort_by(@, &name) | [0]" -o json)
+          
+          MODEL_NAME=$(echo $MODEL_JSON | jq -r '.name // "gpt-5o-mini"')
+          MODEL_VERSION=$(echo $MODEL_JSON | jq -r '.version // "2026-05-13"')
+          
+          echo "🧠 Déploiement du modèle $MODEL_NAME (Version: $MODEL_VERSION) sous le nom gpt-5-mini-Agent-arbitrage-auditor..."
+          az cognitiveservices account deployment create -g $RG -n $OAI_NAME --deployment-name gpt-5-mini-Agent-arbitrage-auditor --model-name $MODEL_NAME --model-version $MODEL_VERSION --model-format OpenAI --sku-name "Standard" --sku-capacity 10
+          
+          OAI_ENDPOINT=$(az cognitiveservices account show -n $OAI_NAME -g $RG --query properties.endpoint -o tsv)
+          OAI_KEY=$(az cognitiveservices account keys list -n $OAI_NAME -g $RG --query key1 -o tsv)
+          
+          # 2. Azure Event Hubs (Alternative Azure native à Microsoft Fabric Eventstream pour l'AMQP)
+          EH_NS="eh-ns-tourcontrole-$RUN_ID"
+          echo "📨 Provisionnement Azure Event Hubs (Namespace: $EH_NS)..."
+          az eventhubs namespace create -n $EH_NS -g $RG -l $LOC --sku Standard
+          
+          # Hub Consumer (Simulation Fabric Sortie pour main.py)
+          az eventhubs eventhub create -n "des_6a98a52e-f305-4c1c-8416-aa337501afcb" --namespace-name $EH_NS -g $RG
+          # Hub Producer (Simulation Fabric Simulateur)
+          az eventhubs eventhub create -n "esehpart75b47fp5rtc69po_eh" --namespace-name $EH_NS -g $RG
+          
+          EH_CONN_STR=$(az eventhubs namespace authorization-rule keys list -g $RG --namespace-name $EH_NS -n RootManageSharedAccessKey --query primaryConnectionString -o tsv)
+          
+          # 3. Azure API Management (Tier Consumption - Déploiement très rapide pour le Zero-Trust)
+          APIM_NAME="apim-tourcontrole-$RUN_ID"
+          echo "🛡️ Provisionnement API Management ($APIM_NAME)..."
+          az apim create -n $APIM_NAME -g $RG -l $LOC --publisher-name "TourDeControle" --publisher-email "admin@tourcontrole.com" --sku-name Consumption
+          APIM_ENDPOINT=$(az apim show -n $APIM_NAME -g $RG --query gatewayUrl -o tsv)
+          
+          # 4. Azure Data Explorer (KQL Database - Kusto)
+          KUSTO_NAME="kql-tourcontrole-$RUN_ID"
+          echo "📊 Provisionnement Azure Data Explorer (KQL Database)..."
+          # L'extension kusto doit être ajoutée
+          az extension add -n kusto -y >/dev/null 2>&1
+          az kusto cluster create -n $KUSTO_NAME -g $RG -l $LOC --sku name="Dev(No SLA)_Standard_E2a_v4" capacity=1 tier="Basic" || echo "Cluster Kusto existant ou en erreur, on continue."
+          
+          # 5. Injection dynamique (Zero-Touch) des variables dans la Container App existante
+          echo "🔄 Mise à jour à chaud de la Container App avec les nouvelles variables..."
+          az containerapp secret set -n app-tourcontrole -g $RG --secrets "apim-key=zero-trust-key" "eh-conn=$EH_CONN_STR" "oai-key=$OAI_KEY"
+          
+          az containerapp update -n app-tourcontrole -g $RG \
+            --set-env-vars \
+              AZURE_OPENAI_ENDPOINT="$OAI_ENDPOINT" \
+              AZURE_OPENAI_DEPLOYMENT="gpt-5-mini-Agent-arbitrage-auditor" \
+              AZURE_OPENAI_API_KEY="secretref:oai-key" \
+              AZURE_APIM_ENDPOINT="$APIM_ENDPOINT/finops-auditor" \
+              FABRIC_CONSUMER_CONNECTION_STRING="secretref:eh-conn" \
+              FABRIC_EVENTSTREAM_CONNECTION_STRING="secretref:eh-conn" \
+              FABRIC_CONSUMER_EVENTHUB_NAME="des_6a98a52e-f305-4c1c-8416-aa337501afcb" \
+              FABRIC_EVENTSTREAM_NAME="esehpart75b47fp5rtc69po_eh" \
+              FABRIC_KQL_QUERY_URI="https://$KUSTO_NAME.$LOC.kusto.windows.net"
+
+      - name: Generate Phase 4 Summary
+        run: |
+          echo "### 🏗️ Phase 4 : Déploiement Infra IA, APIM & Data (100% Zero-Touch)" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Azure OpenAI** provisionné & Modèle déployé" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Azure Event Hubs** (Data Streaming AMQP) provisionné" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Azure API Management** (Sécurité API) déployé" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Container App** mise à jour dynamiquement avec les nouvelles clés (SecretRef)" >> $GITHUB_STEP_SUMMARY
