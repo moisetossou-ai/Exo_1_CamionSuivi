@@ -9,6 +9,7 @@ from langchain_core.messages import BaseMessage, HumanMessage
 from langchain_openai import AzureChatOpenAI
 from langgraph.graph import END, StateGraph
 
+
 # ==========================================
 # 1. DÉFINITION DU STATE (CONTEXTE MÉMOIRE)
 # ==========================================
