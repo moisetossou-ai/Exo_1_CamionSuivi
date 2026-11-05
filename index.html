@@ -509,10 +509,17 @@
 
     <!-- VUE 5 : SIMULATEUR D'INJECTION (TMS PRO) -->
     <main id="view-simulator" class="p-6 flex-1 w-full space-y-4 hidden flex-col overflow-y-auto">
-      <div class="p-5 rounded-2xl bg-gradient-to-r from-emerald-50 via-white to-white border border-emerald-200 shadow-sm flex items-center justify-between shrink-0">
+      <div class="p-5 rounded-2xl bg-gradient-to-r from-emerald-50 via-white to-white border border-emerald-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between shrink-0 gap-4">
         <div>
           <h2 class="text-base font-black text-slate-900 tracking-tight">Simulateur d'Injections & Perturbations (TMS)</h2>
-          <p class="text-xs text-slate-500 mt-0.5">Génération de trames de télémétrie complexes avec application stricte des contrats de destination.</p>
+          <p class="text-xs text-slate-500 mt-0.5">Testez vos agents LangGraph (Logistique, RSE, Finances) avec des scénarios qualifiés.</p>
+        </div>
+        
+        <!-- NOUVEAU : BOUTONS PRESETS -->
+        <div class="flex flex-wrap items-center gap-2">
+           <button type="button" id="preset-auto" class="px-3 py-1.5 rounded-lg bg-emerald-100 text-emerald-800 hover:bg-emerald-200 font-bold text-[10px] transition border border-emerald-200 shadow-sm cursor-pointer">🟢 Scénario Résolu (15min)</button>
+           <button type="button" id="preset-rse" class="px-3 py-1.5 rounded-lg bg-purple-100 text-purple-800 hover:bg-purple-200 font-bold text-[10px] transition border border-purple-200 shadow-sm cursor-pointer">🟣 Alerte RSE (Repos)</button>
+           <button type="button" id="preset-hitl" class="px-3 py-1.5 rounded-lg bg-rose-100 text-rose-800 hover:bg-rose-200 font-bold text-[10px] transition border border-rose-200 shadow-sm cursor-pointer">🔴 Retard Critique (>60m)</button>
         </div>
       </div>
       
@@ -561,6 +568,16 @@
               </select>
             </div>
             <div><label class="block text-slate-500 text-[11px] font-bold mb-1.5">Cargaison (Auto) :</label><input type="text" id="sim-cargo" value="Palettes Standard" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none transition-all duration-300" /></div>
+          
+            <!-- NOUVEAU : CHAMPS POUR LA COLLABORATION MULTI-AGENTS -->
+            <div>
+                <label class="block text-slate-500 text-[11px] font-bold mb-1.5">Coords GPS (Outil LangGraph) :</label>
+                <input type="text" id="sim-gps-coords" value="48.8566,2.3522" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none transition-colors font-mono text-[10px]" title="Pour le test de l'outil Azure Maps" />
+            </div>
+            <div>
+                <label class="block text-indigo-700 text-[11px] font-bold mb-1.5">Note Entrepôt / Quai :</label>
+                <input type="text" id="sim-warehouse-note" value="Quai dispo immédiatement." class="w-full bg-indigo-50 border border-indigo-200 rounded-xl px-3 py-2 text-indigo-900 outline-none transition-colors text-[11px]" />
+            </div>
           </div>
           
           <div class="flex items-center gap-2 border-b border-slate-100 pb-3 mt-4">
@@ -599,6 +616,30 @@
         </section>
         
       </div>
+      
+      <!-- SCRIPT INLINE POUR LES PRESETS -->
+      <script>
+        document.addEventListener('DOMContentLoaded', () => {
+          document.getElementById('preset-auto').addEventListener('click', () => {
+            document.getElementById('sim-delay').value = 15;
+            document.getElementById('sim-incident').value = "Ralentissement léger, trafic dense";
+            document.getElementById('sim-voice-text').value = "Salut la régie, y'a un peu de bouchons mais ça roule. Je devrais arriver d'ici un petit quart d'heure.";
+            document.getElementById('sim-warehouse-note').value = "Quai 2 prêt à réceptionner.";
+          });
+          document.getElementById('preset-rse').addEventListener('click', () => {
+            document.getElementById('sim-delay').value = 20;
+            document.getElementById('sim-incident').value = "Contrôle douanier imprévu";
+            document.getElementById('sim-voice-text').value = "Je suis arrêté par la douane. Le problème c'est qu'il me reste seulement 5 minutes sur mon temps de conduite légal. Je serai obligé de faire ma coupure obligatoire de 45 minutes juste après, je vais être en infraction RSE si je force.";
+            document.getElementById('sim-warehouse-note').value = "Besoin urgent des palettes.";
+          });
+          document.getElementById('preset-hitl').addEventListener('click', () => {
+            document.getElementById('sim-delay').value = 90;
+            document.getElementById('sim-incident').value = "Crevaison et attente dépanneuse";
+            document.getElementById('sim-voice-text').value = "Pneu éclaté sur la bande d'arrêt d'urgence de l'A1. Le dépanneur m'annonce 1h d'attente avant intervention. Impossible de bouger le camion.";
+            document.getElementById('sim-warehouse-note').value = "Pénalité de 50€/heure de retard après 30 min.";
+          });
+        });
+      </script>
     </main>
 
     <!-- VUE 6 : GESTION PARC & IMPORT MASSE AVEC FILTRES, TRI ET ÉDITION -->
@@ -838,6 +879,178 @@
 
 
 
+        
+
+    <!-- VUE : RÈGLES ET PARAMÈTRES DE COÛT (PRO MODE) -->
+    <main id="view-rules" class="p-6 flex-1 w-full space-y-6 hidden flex-col h-full bg-slate-50/50 overflow-y-auto">
+      <div class="max-w-6xl mx-auto w-full space-y-6">
+        
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 class="text-2xl font-black text-slate-800 tracking-tight">Moteur de Règles &amp; SLA</h2>
+            <p class="text-slate-500 text-sm mt-1">Configuration de la matrice de pénalités contractuelles et des seuils d'orchestration IA.</p>
+          </div>
+          <button id="btn-save-rules" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-xs transition shadow-sm cursor-pointer flex items-center justify-center gap-2 shrink-0">
+            <i class="fa-solid fa-satellite-dish"></i> Déployer les règles
+          </button>
+        </div>
+        
+        <div class="p-0 rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
+          <div class="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center gap-3">
+            <div class="w-8 h-8 rounded-lg bg-indigo-100 flex items-center justify-center text-indigo-700"><i class="fa-solid fa-file-contract"></i></div>
+            <h3 class="font-bold text-slate-800">Matrice de Pénalités (Service Level Agreement)</h3>
+          </div>
+          
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm whitespace-nowrap">
+              <thead class="bg-slate-50 text-[11px] uppercase font-bold text-slate-500 border-b border-slate-200">
+                <tr>
+                  <th class="px-6 py-4">Niveau d'Urgence</th>
+                  <th class="px-6 py-4">Franchise / Tolérance</th>
+                  <th class="px-6 py-4">Pénalité par minute</th>
+                  <th class="px-6 py-4">Forfait de réacheminement</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 font-medium text-slate-700">
+                <!-- P3 -->
+                <tr class="hover:bg-slate-50 transition-colors">
+                  <td class="px-6 py-4">
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-indigo-50 text-indigo-700 font-bold border border-indigo-200 text-xs"><i class="fa-solid fa-truck-medical"></i> P3 - Sensible</span>
+                    <div class="text-[10px] text-slate-400 font-normal mt-1.5 ml-1">Ex: Flux tendu, Médical, Aéronautique</div>
+                  </td>
+                  <td class="px-6 py-4">
+                    <div class="relative w-28"><input type="number" id="rule-tol-p3" value="0" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">min</span></div>
+                  </td>
+                  <td class="px-6 py-4">
+                    <div class="relative w-32"><input type="number" step="0.5" id="rule-min-p3" value="15.00" class="w-full border border-rose-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-rose-700 font-bold bg-rose-50/50 shadow-sm"><span class="absolute right-3 top-2 text-rose-400 font-bold text-xs">€</span></div>
+                  </td>
+                  <td class="px-6 py-4">
+                    <div class="relative w-36"><input type="number" step="10" id="rule-fix-p3" value="500.00" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-rose-600 font-bold bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">€</span></div>
+                  </td>
+                </tr>
+                <!-- P2 -->
+                <tr class="hover:bg-slate-50 transition-colors">
+                  <td class="px-6 py-4">
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-50 text-amber-700 font-bold border border-amber-200 text-xs"><i class="fa-solid fa-truck-fast"></i> P2 - Prioritaire</span>
+                    <div class="text-[10px] text-slate-400 font-normal mt-1.5 ml-1">Ex: Périssable, Retail, Grande Distri.</div>
+                  </td>
+                  <td class="px-6 py-4">
+                    <div class="relative w-28"><input type="number" id="rule-tol-p2" value="30" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">min</span></div>
+                  </td>
+                  <td class="px-6 py-4">
+                    <div class="relative w-32"><input type="number" step="0.5" id="rule-min-p2" value="5.00" class="w-full border border-amber-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-amber-700 font-bold bg-amber-50/50 shadow-sm"><span class="absolute right-3 top-2 text-amber-500 font-bold text-xs">€</span></div>
+                  </td>
+                  <td class="px-6 py-4">
+                    <div class="relative w-36"><input type="number" step="10" id="rule-fix-p2" value="150.00" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-amber-600 font-bold bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">€</span></div>
+                  </td>
+                </tr>
+                <!-- P1 -->
+                <tr class="hover:bg-slate-50 transition-colors">
+                  <td class="px-6 py-4">
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-100 text-slate-700 font-bold border border-slate-200 text-xs"><i class="fa-solid fa-truck"></i> P1 - Standard</span>
+                    <div class="text-[10px] text-slate-400 font-normal mt-1.5 ml-1">Ex: Matériaux, Messagerie classique</div>
+                  </td>
+                  <td class="px-6 py-4">
+                    <div class="relative w-28"><input type="number" id="rule-tol-p1" value="120" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">min</span></div>
+                  </td>
+                  <td class="px-6 py-4">
+                    <div class="relative w-32"><input type="number" step="0.5" id="rule-min-p1" value="1.50" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-700 font-bold bg-slate-50 shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">€</span></div>
+                  </td>
+                  <td class="px-6 py-4">
+                    <div class="relative w-36"><input type="number" step="10" id="rule-fix-p1" value="50.00" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-700 font-bold bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">€</span></div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- NOUVEAU : RÉFÉRENTIEL DES DÉPÔTS (DESTINATIONS) -->
+        <div class="p-0 rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
+          <div class="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <div class="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center text-emerald-700"><i class="fa-solid fa-warehouse"></i></div>
+              <h3 class="font-bold text-slate-800">Référentiel des Dépôts & Contrats SLA</h3>
+            </div>
+            <button type="button" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer">
+              <i class="fa-solid fa-plus"></i> Ajouter un Dépôt
+            </button>
+          </div>
+          
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm whitespace-nowrap">
+              <thead class="bg-slate-50 text-[11px] uppercase font-bold text-slate-500 border-b border-slate-200">
+                <tr>
+                  <th class="px-6 py-4">ID Dépôt</th>
+                  <th class="px-6 py-4">Nom du Site</th>
+                  <th class="px-6 py-4">Priorité Défaut</th>
+                  <th class="px-6 py-4">Tolérance</th>
+                  <th class="px-6 py-4">Pénalité/min</th>
+                  <th class="px-6 py-4 text-center">Action</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 font-medium text-slate-700 text-xs">
+                <tr class="hover:bg-slate-50 transition-colors">
+                  <td class="px-6 py-3"><input type="text" value="JIT_FACTORY" class="w-32 border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-700 bg-slate-50 outline-none focus:border-emerald-500"></td>
+                  <td class="px-6 py-3"><input type="text" value="Usine d'Assemblage (JIT)" class="w-48 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none focus:border-emerald-500"></td>
+                  <td class="px-6 py-3">
+                    <select class="border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold text-indigo-700 bg-indigo-50 outline-none focus:border-emerald-500">
+                      <option value="3" selected>P3 - Sensible</option>
+                      <option value="2">P2 - Prioritaire</option>
+                      <option value="1">P1 - Standard</option>
+                    </select>
+                  </td>
+                  <td class="px-6 py-3"><div class="relative w-24"><input type="number" value="0" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">min</span></div></td>
+                  <td class="px-6 py-3"><div class="relative w-28"><input type="number" step="0.5" value="50.00" class="w-full border border-rose-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-rose-700 font-bold bg-rose-50 shadow-sm"><span class="absolute right-2.5 top-2 text-rose-400 font-bold text-[10px]">€</span></div></td>
+                  <td class="px-6 py-3 text-center"><button class="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"><i class="fa-solid fa-trash"></i></button></td>
+                </tr>
+                <tr class="hover:bg-slate-50 transition-colors">
+                  <td class="px-6 py-3"><input type="text" value="PORT_EXPORT" class="w-32 border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-700 bg-slate-50 outline-none focus:border-emerald-500"></td>
+                  <td class="px-6 py-3"><input type="text" value="Terminal Portuaire Export" class="w-48 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none focus:border-emerald-500"></td>
+                  <td class="px-6 py-3">
+                    <select class="border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold text-indigo-700 bg-indigo-50 outline-none focus:border-emerald-500">
+                      <option value="3" selected>P3 - Sensible</option>
+                      <option value="2">P2 - Prioritaire</option>
+                      <option value="1">P1 - Standard</option>
+                    </select>
+                  </td>
+                  <td class="px-6 py-3"><div class="relative w-24"><input type="number" value="15" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">min</span></div></td>
+                  <td class="px-6 py-3"><div class="relative w-28"><input type="number" step="0.5" value="25.00" class="w-full border border-rose-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-rose-700 font-bold bg-rose-50 shadow-sm"><span class="absolute right-2.5 top-2 text-rose-400 font-bold text-[10px]">€</span></div></td>
+                  <td class="px-6 py-3 text-center"><button class="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"><i class="fa-solid fa-trash"></i></button></td>
+                </tr>
+                <tr class="hover:bg-slate-50 transition-colors">
+                  <td class="px-6 py-3"><input type="text" value="ECOMMERCE_HUB" class="w-32 border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-700 bg-slate-50 outline-none focus:border-emerald-500"></td>
+                  <td class="px-6 py-3"><input type="text" value="Hub Logistique E-commerce" class="w-48 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none focus:border-emerald-500"></td>
+                  <td class="px-6 py-3">
+                    <select class="border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold text-amber-700 bg-amber-50 outline-none focus:border-emerald-500">
+                      <option value="3">P3 - Sensible</option>
+                      <option value="2" selected>P2 - Prioritaire</option>
+                      <option value="1">P1 - Standard</option>
+                    </select>
+                  </td>
+                  <td class="px-6 py-3"><div class="relative w-24"><input type="number" value="30" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">min</span></div></td>
+                  <td class="px-6 py-3"><div class="relative w-28"><input type="number" step="0.5" value="5.00" class="w-full border border-amber-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-amber-700 font-bold bg-amber-50 shadow-sm"><span class="absolute right-2.5 top-2 text-amber-500 font-bold text-[10px]">€</span></div></td>
+                  <td class="px-6 py-3 text-center"><button class="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"><i class="fa-solid fa-trash"></i></button></td>
+                </tr>
+                <tr class="hover:bg-slate-50 transition-colors">
+                  <td class="px-6 py-3"><input type="text" value="STANDARD_WH" class="w-32 border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-700 bg-slate-50 outline-none focus:border-emerald-500"></td>
+                  <td class="px-6 py-3"><input type="text" value="Entrepôt Régional (B2B)" class="w-48 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none focus:border-emerald-500"></td>
+                  <td class="px-6 py-3">
+                    <select class="border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold text-slate-700 bg-slate-100 outline-none focus:border-emerald-500">
+                      <option value="3">P3 - Sensible</option>
+                      <option value="2">P2 - Prioritaire</option>
+                      <option value="1" selected>P1 - Standard</option>
+                    </select>
+                  </td>
+                  <td class="px-6 py-3"><div class="relative w-24"><input type="number" value="120" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">min</span></div></td>
+                  <td class="px-6 py-3"><div class="relative w-28"><input type="number" step="0.5" value="1.50" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-700 font-bold bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">€</span></div></td>
+                  <td class="px-6 py-3 text-center"><button class="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"><i class="fa-solid fa-trash"></i></button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
                 <div class="flex items-center gap-2 border-b border-slate-100 pb-2">
@@ -871,7 +1084,7 @@
       </div>
     </main>
 
-    <!-- VUE 8 : DROITS ET ADMINISTRATION -->
+<!-- VUE 8 : DROITS ET ADMINISTRATION -->
     <main id="view-admin-roles" class="p-6 flex-1 w-full space-y-6 hidden">
       <div class="p-5 rounded-2xl bg-gradient-to-r from-rose-50 via-white to-white border border-rose-200 shadow-sm flex items-center justify-between">
         <div class="flex items-center gap-3">
