@@ -392,28 +392,38 @@ jobs:
           echo "🤖 Provisionnement Azure OpenAI ($OAI_NAME)..."
           az cognitiveservices account create -n $OAI_NAME -g $RG -l $LOC --kind OpenAI --sku s0 --yes
           
-          echo "⏳ Polling : Attente de la propagation des modèles Azure (évite le plantage du fallback)..."
-          # Il faut attendre qu'Azure peuple la liste des modèles pour ce nouveau compte
-          for i in {1..6}; do
-            MODEL_JSON=$(az cognitiveservices account list-models -g $RG -n $OAI_NAME --query "[?(contains(name, 'mini') || contains(model.name, 'mini')) && !contains(name, '4o') && !contains(model.name, '4o')] | sort_by(@, &name) | [0]" -o json 2>/dev/null || echo "{}")
-            if [ "$MODEL_JSON" != "{}" ] && [ "$MODEL_JSON" != "null" ]; then
-              echo "✅ Modèles propagés !"
-              break
+          echo "⏳ Polling : Attente de la propagation des modèles Azure pour la région $LOC..."
+          
+          # 1. On augmente le délai d'attente à 15 tentatives (2.5 minutes) car Azure est parfois lent à populer le catalogue régional.
+          for i in {1..15}; do
+            MODELS_JSON=$(az cognitiveservices account list-models -g $RG -n $OAI_NAME -o json 2>/dev/null || echo "[]")
+            COUNT=$(echo "$MODELS_JSON" | jq 'length' 2>/dev/null || echo "0")
+            if [ "$COUNT" -gt 0 ]; then
+               echo "✅ Catalogue de modèles disponible ($COUNT modèles propagés)."
+               break
             fi
-            echo "🔄 API Azure vide, nouvelle tentative dans 10s ($i/6)..."
+            echo "🔄 Catalogue vide. Nouvelle tentative dans 10s ($i/15)..."
             sleep 10
           done
+
+          echo "🔍 Recherche du modèle le plus économique ('mini') sur le catalogue propagé..."
           
-          MODEL_NAME=$(echo "$MODEL_JSON" | jq -r 'if .model.name then .model.name elif .name then .name else "gpt-5o-mini" end')
-          MODEL_VERSION=$(echo "$MODEL_JSON" | jq -r 'if .model.version then .model.version elif .version then .version else "2024-07-18" end')
+          # 2. Extraction stricte du nom ET de la version couplée (évite le mismatch Name/Version)
+          # On filtre sur 'mini', on trie par nom ascendant et on prend le premier résultat valide.
+          MODEL_INFO=$(echo "$MODELS_JSON" | jq -r '[.[] | select(.model.name | contains("mini")) | select(.model.format == "OpenAI")] | sort_by(.model.name) | .[0]')
           
-          # Sécurité absolue : si l'API est muette au démarrage, on force un standard pérenne
-          if [ -z "$MODEL_NAME" ] || [ "$MODEL_NAME" == "null" ]; then
-              MODEL_NAME="gpt-5o-mini"
-              MODEL_VERSION="2024-07-18" # Version Azure stable et universellement acceptée par l'API
+          MODEL_NAME=$(echo "$MODEL_INFO" | jq -r '.model.name // empty')
+          MODEL_VERSION=$(echo "$MODEL_INFO" | jq -r '.model.version // empty')
+          
+          # 3. Fallback sécurisé sans mélange de versions : Si rien n'est trouvé, on impose un couple parfaitement valide (gpt-4o-mini + 2024-07-18)
+          if [ -z "$MODEL_NAME" ]; then
+              echo "⚠️ Échec de l'auto-découverte (API lente ou région sans modèles 'mini' listés)."
+              echo "⚠️ Utilisation du Fallback (gpt-4o-mini version 2024-07-18)."
+              MODEL_NAME="gpt-4o-mini"
+              MODEL_VERSION="2024-07-18"
           fi
           
-          echo "🧠 Déploiement du modèle $MODEL_NAME (Version: $MODEL_VERSION) sous le nom gpt-5-mini-Agent-arbitrage-auditor..."
+          echo "🧠 Déploiement de : $MODEL_NAME (Version: $MODEL_VERSION) sous le nom gpt-5-mini-Agent-arbitrage-auditor..."
           az cognitiveservices account deployment create -g $RG -n $OAI_NAME --deployment-name gpt-5-mini-Agent-arbitrage-auditor --model-name "$MODEL_NAME" --model-version "$MODEL_VERSION" --model-format OpenAI --sku-name "Standard" --sku-capacity 10
           
           OAI_ENDPOINT=$(az cognitiveservices account show -n $OAI_NAME -g $RG --query properties.endpoint -o tsv)
@@ -463,7 +473,7 @@ jobs:
       - name: Generate Phase 4 Summary
         run: |
           echo "### 🏗️ Phase 4 : Déploiement Infra IA, APIM & Data (100% Zero-Touch)" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Azure OpenAI** provisionné & Modèle déployé" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Azure OpenAI** provisionné & Modèle déployé ($MODEL_NAME)" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Azure Event Hubs** (Data Streaming AMQP) provisionné" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Azure API Management** (Sécurité API) déployé" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Container App** mise à jour dynamiquement avec les nouvelles clés (SecretRef)" >> $GITHUB_STEP_SUMMARY
