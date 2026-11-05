@@ -392,17 +392,25 @@ jobs:
           echo "🤖 Provisionnement Azure OpenAI ($OAI_NAME)..."
           az cognitiveservices account create -n $OAI_NAME -g $RG -l $LOC --kind OpenAI --sku s0 --yes
           
-          echo "🔍 Recherche dynamique du modèle le plus économique ('mini') post-4o..."
-          # Exclusion stricte de la branche 4o (obsolète mars 2026) et sélection du modèle mini d'entrée de gamme
-          MODEL_JSON=$(az cognitiveservices account list-models -g $RG -n $OAI_NAME --query "[?(contains(name, 'mini') || contains(model.name, 'mini')) && !contains(name, '4o') && !contains(model.name, '4o')] | sort_by(@, &name) | [0]" -o json 2>/dev/null || echo "{}")
+          echo "⏳ Polling : Attente de la propagation des modèles Azure (évite le plantage du fallback)..."
+          # Il faut attendre qu'Azure peuple la liste des modèles pour ce nouveau compte
+          for i in {1..6}; do
+            MODEL_JSON=$(az cognitiveservices account list-models -g $RG -n $OAI_NAME --query "[?(contains(name, 'mini') || contains(model.name, 'mini')) && !contains(name, '4o') && !contains(model.name, '4o')] | sort_by(@, &name) | [0]" -o json 2>/dev/null || echo "{}")
+            if [ "$MODEL_JSON" != "{}" ] && [ "$MODEL_JSON" != "null" ]; then
+              echo "✅ Modèles propagés !"
+              break
+            fi
+            echo "🔄 API Azure vide, nouvelle tentative dans 10s ($i/6)..."
+            sleep 10
+          done
           
           MODEL_NAME=$(echo "$MODEL_JSON" | jq -r 'if .model.name then .model.name elif .name then .name else "gpt-5o-mini" end')
-          MODEL_VERSION=$(echo "$MODEL_JSON" | jq -r 'if .model.version then .model.version elif .version then .version else "2026-05-13" end')
+          MODEL_VERSION=$(echo "$MODEL_JSON" | jq -r 'if .model.version then .model.version elif .version then .version else "2024-07-18" end')
           
-          # Sécurité absolue : si l'API est muette au démarrage, on force un standard pérenne 2026
+          # Sécurité absolue : si l'API est muette au démarrage, on force un standard pérenne
           if [ -z "$MODEL_NAME" ] || [ "$MODEL_NAME" == "null" ]; then
               MODEL_NAME="gpt-5o-mini"
-              MODEL_VERSION="2026-05-13"
+              MODEL_VERSION="2024-07-18" # Version Azure stable et universellement acceptée par l'API
           fi
           
           echo "🧠 Déploiement du modèle $MODEL_NAME (Version: $MODEL_VERSION) sous le nom gpt-5-mini-Agent-arbitrage-auditor..."
