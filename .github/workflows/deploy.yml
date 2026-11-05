@@ -409,11 +409,11 @@ jobs:
           echo "🔍 Recherche du modèle le plus économique ('mini') sur le catalogue propagé..."
           
           # 2. Extraction stricte du nom ET de la version couplée (évite le mismatch Name/Version)
-          # On filtre sur 'mini', on trie par nom ascendant et on prend le premier résultat valide.
-          MODEL_INFO=$(echo "$MODELS_JSON" | jq -r '[.[] | select(.model.name | contains("mini")) | select(.model.format == "OpenAI")] | sort_by(.model.name) | .[0]')
+          # Sécurisation jq (// "") : on remplace les valeurs nulles par du vide pour éviter les crashs du filtre 'contains'
+          MODEL_INFO=$(echo "$MODELS_JSON" | jq -r '[.[] | select((.model.name // .name // "") | contains("mini")) | select((.model.format // "") == "OpenAI")] | sort_by(.model.name // .name) | .[0]')
           
-          MODEL_NAME=$(echo "$MODEL_INFO" | jq -r '.model.name // empty')
-          MODEL_VERSION=$(echo "$MODEL_INFO" | jq -r '.model.version // empty')
+          MODEL_NAME=$(echo "$MODEL_INFO" | jq -r '.model.name // .name // empty')
+          MODEL_VERSION=$(echo "$MODEL_INFO" | jq -r '.model.version // .version // empty')
           
           # 3. Fallback sécurisé sans mélange de versions : Si rien n'est trouvé, on impose un couple parfaitement valide (gpt-4o-mini + 2024-07-18)
           if [ -z "$MODEL_NAME" ]; then
