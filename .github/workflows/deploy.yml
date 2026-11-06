@@ -405,7 +405,7 @@ jobs:
             sleep 10
           done
 
-echo "🔍 Lecture des capacités réelles sur la région $LOC (via az cognitiveservices account list-models)..."
+          echo "🔍 Lecture des capacités réelles sur la région $LOC (via az cognitiveservices account list-models)..."
           
           # Extraction stricte : on prend la liste brute, on filtre sur 'mini' et le format OpenAI, puis on extrait le nom et la version du premier résultat viable.
           # Cela garantit qu'on utilise un couple (Modèle + Version) qui existe VRAIMENT dans le JSON de réponse Azure, respectant tes quotas (TPM/RPM).
