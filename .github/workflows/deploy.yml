@@ -407,28 +407,42 @@ jobs:
 
           echo "🔍 Lecture des capacités réelles sur la région $LOC (via az cognitiveservices account list-models)..."
           
-          # Extraction stricte : on prend la liste brute, on filtre sur 'mini' et le format OpenAI, puis on extrait le nom et la version du premier résultat viable.
-          # Cela garantit qu'on utilise un couple (Modèle + Version) qui existe VRAIMENT dans le JSON de réponse Azure, respectant tes quotas (TPM/RPM).
           MODELS_JSON=$(az cognitiveservices account list-models -g $RG -n $OAI_NAME -o json)
           
-          # Modification jq : On remonte d'un niveau. La commande az list-models renvoie parfois [{"name": "gpt-4o-mini", "version": "...", "format": "OpenAI"}] directement, 
-          # et non [{"model": {"name": ...}}]. On vérifie donc le nom à la racine de chaque objet du tableau JSON.
-          MODEL_INFO=$(echo "$MODELS_JSON" | jq -r '[.[] | select((.name != null or .model.name != null) and (.format == "OpenAI" or .model.format == "OpenAI")) | select((.name // .model.name) | ascii_downcase | contains("mini"))] | sort_by(.name // .model.name) | reverse | .[0]')
+          # Extraction d'une LISTE de tous les modèles candidats 'mini' sous la forme Nom|Version
+          # On les trie pour privilégier les modèles les plus récents/pertinents
+          MODEL_CANDIDATES=$(echo "$MODELS_JSON" | jq -r '[.[] | select((.name != null or .model.name != null) and (.format == "OpenAI" or .model.format == "OpenAI")) | select((.name // .model.name) | ascii_downcase | contains("mini"))] | sort_by(.name // .model.name) | reverse | .[] | "\(.name // .model.name)|\(.version // .model.version)"')
           
-          MODEL_NAME=$(echo "$MODEL_INFO" | jq -r '.name // .model.name // empty')
-          MODEL_VERSION=$(echo "$MODEL_INFO" | jq -r '.version // .model.version // empty')
-          
-          if [ -z "$MODEL_NAME" ] || [ "$MODEL_NAME" == "null" ]; then
+          if [ -z "$MODEL_CANDIDATES" ]; then
               echo "❌ ERREUR CRITIQUE : Aucun modèle de type 'mini' n'est disponible ou n'a de quota sur la région $LOC."
-              echo "Voici la liste brute des modèles remontés par Azure pour ce compte :"
-              echo "$MODELS_JSON" | jq -r '.[].name // .[].model.name // "Champ name introuvable"'
               exit 1
           fi
           
-          echo "✅ Découverte réussie : Déploiement de $MODEL_NAME (Version: $MODEL_VERSION)"
+          DEPLOY_SUCCESS=false
           
-          echo "🧠 Déploiement du modèle $MODEL_NAME (Version: $MODEL_VERSION) sous le nom gpt-5-mini-Agent-arbitrage-auditor..."
-          az cognitiveservices account deployment create -g $RG -n $OAI_NAME --deployment-name gpt-5-mini-Agent-arbitrage-auditor --model-name "$MODEL_NAME" --model-version "$MODEL_VERSION" --model-format OpenAI --sku-name "Standard" --sku-capacity 10
+          # Boucle Try/Catch robuste : On tente de déployer chaque candidat. Si Azure bloque (ex: ServiceModelDeprecating), on passe au suivant.
+          for CANDIDATE in $MODEL_CANDIDATES; do
+            M_NAME=$(echo $CANDIDATE | cut -d'|' -f1)
+            M_VER=$(echo $CANDIDATE | cut -d'|' -f2)
+            
+            echo "▶️ Tentative de déploiement du candidat : $M_NAME (Version $M_VER)..."
+            
+            # On capte l'erreur silencieusement. Si ça passe (code 0), on valide et on sort de la boucle.
+            if az cognitiveservices account deployment create -g $RG -n $OAI_NAME --deployment-name gpt-5-mini-Agent-arbitrage-auditor --model-name "$M_NAME" --model-version "$M_VER" --model-format OpenAI --sku-name "Standard" --sku-capacity 10 >/dev/null 2>&1; then
+              echo "✅ Succès ! Le modèle $M_NAME (Version $M_VER) a été déployé avec succès."
+              DEPLOY_SUCCESS=true
+              MODEL_NAME="$M_NAME"
+              MODEL_VERSION="$M_VER"
+              break
+            else
+              echo "⚠️ Échec du déploiement pour $M_NAME $M_VER (Probablement déprécié ou quota insuffisant). Passage au candidat suivant..."
+            fi
+          done
+          
+          if [ "$DEPLOY_SUCCESS" = false ]; then
+             echo "❌ ERREUR CRITIQUE : Tous les modèles 'mini' trouvés ont été rejetés par Azure (dépréciés ou quotas atteints)."
+             exit 1
+          fi
           
           OAI_ENDPOINT=$(az cognitiveservices account show -n $OAI_NAME -g $RG --query properties.endpoint -o tsv)
           OAI_KEY=$(az cognitiveservices account keys list -n $OAI_NAME -g $RG --query key1 -o tsv)
