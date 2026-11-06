@@ -405,21 +405,23 @@ jobs:
             sleep 10
           done
 
-          echo "🔍 Lecture des capacités réelles sur la région $LOC (via az cognitiveservices account list-models)..."
+echo "🔍 Lecture des capacités réelles sur la région $LOC (via az cognitiveservices account list-models)..."
           
           # Extraction stricte : on prend la liste brute, on filtre sur 'mini' et le format OpenAI, puis on extrait le nom et la version du premier résultat viable.
           # Cela garantit qu'on utilise un couple (Modèle + Version) qui existe VRAIMENT dans le JSON de réponse Azure, respectant tes quotas (TPM/RPM).
           MODELS_JSON=$(az cognitiveservices account list-models -g $RG -n $OAI_NAME -o json)
           
-          MODEL_INFO=$(echo "$MODELS_JSON" | jq -r '[.[] | select(.model.name != null and .model.version != null and .model.format == "OpenAI") | select(.model.name | ascii_downcase | contains("mini"))] | sort_by(.model.name) | reverse | .[0]')
+          # Modification jq : On remonte d'un niveau. La commande az list-models renvoie parfois [{"name": "gpt-4o-mini", "version": "...", "format": "OpenAI"}] directement, 
+          # et non [{"model": {"name": ...}}]. On vérifie donc le nom à la racine de chaque objet du tableau JSON.
+          MODEL_INFO=$(echo "$MODELS_JSON" | jq -r '[.[] | select((.name != null or .model.name != null) and (.format == "OpenAI" or .model.format == "OpenAI")) | select((.name // .model.name) | ascii_downcase | contains("mini"))] | sort_by(.name // .model.name) | reverse | .[0]')
           
-          MODEL_NAME=$(echo "$MODEL_INFO" | jq -r '.model.name // empty')
-          MODEL_VERSION=$(echo "$MODEL_INFO" | jq -r '.model.version // empty')
+          MODEL_NAME=$(echo "$MODEL_INFO" | jq -r '.name // .model.name // empty')
+          MODEL_VERSION=$(echo "$MODEL_INFO" | jq -r '.version // .model.version // empty')
           
           if [ -z "$MODEL_NAME" ] || [ "$MODEL_NAME" == "null" ]; then
               echo "❌ ERREUR CRITIQUE : Aucun modèle de type 'mini' n'est disponible ou n'a de quota sur la région $LOC."
-              echo "Voici la liste des modèles remontés par Azure pour ce compte :"
-              echo "$MODELS_JSON" | jq -r '.[].model.name'
+              echo "Voici la liste brute des modèles remontés par Azure pour ce compte :"
+              echo "$MODELS_JSON" | jq -r '.[].name // .[].model.name // "Champ name introuvable"'
               exit 1
           fi
           
