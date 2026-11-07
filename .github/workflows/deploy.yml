@@ -457,7 +457,7 @@ jobs:
           # Hub Producer (Simulation Fabric Simulateur)
           az eventhubs eventhub create -n "esehpart75b47fp5rtc69po_eh" --namespace-name $EH_NS -g $RG
           
-          EH_CONN_STR=$(az eventhubs namespace authorization-rule keys list -g $RG --namespace-name $EH_NS -n RootManageSharedAccessKey --query primaryConnectionString -o tsv)
+          EH_CONN_STR=$(az eventhubs namespace authorization-rule keys list -g $RG --namespace-name $EH_NS --name RootManageSharedAccessKey --query primaryConnectionString -o tsv)
           
           # 3. Azure API Management (Tier Consumption - Déploiement très rapide pour le Zero-Trust)
           APIM_NAME="apim-tourcontrole-$RUN_ID"
