@@ -466,7 +466,7 @@ jobs:
           # Création API
           az apim api create -g $RG -n $APIM_NAME --api-id finops-auditor --display-name "OpenAI Proxy" --path "/finops-auditor" --protocols https
           # Création Opération
-          az apim api operation create -g $RG -n $APIM_NAME --api-id finops-auditor --operation-id chat-completions --display-name "Chat Completions" --method POST --url-template "/deployments/{deploymentId}/chat/completions"
+          az apim api operation create -g $RG -n $APIM_NAME --api-id finops-auditor --operation-id chat-completions --display-name "Chat Completions" --method POST --url-template "/deployments/{deploymentId}/chat/completions" --template-parameters name=deploymentId required=true type=string
           
           # Construction propre du JSON pour l'API REST Azure (évite les bugs YAML/Bash)
           POLICY_XML="<policies><inbound><base /><set-backend-service base-url=\"${OAI_ENDPOINT}\" /><set-header name=\"api-key\" exists-action=\"override\"><value>${OAI_KEY}</value></set-header></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
