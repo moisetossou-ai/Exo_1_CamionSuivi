@@ -394,7 +394,6 @@ jobs:
           
           echo "⏳ Polling : Attente de la propagation des modèles Azure (évite le plantage du fallback)..."
           
-          # 1. Attendre que l'API réponde avec une liste (au moins un modèle)
           for i in {1..6}; do
             ALL_MODELS=$(az cognitiveservices account list-models -g $RG -n $OAI_NAME -o json 2>/dev/null || echo "[]")
             if [ "$ALL_MODELS" != "[]" ] && [ "$ALL_MODELS" != "null" ] && [ "$(echo "$ALL_MODELS" | jq '. | length')" -gt 0 ]; then
@@ -405,12 +404,10 @@ jobs:
             sleep 10
           done
 
-          echo "🔍 Lecture des capacités réelles sur la région $LOC (via az cognitiveservices account list-models)..."
+          echo "🔍 Recherche dynamique du modèle le plus économique ('mini') sur le catalogue de la région $LOC..."
           
           MODELS_JSON=$(az cognitiveservices account list-models -g $RG -n $OAI_NAME -o json)
           
-          # Extraction d'une LISTE de tous les modèles candidats 'mini' sous la forme Nom|Version
-          # On les trie pour privilégier les modèles les plus récents/pertinents
           MODEL_CANDIDATES=$(echo "$MODELS_JSON" | jq -r '[.[] | select((.name != null or .model.name != null) and (.format == "OpenAI" or .model.format == "OpenAI")) | select((.name // .model.name) | ascii_downcase | contains("mini"))] | sort_by(.name // .model.name) | reverse | .[] | "\(.name // .model.name)|\(.version // .model.version)"')
           
           if [ -z "$MODEL_CANDIDATES" ]; then
@@ -420,60 +417,76 @@ jobs:
           
           DEPLOY_SUCCESS=false
           
-          # Boucle Try/Catch robuste : On tente de déployer chaque candidat. Si Azure bloque (ex: ServiceModelDeprecating), on passe au suivant.
           for CANDIDATE in $MODEL_CANDIDATES; do
             M_NAME=$(echo $CANDIDATE | cut -d'|' -f1)
             M_VER=$(echo $CANDIDATE | cut -d'|' -f2)
             
             echo "▶️ Tentative de déploiement du candidat : $M_NAME (Version $M_VER)..."
             
-            # On capte l'erreur silencieusement. Si ça passe (code 0), on valide et on sort de la boucle.
-            if az cognitiveservices account deployment create -g $RG -n $OAI_NAME --deployment-name gpt-5-mini-Agent-arbitrage-auditor --model-name "$M_NAME" --model-version "$M_VER" --model-format OpenAI --sku-name "Standard" --sku-capacity 10 >/dev/null 2>&1; then
-              echo "✅ Succès ! Le modèle $M_NAME (Version $M_VER) a été déployé avec succès."
+            DEPLOY_RESULT=$(az cognitiveservices account deployment create -g $RG -n $OAI_NAME --deployment-name gpt-5-mini-Agent-arbitrage-auditor --model-name "$M_NAME" --model-version "$M_VER" --model-format OpenAI --sku-name "Standard" --sku-capacity 10 -o json 2>/dev/null || echo "{}")
+            PROVISIONING_STATE=$(echo "$DEPLOY_RESULT" | jq -r '.properties.provisioningState // empty')
+            
+            if [ "$PROVISIONING_STATE" == "Succeeded" ]; then
+              echo "✅ Succès confirmé par Azure ! Le modèle $M_NAME (Version $M_VER) a été instancié."
               DEPLOY_SUCCESS=true
               MODEL_NAME="$M_NAME"
               MODEL_VERSION="$M_VER"
               break
             else
-              echo "⚠️ Échec du déploiement pour $M_NAME $M_VER (Probablement déprécié ou quota insuffisant). Passage au candidat suivant..."
+              echo "⚠️ Échec ou rejet silencieux pour $M_NAME $M_VER. Passage au candidat suivant..."
             fi
           done
           
           if [ "$DEPLOY_SUCCESS" = false ]; then
-             echo "❌ ERREUR CRITIQUE : Tous les modèles 'mini' trouvés ont été rejetés par Azure (dépréciés ou quotas atteints)."
+             echo "❌ ERREUR CRITIQUE : Tous les modèles 'mini' trouvés ont été rejetés par Azure."
              exit 1
           fi
           
           OAI_ENDPOINT=$(az cognitiveservices account show -n $OAI_NAME -g $RG --query properties.endpoint -o tsv)
           OAI_KEY=$(az cognitiveservices account keys list -n $OAI_NAME -g $RG --query key1 -o tsv)
           
-          # 2. Azure Event Hubs (Alternative Azure native à Microsoft Fabric Eventstream pour l'AMQP)
+          # 2. Azure Event Hubs
           EH_NS="eh-ns-tourcontrole-$RUN_ID"
           echo "📨 Provisionnement Azure Event Hubs (Namespace: $EH_NS)..."
           az eventhubs namespace create -n $EH_NS -g $RG -l $LOC --sku Standard
           
-          # Hub Consumer (Simulation Fabric Sortie pour main.py)
           az eventhubs eventhub create -n "des_6a98a52e-f305-4c1c-8416-aa337501afcb" --namespace-name $EH_NS -g $RG
-          # Hub Producer (Simulation Fabric Simulateur)
           az eventhubs eventhub create -n "esehpart75b47fp5rtc69po_eh" --namespace-name $EH_NS -g $RG
           
           EH_CONN_STR=$(az eventhubs namespace authorization-rule keys list -g $RG --namespace-name $EH_NS --name RootManageSharedAccessKey --query primaryConnectionString -o tsv)
           
-          # 3. Azure API Management (Tier Consumption - Déploiement très rapide pour le Zero-Trust)
+          # 3. Azure API Management (Zero-Trust Gateway)
           APIM_NAME="apim-tourcontrole-$RUN_ID"
           echo "🛡️ Provisionnement API Management ($APIM_NAME)..."
           az apim create -n $APIM_NAME -g $RG -l $LOC --publisher-name "TourDeControle" --publisher-email "admin@tourcontrole.com" --sku-name Consumption
           APIM_ENDPOINT=$(az apim show -n $APIM_NAME -g $RG --query gatewayUrl -o tsv)
           
-          # 4. Azure Data Explorer (KQL Database - Kusto)
+          echo "⚙️ Automatisation Zero-Trust : Création API et Injection de la Politique XML..."
+          
+          # Création API
+          az apim api create -g $RG -n $APIM_NAME --api-id finops-auditor --display-name "OpenAI Proxy" --path "/finops-auditor" --protocols https
+          # Création Opération
+          az apim api operation create -g $RG -n $APIM_NAME --api-id finops-auditor --operation-id chat-completions --display-name "Chat Completions" --method POST --url-template "/deployments/{deploymentId}/chat/completions"
+          
+          # Construction propre du JSON pour l'API REST Azure (évite les bugs YAML/Bash)
+          POLICY_XML="<policies><inbound><base /><set-backend-service base-url=\"${OAI_ENDPOINT}\" /><set-header name=\"api-key\" exists-action=\"override\"><value>${OAI_KEY}</value></set-header></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+          jq -n --arg xml "$POLICY_XML" '{properties: {value: $xml, format: "xml"}}' > policy.json
+          
+          SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+          az rest --method put \
+            --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.ApiManagement/service/$APIM_NAME/apis/finops-auditor/policies/policy?api-version=2022-08-01" \
+            --body @policy.json
+          
+          echo "✅ Politique APIM (Reverse Proxy OpenAI) appliquée avec succès."
+          
+          # 4. Azure Data Explorer (KQL Database)
           KUSTO_NAME="kql-tourcontrole-$RUN_ID"
           echo "📊 Provisionnement Azure Data Explorer (KQL Database)..."
-          # L'extension kusto doit être ajoutée
           az extension add -n kusto -y >/dev/null 2>&1
           az kusto cluster create -n $KUSTO_NAME -g $RG -l $LOC --sku name="Dev(No SLA)_Standard_E2a_v4" capacity=1 tier="Basic" || echo "Cluster Kusto existant ou en erreur, on continue."
           
-          # 5. Injection dynamique (Zero-Touch) des variables dans la Container App existante
-          echo "🔄 Mise à jour à chaud de la Container App avec les nouvelles variables..."
+          # 5. Injection dynamique des variables (Container App)
+          echo "🔄 Mise à jour de la Container App..."
           az containerapp secret set -n app-tourcontrole -g $RG --secrets "apim-key=zero-trust-key" "eh-conn=$EH_CONN_STR" "oai-key=$OAI_KEY"
           
           az containerapp update -n app-tourcontrole -g $RG \
@@ -493,5 +506,5 @@ jobs:
           echo "### 🏗️ Phase 4 : Déploiement Infra IA, APIM & Data (100% Zero-Touch)" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Azure OpenAI** provisionné & Modèle déployé" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Azure Event Hubs** (Data Streaming AMQP) provisionné" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Azure API Management** (Sécurité API) déployé" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Azure API Management** (Sécurité API & Routage Automatisés) déployé" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Container App** mise à jour dynamiquement avec les nouvelles clés (SecretRef)" >> $GITHUB_STEP_SUMMARY
