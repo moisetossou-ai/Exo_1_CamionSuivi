@@ -683,11 +683,16 @@ function connectWebSocket() {
     st.className = "mono font-bold text-emerald-600"; 
   }
   
-  // Appel immédiat puis boucle toutes les 3 secondes
+  // Appel immédiat puis boucle conditionnelle toutes les 3 secondes
   fetchFleetData();
-  setInterval(fetchFleetData, 3000);
+  setInterval(() => {
+    const activeView = document.querySelector('.nav-tab-btn.bg-cyan-600')?.dataset.target;
+    // On poll uniquement si on est sur le Dashboard, la carte Fullscreen ou la vue HITL
+    if (['dashboard', 'fullscreen-map', 'hitl', 'fleet-manager'].includes(activeView)) {
+        fetchFleetData();
+    }
+  }, 3000);
 }
-
 async function fetchFleetData() {
   if (state.isPaused) return;
   
@@ -1831,18 +1836,22 @@ function exportTableToCSV(tbodyId, filename) {
     if (cols.length === 1 && cols[0].colSpan > 1) continue; 
     const limit = tbodyId === 'fleet-manager-table-body' ? cols.length - 1 : cols.length;
     for (let j = 0; j < limit; j++) {
-      let data = cols[j].innerText.replace(/(
-|
-|
-)/gm, " ").replace(/"/g, '""');
+      // CORRECTION ICI : Ajout strict des anti-slash \r et \n
+      let data = cols[j].innerText.replace(/(\r\n|\n|\r)/gm, " ").replace(/"/g, '""');
       row.push('"' + data.trim() + '"');
     }
-    csv.push(headerRow.join(";"));
+    csv.push(row.join(";"));
   }
   
+  // CORRECTION ICI : Ajout strict des anti-slash devant uFEFF et n
   const csvFile = new Blob(["\uFEFF" + csv.join("\n")], {type: "text/csv;charset=utf-8;"});
-  const downloadLink = document.createElement("a"); downloadLink.download = filename; downloadLink.href = window.URL.createObjectURL(csvFile); downloadLink.style.display = "none";
-  document.body.appendChild(downloadLink); downloadLink.click(); document.body.removeChild(downloadLink);
+  const downloadLink = document.createElement("a"); 
+  downloadLink.download = filename; 
+  downloadLink.href = window.URL.createObjectURL(csvFile); 
+  downloadLink.style.display = "none";
+  document.body.appendChild(downloadLink); 
+  downloadLink.click(); 
+  document.body.removeChild(downloadLink);
 }
 
 function syncFleetCounters() {
@@ -1958,8 +1967,8 @@ function exportSelectedToCSV(mode) {
     
     csv += `"${item.id || item.truck_id}";"${date}";"${item.truck_id}";"${item.driver_token}";"${item.priority}";"${delay}";"${cost}";"${decision}"\n`;
   });
-  
-  const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8;" });
+
+  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -1970,110 +1979,4 @@ function exportSelectedToCSV(mode) {
   URL.revokeObjectURL(url);
   
   showNotification(`Export généré : ${checkboxes.length} dossier(s)`, "success");
-}
-
-// ==========================================
-// 3. LOGIQUE RÉSEAU & SYNCHRONISATION COSMOS DB
-// ==========================================
-function connectWebSocket() {
-  // L'ancienne logique WebSocket est remplacée par un Polling sur la route Cosmos DB
-  const st = document.getElementById('ws-status');
-  if (st) { 
-    st.innerText = "Connecté (Cosmos DB)"; 
-    st.className = "mono font-bold text-emerald-600"; 
-  }
-  
-  // Appel immédiat puis boucle toutes les 3 secondes
-  fetchFleetData();
-  setInterval(fetchFleetData, 3000);
-}
-
-async function fetchFleetData() {
-  if (state.isPaused) return;
-  
-  try {
-    const response = await fetch('/api/fleet');
-    if (!response.ok) throw new Error("Erreur HTTP " + response.status);
-    
-    const data = await response.json();
-    if (data.status === "success" && Array.isArray(data.trucks)) {
-      data.trucks.forEach(truckData => {
-        processIncomingCosmosEvent(truckData);
-      });
-      
-      const totEl = document.getElementById('total-events-count');
-      if (totEl) totEl.innerText = data.count;
-    }
-  } catch (error) {
-    console.error("❌ Erreur de synchronisation Cosmos DB :", error);
-    const st = document.getElementById('ws-status');
-    if (st) { st.innerText = "Erreur Sync"; st.className = "mono font-bold text-rose-600"; }
-  }
-}
-
-function processIncomingCosmosEvent(data) {
-  const eventEpoch = Date.now();
-  if (typeof state.recordStreamEvent === 'function') {
-    const currentRate = state.recordStreamEvent(eventEpoch);
-    updateThroughputUI(currentRate);
-  }
-
-  const isNew = !state.FLEET_MAP[data.truck_id];
-  const truck = state.FLEET_MAP[data.truck_id] || { 
-    id: data.truck_id, license_plate: data.license_plate || "XX-000-XX",
-    driver_token: data.driver_token || "--", axis: data.axis || "Axe inconnu", priority: data.priority || 1, 
-    cargo: data.cargo || "Fret", lat: 49.80, lng: 2.70, status: "ok", origin: "COSMOS_DB" 
-  };
-  
-  if (truck.status === "maintenance") return;
-
-  truck.priority = Number(data.priority) || 1; 
-  truck.delay = Number(data.delay_minutes) || 0; 
-  truck.cost = Number(data.cost_eur) || 0;
-  truck.license_plate = data.license_plate || truck.license_plate;
-  truck.last_update = Date.now();
-  truck.cargo = data.cargo || truck.cargo;
-  truck.axis = data.axis || truck.axis;
-  
-  if (data.requires_human) truck.status = "critical";
-  else truck.status = "ok";
-
-  if (data.latitude && data.longitude) {
-    truck.lat = Number(data.latitude); truck.lng = Number(data.longitude);
-  } else if (isNew) {
-    const baseCenter = state.CORRIDOR_CENTERS[truck.axis] || [49.80, 2.70];
-    truck.lat = baseCenter[0] + (Math.random() - 0.5) * 0.6; truck.lng = baseCenter[1] + (Math.random() - 0.5) * 0.6;
-  }
-
-  state.FLEET_MAP[data.truck_id] = truck;
-  if (isNew) { populateCargoFilterDropdown(); populateFullscreenSelect(); }
-
-  updateTruckMarker(truck); updateFullscreenTruckMarker(truck); 
-  
-  // On ne déclenche les rendus coûteux que si l'interface est ouverte
-  const activeView = document.querySelector('.nav-tab-btn.bg-cyan-600')?.dataset.target;
-  if (activeView === 'dashboard') renderFleet();
-  if (activeView === 'fleet-manager') renderFleetManagerTable();
-  
-  if (data.requires_human) {
-    if (!data.timestamp) data.timestamp = new Date().toISOString();
-    
-    // Normalisation des clés pour l'affichage HITL existant
-    data.delay = data.delay_minutes;
-    data.cost = data.cost_eur;
-    data.incident = data.incident_reason;
-    
-    const existingIdx = state.pendingArbitrations.findIndex(p => p.truck_id === data.truck_id);
-    if (existingIdx !== -1) {
-        // Mettre à jour l'existant sans polluer la liste
-        state.pendingArbitrations[existingIdx] = data;
-    } else {
-        state.pushWithLimit(state.pendingArbitrations, data, 500); 
-        addLog("warn", `[ESCALADE] ${truck.id} [${truck.license_plate}] (P${truck.priority}) : ${data.decision || "Intervention requise."}`);
-    }
-    
-    populateHitlTruckDropdown(); 
-    if (activeView === 'hitl') renderArbitrageQueue(); 
-    updateHitlTruckMarker(data);
-  }
 }
