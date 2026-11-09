@@ -213,48 +213,55 @@ jobs:
             exit 1
           fi
 
-          # 6. Patch de l'Application ID URI (api://<CLIENT_ID>) ET création du Scope (access_as_user) indispensable pour MSAL
-          echo "🔗 Configuration de l'Application ID URI et du Scope API..."
-          SCOPE_ID=$(uuidgen)
+          # 6. Patch de l'Application ID URI (api://<CLIENT_ID>) ET création du Scope (AVEC IDEMPOTENCE)
+          echo "🔗 Vérification de l'Application ID URI et du Scope API..."
+          EXISTING_URI=$(az ad app show --id $CLIENT_ID --query "identifierUris[0]" -o tsv 2>/dev/null || echo "")
           
-          MAX_RETRIES_GRAPH=12
-          RETRY_COUNT_GRAPH=0
-          PATCH_SUCCESS=false
+          if [ "$EXISTING_URI" == "api://$CLIENT_ID" ]; then
+            echo "✅ L'App Registration est déjà configurée avec l'URI et le Scope ! (Skipping patch)"
+          else
+            echo "Configuration de l'Application ID URI et du Scope API..."
+            SCOPE_ID=$(uuidgen)
+            
+            MAX_RETRIES_GRAPH=12
+            RETRY_COUNT_GRAPH=0
+            PATCH_SUCCESS=false
 
-          while [ $RETRY_COUNT_GRAPH -lt $MAX_RETRIES_GRAPH ]; do
-            if az rest --method PATCH \
-              --uri "https://graph.microsoft.com/v1.0/applications/$APP_OBJECT_ID" \
-              --headers 'Content-Type=application/json' \
-              --body "{
-                \"identifierUris\": [\"api://$CLIENT_ID\"],
-                \"api\": {
-                  \"oauth2PermissionScopes\": [
-                    {
-                      \"adminConsentDescription\": \"Allow the application to access the API on behalf of the signed-in user.\",
-                      \"adminConsentDisplayName\": \"Access Tour de Controle API\",
-                      \"id\": \"$SCOPE_ID\",
-                      \"isEnabled\": true,
-                      \"type\": \"User\",
-                      \"userConsentDescription\": \"Allow the application to access the API on your behalf.\",
-                      \"userConsentDisplayName\": \"Access API\",
-                      \"value\": \"access_as_user\"
-                    }
-                  ]
-                }
-              }" >/dev/null 2>&1; then
-              echo "✅ API Microsoft Graph synchronisée et patchée avec succès !"
-              PATCH_SUCCESS=true
-              break
-            else
-              echo "🔄 Attente de réplication sur l'API Microsoft Graph (Tentative $((RETRY_COUNT_GRAPH+1))/$MAX_RETRIES_GRAPH)..."
-              sleep 10
-              RETRY_COUNT_GRAPH=$((RETRY_COUNT_GRAPH+1))
+            while [ $RETRY_COUNT_GRAPH -lt $MAX_RETRIES_GRAPH ]; do
+              if az rest --method PATCH \
+                --uri "https://graph.microsoft.com/v1.0/applications/$APP_OBJECT_ID" \
+                --headers 'Content-Type=application/json' \
+                --body "{
+                  \"identifierUris\": [\"api://$CLIENT_ID\"],
+                  \"api\": {
+                    \"oauth2PermissionScopes\": [
+                      {
+                        \"adminConsentDescription\": \"Allow the application to access the API on behalf of the signed-in user.\",
+                        \"adminConsentDisplayName\": \"Access Tour de Controle API\",
+                        \"id\": \"$SCOPE_ID\",
+                        \"isEnabled\": true,
+                        \"type\": \"User\",
+                        \"userConsentDescription\": \"Allow the application to access the API on your behalf.\",
+                        \"userConsentDisplayName\": \"Access API\",
+                        \"value\": \"access_as_user\"
+                      }
+                    ]
+                  }
+                }" >/dev/null 2>&1; then
+                echo "✅ API Microsoft Graph synchronisée et patchée avec succès !"
+                PATCH_SUCCESS=true
+                break
+              else
+                echo "🔄 Attente de réplication sur l'API Microsoft Graph (Tentative $((RETRY_COUNT_GRAPH+1))/$MAX_RETRIES_GRAPH)..."
+                sleep 10
+                RETRY_COUNT_GRAPH=$((RETRY_COUNT_GRAPH+1))
+              fi
+            done
+
+            if [ "$PATCH_SUCCESS" = false ]; then
+              echo "❌ CRITICAL ERROR : Impossible de patcher l'App Registration via Graph API après 120s."
+              exit 1
             fi
-          done
-
-          if [ "$PATCH_SUCCESS" = false ]; then
-            echo "❌ CRITICAL ERROR : Impossible de patcher l'App Registration via Graph API après 120s."
-            exit 1
           fi
 
           # 7. Création de la Container App
@@ -281,14 +288,21 @@ jobs:
               ENTRA_CLIENT_ID="$CLIENT_ID" \
               ENTRA_TENANT_ID="$TENANT_ID"
 
-          # 8. Récupération de l'URL finale et configuration des Redirect URIs. 
+          # 8. Récupération de l'URL finale et configuration des Redirect URIs (AVEC IDEMPOTENCE)
           APP_URL=$(az containerapp show --name app-tourcontrole --resource-group rg-tourcontrole-prod --query properties.configuration.ingress.fqdn -o tsv)
-          echo "🔗 Configuration des Redirect URIs pour https://$APP_URL"
+          echo "🔗 Vérification des Redirect URIs pour https://$APP_URL"
           
-          az rest --method PATCH \
-            --uri "https://graph.microsoft.com/v1.0/applications/$APP_OBJECT_ID" \
-            --headers 'Content-Type=application/json' \
-            --body "{\"spa\":{\"redirectUris\":[\"https://$APP_URL\",\"https://$APP_URL/docs\",\"https://$APP_URL/oauth2-redirect\"]}}"
+          EXISTING_REDIRECTS=$(az ad app show --id $CLIENT_ID --query "spa.redirectUris" -o tsv 2>/dev/null || echo "")
+          
+          if echo "$EXISTING_REDIRECTS" | grep -q "https://$APP_URL"; then
+            echo "✅ Redirect URIs déjà configurés pour cette URL ! (Skipping patch)"
+          else
+            echo "Configuration des Redirect URIs..."
+            az rest --method PATCH \
+              --uri "https://graph.microsoft.com/v1.0/applications/$APP_OBJECT_ID" \
+              --headers 'Content-Type=application/json' \
+              --body "{\"spa\":{\"redirectUris\":[\"https://$APP_URL\",\"https://$APP_URL/docs\",\"https://$APP_URL/oauth2-redirect\"]}}"
+          fi
 
           # 9. Exportation des variables pour le rapport final
           echo "APP_URL=$APP_URL" >> $GITHUB_ENV
