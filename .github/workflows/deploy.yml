@@ -560,28 +560,28 @@ jobs:
               FABRIC_EVENTSTREAM_NAME="esehpart75b47fp5rtc69po_eh" \
               CLOUD_HEADLESS_MODE="true"
 
-# 7. FULL AUTO : Déploiement de l'Agent IA Consommateur (Background Worker 24/7)
-      echo "🧠 Déploiement de l'Agent IA en microservice autonome..."
-      az containerapp create \
-        --name worker-agent-ia \
-        --resource-group $RG \
-        --environment cae-tourcontrole \
-        --image ${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi:${{ github.sha }} \
-        --registry-server ${{ secrets.REGISTRY_LOGIN_SERVER }} \
-        --registry-username ${{ secrets.REGISTRY_USERNAME }} \
-        --registry-password ${{ secrets.REGISTRY_PASSWORD }} \
-        --command "python" "fabric_agent_consumer.py" \
-        --secrets "eh-conn=$EH_CONN_STR" "apim-key=zero-trust-key" "cosmos-key=$DYN_COSMOS_KEY" \
-        --env-vars \
-          FABRIC_CONSUMER_CONNECTION_STRING="secretref:eh-conn" \
-          FABRIC_CONSUMER_EVENTHUB_NAME="esehpart75b47fp5rtc69po_eh" \
-          AZURE_APIM_ENDPOINT="$APIM_ENDPOINT/finops-auditor" \
-          AZURE_OPENAI_DEPLOYMENT="$MODEL_NAME_EXACT" \
-          AZURE_APIM_SUBSCRIPTION_KEY="secretref:apim-key" \
-          COSMOS_ENDPOINT="$DYN_COSMOS_ENDPOINT" \
-          COSMOS_KEY="secretref:cosmos-key" \
-          COSMOS_DATABASE="TourDeControleDB" \
-          COSMOS_CONTAINER="production_state"
+          # 7. FULL AUTO : Déploiement de l'Agent IA Consommateur (Background Worker 24/7)
+          echo "🧠 Déploiement de l'Agent IA en microservice autonome..."
+          az containerapp create \
+            --name worker-agent-ia \
+            --resource-group $RG \
+            --environment cae-tourcontrole \
+            --image ${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi:${{ github.sha }} \
+            --registry-server ${{ secrets.REGISTRY_LOGIN_SERVER }} \
+            --registry-username ${{ secrets.REGISTRY_USERNAME }} \
+            --registry-password ${{ secrets.REGISTRY_PASSWORD }} \
+            --command "python" "fabric_agent_consumer.py" \
+            --secrets "eh-conn=$EH_CONN_STR" "apim-key=zero-trust-key" "cosmos-key=$DYN_COSMOS_KEY" \
+            --env-vars \
+              FABRIC_CONSUMER_CONNECTION_STRING="secretref:eh-conn" \
+              FABRIC_CONSUMER_EVENTHUB_NAME="esehpart75b47fp5rtc69po_eh" \
+              AZURE_APIM_ENDPOINT="$APIM_ENDPOINT/finops-auditor" \
+              AZURE_OPENAI_DEPLOYMENT="$MODEL_NAME_EXACT" \
+              AZURE_APIM_SUBSCRIPTION_KEY="secretref:apim-key" \
+              COSMOS_ENDPOINT="$DYN_COSMOS_ENDPOINT" \
+              COSMOS_KEY="secretref:cosmos-key" \
+              COSMOS_DATABASE="TourDeControleDB" \
+              COSMOS_CONTAINER="production_state"
 
       - name: Generate Phase 4 Summary
         run: |
