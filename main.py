@@ -10,11 +10,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-# Configuration du chemin d'accès pour les modules locaux
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 
-from api.routes import router  # noqa: E402
-from state_store import init_state_store  # noqa: E402
+from api.routes import router
+from state_store import init_state_store
 
 load_dotenv(override=True)
 logger = logging.getLogger("ControlTower-API")
@@ -40,8 +39,10 @@ if COSMOS_ENDPOINT and COSMOS_KEY:
         db = cosmos_client.get_database_client(DB_NAME)
         container = db.get_container_client(CONTAINER_NAME)
         logger.info(f"✅ Connecté à Cosmos DB : {DB_NAME}/{CONTAINER_NAME}")
+    except exceptions.CosmosHttpResponseError as e:
+        logger.error(f"❌ Erreur HTTP Cosmos DB : {e}")
     except Exception as e:  # noqa: BLE001
-        logger.error(f"❌ Erreur d'initialisation Cosmos DB : {e}")
+        logger.error(f"❌ Erreur inattendue Cosmos DB : {e}")
 
 # -----------------------------------------------------------------------------
 # Cycle de vie et initialisation de l'application FastAPI
