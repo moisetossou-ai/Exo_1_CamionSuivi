@@ -543,8 +543,8 @@ jobs:
               FABRIC_EVENTSTREAM_NAME="esehpart75b47fp5rtc69po_eh" \
               FABRIC_KQL_QUERY_URI="https://$KUSTO_NAME.$LOC.kusto.windows.net"
 
-          # 6. FULL AUTO : Déploiement du Simulateur de Flotte (Background Worker 24/7)
-          echo "🚚 Déploiement du simulateur en microservice autonome..."
+          # 6. FULL AUTO : Déploiement du Simulateur Avancé (Background Worker 24/7)
+          echo "🚚 Déploiement du simulateur (30 camions) en microservice autonome..."
           az containerapp create \
             --name worker-simulateur \
             --resource-group $RG \
@@ -553,11 +553,12 @@ jobs:
             --registry-server ${{ secrets.REGISTRY_LOGIN_SERVER }} \
             --registry-username ${{ secrets.REGISTRY_USERNAME }} \
             --registry-password ${{ secrets.REGISTRY_PASSWORD }} \
-            --command "python" "fabric_producer.py" \
+            --command "python" "fabric_realtime_simulator.py" \
             --secrets "eh-conn=$EH_CONN_STR" \
             --env-vars \
               FABRIC_EVENTSTREAM_CONNECTION_STRING="secretref:eh-conn" \
-              FABRIC_EVENTSTREAM_NAME="esehpart75b47fp5rtc69po_eh"
+              FABRIC_EVENTSTREAM_NAME="esehpart75b47fp5rtc69po_eh" \
+              CLOUD_HEADLESS_MODE="true"
 
           # 7. FULL AUTO : Déploiement de l'Agent IA Consommateur (Background Worker 24/7)
           echo "🧠 Déploiement de l'Agent IA en microservice autonome..."
