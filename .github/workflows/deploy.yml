@@ -282,7 +282,7 @@ jobs:
               COSMOS_DATABASE="TourDeControleDB" \
               COSMOS_CONTAINER="production_state" \
               AZURE_OPENAI_ENDPOINT="https://oai-tourcontrole-prod-arb-01.openai.azure.com/" \
-              AZURE_OPENAI_DEPLOYMENT_NAME="gpt-5-mini-Agent-arbitrage-auditor" \
+              AZURE_OPENAI_DEPLOYMENT_NAME="gpt-4o-mini" \
               USE_DEFAULT_AZURE_CREDENTIAL="false" \
               AZURE_OPENAI_API_KEY="secretref:azure-openai-api-key" \
               ENTRA_CLIENT_ID="$CLIENT_ID" \
@@ -445,14 +445,15 @@ jobs:
             
             echo "▶️ Tentative de déploiement du candidat : $M_NAME (Version $M_VER)..."
             
-            DEPLOY_RESULT=$(az cognitiveservices account deployment create -g $RG -n $OAI_NAME --deployment-name gpt-5-mini-Agent-arbitrage-auditor --model-name "$M_NAME" --model-version "$M_VER" --model-format OpenAI --sku-name "Standard" --sku-capacity 10 -o json 2>/dev/null || echo "{}")
+            # Utilisation du nom EXACT du modèle Azure (ex: gpt-4o-mini) comme nom de déploiement pour la transparence absolue
+            DEPLOY_RESULT=$(az cognitiveservices account deployment create -g $RG -n $OAI_NAME --deployment-name "$M_NAME" --model-name "$M_NAME" --model-version "$M_VER" --model-format OpenAI --sku-name "Standard" --sku-capacity 10 -o json 2>/dev/null || echo "{}")
             PROVISIONING_STATE=$(echo "$DEPLOY_RESULT" | jq -r '.properties.provisioningState // empty')
             
             if [ "$PROVISIONING_STATE" == "Succeeded" ]; then
               echo "✅ Succès confirmé par Azure ! Le modèle $M_NAME (Version $M_VER) a été instancié."
               DEPLOY_SUCCESS=true
-              MODEL_NAME="$M_NAME"
-              MODEL_VERSION="$M_VER"
+              # On sauvegarde le nom exact du modèle pour l'injecter plus tard dans les variables d'environnement
+              MODEL_NAME_EXACT="$M_NAME"
               break
             else
               echo "⚠️ Échec ou rejet silencieux pour $M_NAME $M_VER. Passage au candidat suivant..."
@@ -515,7 +516,7 @@ jobs:
           az containerapp update -n app-tourcontrole -g $RG \
             --set-env-vars \
               AZURE_OPENAI_ENDPOINT="$OAI_ENDPOINT" \
-              AZURE_OPENAI_DEPLOYMENT_NAME="gpt-5-mini-Agent-arbitrage-auditor" \
+              AZURE_OPENAI_DEPLOYMENT_NAME="$MODEL_NAME_EXACT" \
               AZURE_OPENAI_API_KEY="secretref:oai-key" \
               AZURE_APIM_ENDPOINT="$APIM_ENDPOINT/finops-auditor" \
               FABRIC_CONSUMER_CONNECTION_STRING="secretref:eh-conn" \
