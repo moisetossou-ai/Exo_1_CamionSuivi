@@ -8,13 +8,13 @@ import logging
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from azure.cosmos import CosmosClient, exceptions
 
-from api.routes import manager, router
-from services.amqp_listener import get_fabric_listener_task
+from api.routes import router
 from state_store import init_state_store
 
 load_dotenv(override=True)
@@ -25,19 +25,36 @@ ENTRA_CLIENT_ID = os.getenv("ENTRA_CLIENT_ID")
 ENTRA_TENANT_ID = os.getenv("ENTRA_TENANT_ID")
 
 # -----------------------------------------------------------------------------
+# Configuration Cosmos DB (Nouvelle source de vérité pour le temps réel)
+# -----------------------------------------------------------------------------
+COSMOS_ENDPOINT = os.getenv("COSMOS_ENDPOINT")
+COSMOS_KEY = os.getenv("COSMOS_KEY")
+DB_NAME = os.getenv("COSMOS_DATABASE", "TourDeControleDB")
+CONTAINER_NAME = os.getenv("COSMOS_CONTAINER", "production_state")
+
+cosmos_client = None
+container = None
+
+if COSMOS_ENDPOINT and COSMOS_KEY:
+    try:
+        cosmos_client = CosmosClient(COSMOS_ENDPOINT, credential=COSMOS_KEY)
+        db = cosmos_client.get_database_client(DB_NAME)
+        container = db.get_container_client(CONTAINER_NAME)
+        logger.info(f"✅ Connecté à Cosmos DB : {DB_NAME}/{CONTAINER_NAME}")
+    except Exception as e:
+        logger.error(f"❌ Erreur d'initialisation Cosmos DB : {e}")
+
+# -----------------------------------------------------------------------------
 # Cycle de vie et initialisation de l'application FastAPI
 # -----------------------------------------------------------------------------
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_state_store()
     
-    # Injection des dépendances pour la tâche d'écoute
-    fabric_listener_task = get_fabric_listener_task(manager)
-    task = asyncio.create_task(fabric_listener_task())
+    # L'ancien listener Event Hub a été retiré ici pour éviter les conflits de lecture.
+    # C'est désormais le 'worker-agent-ia' qui lit le flux et écrit dans Cosmos DB.
     
     yield
-    
-    task.cancel()
 
 app = FastAPI(
     title="Tour de Contrôle Logistique - Enterprise Edition", lifespan=lifespan
@@ -65,7 +82,21 @@ def get_dashboard():
 def health():
     eventhub_name = os.getenv("FABRIC_CONSUMER_EVENTHUB_NAME") or os.getenv("FABRIC_EVENTSTREAM_NAME")
     consumer_group = os.getenv("FABRIC_CONSUMER_GROUP", "$Default")
-    return {"status": "ok", "hub": eventhub_name, "group": consumer_group}
+    cosmos_status = "connected" if container else "disconnected"
+    return {"status": "ok", "hub": eventhub_name, "group": consumer_group, "cosmos_db": cosmos_status}
+
+@app.get("/api/fleet")
+def get_fleet_state():
+    """Récupère l'état instantané des camions depuis Cosmos DB."""
+    if not container:
+        raise HTTPException(status_code=500, detail="Base de données Cosmos DB non connectée.")
+    
+    try:
+        query = "SELECT * FROM c"
+        items = list(container.query_items(query=query, enable_cross_partition_query=True))
+        return {"status": "success", "count": len(items), "trucks": items}
+    except exceptions.CosmosHttpResponseError as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/api/auth-config")
 def get_auth_config():
