@@ -115,12 +115,8 @@ def should_trigger_llm(event_data: dict[str, Any]) -> tuple[bool, str, int]:
             0,
         )
 
-    return (
-        False,
-        f"Retard modéré (+{delay} min) sur fret P{priority} sous le seuil d'escalade IA. "
-        "Absorption automatique par la marge tampon SLA (0 token).",
-        0,
-    )
+    msg = f"Retard modéré (+{delay} min) sur fret P{priority} sous le seuil d'escalade IA. Absorption automatique par la marge tampon SLA (0 token)."
+    return False, msg, 0
 
 
 def evaluate_and_arbitrate(event_data: dict[str, Any]) -> dict[str, Any]:
