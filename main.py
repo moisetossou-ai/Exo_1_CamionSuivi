@@ -15,8 +15,8 @@ from fastapi.staticfiles import StaticFiles
 
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 
-from api.routes import router  # noqa: E402
-from state_store import init_state_store  # noqa: E402
+from api.routes import router
+from state_store import init_state_store
 
 load_dotenv(override=True)
 logger = logging.getLogger("ControlTower-API")
