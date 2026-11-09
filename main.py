@@ -12,6 +12,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 
@@ -46,6 +47,19 @@ if COSMOS_ENDPOINT and COSMOS_KEY:
         logger.error(f"❌ Erreur HTTP Cosmos DB : {e}")
     except Exception as e:  # noqa: BLE001
         logger.error(f"❌ Erreur inattendue Cosmos DB : {e}")
+
+
+# -----------------------------------------------------------------------------
+# Modèles Pydantic pour l'acquittement HITL Cosmos DB et le bouton Pause IA
+# -----------------------------------------------------------------------------
+class HitlResolvePayload(BaseModel):
+    event_id: str | None = None
+    truck_id: str | None = None
+    choice: str
+
+
+class AiTogglePayload(BaseModel):
+    enabled: bool
 
 
 # -----------------------------------------------------------------------------
@@ -125,6 +139,48 @@ def get_fleet_state():
             container.query_items(query=query, enable_cross_partition_query=True)
         )
         return {"status": "success", "count": len(items), "trucks": items}
+    except exceptions.CosmosHttpResponseError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@app.post("/api/fleet/resolve-cosmos")
+def resolve_truck_in_cosmos(payload: HitlResolvePayload):
+    """Acquitte l'alerte HITL directement dans Cosmos DB pour éviter que le camion ne repasse en critique."""
+    if not container or not payload.truck_id:
+        return {"status": "ignored"}
+
+    try:
+        doc = container.read_item(
+            item=payload.truck_id, partition_key=payload.truck_id
+        )
+        doc["requires_human"] = False
+        doc["delay_minutes"] = 0
+        doc["cost_eur"] = 0
+        doc["incident_reason"] = "Arbitrage traité par l'exploitant"
+        doc["decision"] = f"Dossier résolu manuellement ({payload.choice})."
+        container.upsert_item(doc)
+        return {"status": "resolved", "truck_id": payload.truck_id}
+    except exceptions.CosmosHttpResponseError:
+        return {"status": "not_found"}
+
+
+@app.post("/api/ai-toggle")
+def toggle_ai_analysis(payload: AiTogglePayload):
+    """Coupe ou active immédiatement les analyses IA (0 token) via le bouton Pause."""
+    if not container:
+        return {"status": "disconnected"}
+
+    try:
+        container.upsert_item(
+            {
+                "id": "SYSTEM_HEARTBEAT",
+                "last_seen_epoch": datetime.now(UTC).timestamp()
+                if payload.enabled
+                else 0.0,
+                "ai_enabled": payload.enabled,
+            }
+        )
+        return {"status": "ok", "ai_enabled": payload.enabled}
     except exceptions.CosmosHttpResponseError as e:
         raise HTTPException(status_code=500, detail=str(e)) from e
 

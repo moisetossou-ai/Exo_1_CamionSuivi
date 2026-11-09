@@ -241,10 +241,26 @@ function setupEventListeners() {
       });
   }
 
-  document.getElementById('pause-btn')?.addEventListener('click', () => {
+  document.getElementById('pause-btn')?.addEventListener('click', async () => {
     state.isPaused = !state.isPaused;
     const lbl = document.getElementById('pause-label');
-    if (lbl) lbl.innerText = state.isPaused ? "Reprendre" : "Pause";
+    const st = document.getElementById('ws-status');
+    if (lbl) lbl.innerText = state.isPaused ? "Reprendre (IA OFF)" : "Pause";
+    if (st && state.isPaused) {
+      st.innerText = "En Pause (0 Token)";
+      st.className = "mono font-bold text-amber-600";
+    }
+    try {
+      await fetch('/api/ai-toggle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: !state.isPaused })
+      });
+      showNotification(
+        state.isPaused ? "Flux et analyses IA mis en pause (0 token)." : "Analyses IA et synchronisation reprises.",
+        state.isPaused ? "info" : "success"
+      );
+    } catch (e) {}
   });
   document.getElementById('btn-reconnect-ws')?.addEventListener('click', () => {
     connectWebSocket();
@@ -701,8 +717,6 @@ async function fetchFleetData() {
     if (!response.ok) throw new Error("Erreur HTTP " + response.status);
     
     const data = await response.json();
-    
-    // 1. Remettre le statut en vert dès que la synchronisation réussit
     const st = document.getElementById('ws-status');
     if (st) { 
       st.innerText = "Connecté (Cosmos DB)"; 
@@ -715,7 +729,7 @@ async function fetchFleetData() {
       });
       
       const totEl = document.getElementById('total-events-count');
-      if (totEl) totEl.innerText = Object.keys(state.FLEET_MAP).length;
+      if (totEl) totEl.innerText = data.count;
     }
   } catch (error) {
     console.error("❌ Erreur de synchronisation Cosmos DB :", error);
@@ -725,15 +739,13 @@ async function fetchFleetData() {
 }
 
 function processIncomingCosmosEvent(data) {
-  // 2. Ignorer les documents système (RBAC, audit...) qui n'ont pas de truck_id valide
-  if (!data || !data.truck_id || data.truck_id === "undefined" || String(data.truck_id).startsWith("RBAC")) {
+  if (!data || !data.truck_id || data.truck_id === "undefined" || String(data.truck_id).startsWith("RBAC") || String(data.truck_id).startsWith("SYSTEM")) {
     return;
   }
 
   const existingTruck = state.FLEET_MAP[data.truck_id];
-  const incomingTimestamp = data.timestamp || data. _ts || null;
+  const incomingTimestamp = data.timestamp || data._ts || null;
 
-  // 3. Incrémenter le vumètre de débit uniquement si c'est un nouveau camion ou une nouvelle mise à jour
   const isUpdated = !existingTruck || (incomingTimestamp && existingTruck.last_event_ts !== incomingTimestamp);
   if (isUpdated && typeof state.recordStreamEvent === 'function') {
     const currentRate = state.recordStreamEvent(Date.now());
@@ -773,6 +785,7 @@ function processIncomingCosmosEvent(data) {
 
   updateTruckMarker(truck); updateFullscreenTruckMarker(truck); 
   
+  // On ne déclenche les rendus coûteux que si l'interface est ouverte
   const activeView = document.querySelector('.nav-tab-btn.bg-cyan-600')?.dataset.target;
   if (activeView === 'dashboard') renderFleet();
   if (activeView === 'fleet-manager') renderFleetManagerTable();
@@ -780,12 +793,14 @@ function processIncomingCosmosEvent(data) {
   if (data.requires_human) {
     if (!data.timestamp) data.timestamp = new Date().toISOString();
     
+    // Normalisation des clés pour l'affichage HITL existant
     data.delay = data.delay_minutes;
     data.cost = data.cost_eur;
     data.incident = data.incident_reason;
     
     const existingIdx = state.pendingArbitrations.findIndex(p => p.truck_id === data.truck_id);
     if (existingIdx !== -1) {
+        // Mettre à jour l'existant sans polluer la liste
         state.pendingArbitrations[existingIdx] = data;
     } else {
         state.pushWithLimit(state.pendingArbitrations, data, 500); 
@@ -811,8 +826,18 @@ async function resolveArbitrage(idx, action, skipRender = false) {
     timestamp: new Date().toISOString()
   }, 500);
 
-  try { await fetch('/api/hitl/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event_id: item.id || "sim", choice: choice }) }); } 
-  catch (e) {}
+  try {
+    await fetch('/api/hitl/resolve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event_id: item.id || "sim", truck_id: item.truck_id, choice: choice })
+    });
+    await fetch('/api/fleet/resolve-cosmos', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event_id: item.id || "sim", truck_id: item.truck_id, choice: choice })
+    });
+  } catch (e) {}
 
   if (state.FLEET_MAP[item.truck_id]) state.FLEET_MAP[item.truck_id].status = "ok";
   removeHitlTruckMarker(item.truck_id); closeHitlCard();
