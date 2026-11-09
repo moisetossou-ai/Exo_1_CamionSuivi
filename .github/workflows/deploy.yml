@@ -267,7 +267,7 @@ jobs:
               COSMOS_DATABASE="TourDeControleDB" \
               COSMOS_CONTAINER="production_state" \
               AZURE_OPENAI_ENDPOINT="https://oai-tourcontrole-prod-arb-01.openai.azure.com/" \
-              AZURE_OPENAI_DEPLOYMENT_NAME="agent-arbitrage-auditor" \
+              AZURE_OPENAI_DEPLOYMENT_NAME="gpt-5-mini-Agent-arbitrage-auditor" \
               USE_DEFAULT_AZURE_CREDENTIAL="false" \
               AZURE_OPENAI_API_KEY="secretref:azure-openai-api-key" \
               ENTRA_CLIENT_ID="$CLIENT_ID" \
@@ -465,10 +465,11 @@ jobs:
           
           # Création API
           az apim api create -g $RG -n $APIM_NAME --api-id finops-auditor --display-name "OpenAI Proxy" --path "/finops-auditor" --protocols https
-          # Création Opération
-          az apim api operation create -g $RG -n $APIM_NAME --api-id finops-auditor --operation-id chat-completions --display-name "Chat Completions" --method POST --url-template "/deployments/{deploymentId}/chat/completions"
           
-          # Construction propre du JSON pour l'API REST Azure (évite les bugs YAML/Bash)
+          # Création Opération - AVEC LES DEUX CORRECTIONS (/openai/deployments/ ET --template-parameters)
+          az apim api operation create -g $RG -n $APIM_NAME --api-id finops-auditor --operation-id chat-completions --display-name "Chat Completions" --method POST --url-template "/openai/deployments/{deploymentId}/chat/completions" --template-parameters name=deploymentId required=true type=string
+          
+          # Construction propre du JSON pour l'API REST Azure
           POLICY_XML="<policies><inbound><base /><set-backend-service base-url=\"${OAI_ENDPOINT}\" /><set-header name=\"api-key\" exists-action=\"override\"><value>${OAI_KEY}</value></set-header></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
           jq -n --arg xml "$POLICY_XML" '{properties: {value: $xml, format: "xml"}}' > policy.json
           
