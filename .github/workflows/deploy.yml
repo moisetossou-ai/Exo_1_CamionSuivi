@@ -138,7 +138,7 @@ jobs:
           az group create --name rg-tourcontrole-prod --location swedencentral
           
           # 3. Création dynamique Cosmos DB
-          COSMOS_NAME="cosmos-tourcontrole-prod-$GITHUB_RUN_ID"
+          COSMOS_NAME="cosmos-tourcontrole-prod-01"
           az cosmosdb create \
             --name $COSMOS_NAME \
             --resource-group rg-tourcontrole-prod \
@@ -157,7 +157,7 @@ jobs:
 
           # 5. Création automatisée de l'App Registration avec Polling
           echo "🔐 Création de l'App Registration..."
-          APP_NAME="TourDeControle-Web-$GITHUB_RUN_ID"
+          APP_NAME="TourDeControle-Web-Prod"
           
           CLIENT_ID=$(az ad app create --display-name $APP_NAME --sign-in-audience AzureADMyOrg --query appId -o tsv)
           echo "✅ Entra ID App générée. En attente de propagation (CLIENT_ID: $CLIENT_ID)..."
@@ -385,7 +385,7 @@ jobs:
           az account set --subscription ${{ vars.AZURE_SUBSCRIPTION_ID }}
           RG="rg-tourcontrole-prod"
           LOC="swedencentral"
-          RUN_ID=$GITHUB_RUN_ID
+          RUN_ID="prod-01"
           
           # 1. Azure OpenAI (LLM Inference Engine)
           OAI_NAME="oai-tourcontrole-$RUN_ID"
