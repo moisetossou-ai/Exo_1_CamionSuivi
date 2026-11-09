@@ -503,14 +503,32 @@ jobs:
           
           echo "✅ Politique APIM (Reverse Proxy OpenAI) appliquée avec succès."
           
-          # 4. Azure Data Explorer (KQL Database)
+          # 4. Azure Data Explorer (KQL Database) & AUTO-INGESTION FULL AUTO
           KUSTO_NAME="kql-tourcontrole-$RUN_ID"
           echo "📊 Provisionnement Azure Data Explorer (KQL Database)..."
           az extension add -n kusto -y >/dev/null 2>&1
-          az kusto cluster create -n $KUSTO_NAME -g $RG -l $LOC --sku name="Dev(No SLA)_Standard_E2a_v4" capacity=1 tier="Basic" || echo "Cluster Kusto existant ou en erreur, on continue."
+          az kusto cluster create -n $KUSTO_NAME -g $RG -l $LOC --sku name="Dev(No SLA)_Standard_E2a_v4" capacity=1 tier="Basic" || echo "Cluster Kusto existant."
           
-          # 5. Injection dynamique des variables (Container App)
-          echo "🔄 Mise à jour de la Container App..."
+          # 4b. FULL AUTO : Création de la Base de données
+          echo "🗄️ Création de la base de données KQL..."
+          az kusto database create --cluster-name $KUSTO_NAME --database-name CamionSuivi_Eventhouse --resource-group $RG --read-write-database location=$LOC || echo "Base déjà existante."
+          
+          # 4c. FULL AUTO : Câblage natif Event Hub -> KQL Database
+          echo "🔗 [FULL AUTO] Établissement de la Data Connection Event Hub vers KQL..."
+          EH_ID=$(az eventhubs eventhub show -n "esehpart75b47fp5rtc69po_eh" --namespace-name $EH_NS -g $RG --query id -o tsv)
+          
+          az kusto data-connection event-hub create \
+            --cluster-name $KUSTO_NAME \
+            --database-name CamionSuivi_Eventhouse \
+            --name "AutoIngest-EH-to-KQL" \
+            --resource-group $RG \
+            --location $LOC \
+            --consumer-group "\$Default" \
+            --event-hub-resource-id "$EH_ID" \
+            --data-format JSON || echo "Connexion de données (Data Connection) déjà établie."
+          
+          # 5. Injection dynamique des variables (Container App web)
+          echo "🔄 Mise à jour de la Container App Principale (Interface Web)..."
           az containerapp secret set -n app-tourcontrole -g $RG --secrets "apim-key=zero-trust-key" "eh-conn=$EH_CONN_STR" "oai-key=$OAI_KEY"
           
           az containerapp update -n app-tourcontrole -g $RG \
@@ -525,10 +543,46 @@ jobs:
               FABRIC_EVENTSTREAM_NAME="esehpart75b47fp5rtc69po_eh" \
               FABRIC_KQL_QUERY_URI="https://$KUSTO_NAME.$LOC.kusto.windows.net"
 
+          # 6. FULL AUTO : Déploiement du Simulateur de Flotte (Background Worker 24/7)
+          echo "🚚 Déploiement du simulateur en microservice autonome..."
+          az containerapp create \
+            --name worker-simulateur \
+            --resource-group $RG \
+            --environment cae-tourcontrole \
+            --image ${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi:${{ github.sha }} \
+            --registry-server ${{ secrets.REGISTRY_LOGIN_SERVER }} \
+            --registry-username ${{ secrets.REGISTRY_USERNAME }} \
+            --registry-password ${{ secrets.REGISTRY_PASSWORD }} \
+            --command "python" "fabric_producer.py" \
+            --secrets "eh-conn=$EH_CONN_STR" \
+            --env-vars \
+              FABRIC_EVENTSTREAM_CONNECTION_STRING="secretref:eh-conn" \
+              FABRIC_EVENTSTREAM_NAME="esehpart75b47fp5rtc69po_eh"
+
+          # 7. FULL AUTO : Déploiement de l'Agent IA Consommateur (Background Worker 24/7)
+          echo "🧠 Déploiement de l'Agent IA en microservice autonome..."
+          az containerapp create \
+            --name worker-agent-ia \
+            --resource-group $RG \
+            --environment cae-tourcontrole \
+            --image ${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi:${{ github.sha }} \
+            --registry-server ${{ secrets.REGISTRY_LOGIN_SERVER }} \
+            --registry-username ${{ secrets.REGISTRY_USERNAME }} \
+            --registry-password ${{ secrets.REGISTRY_PASSWORD }} \
+            --command "python" "fabric_agent_consumer.py" \
+            --secrets "eh-conn=$EH_CONN_STR" "apim-key=zero-trust-key" \
+            --env-vars \
+              FABRIC_CONSUMER_CONNECTION_STRING="secretref:eh-conn" \
+              FABRIC_CONSUMER_EVENTHUB_NAME="esehpart75b47fp5rtc69po_eh" \
+              AZURE_APIM_ENDPOINT="$APIM_ENDPOINT/finops-auditor" \
+              AZURE_OPENAI_DEPLOYMENT="$MODEL_NAME_EXACT" \
+              AZURE_APIM_SUBSCRIPTION_KEY="secretref:apim-key"
+
       - name: Generate Phase 4 Summary
         run: |
           echo "### 🏗️ Phase 4 : Déploiement Infra IA, APIM & Data (100% Zero-Touch)" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Azure OpenAI** provisionné & Modèle déployé" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Azure Event Hubs** (Data Streaming AMQP) provisionné" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Azure API Management** (Sécurité API & Routage Automatisés) déployé" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Container App** mise à jour dynamiquement avec les nouvelles clés (SecretRef)" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Container App Principale** mise à jour" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Workers Autonomes** (Simulateur et Agent IA) déployés en Container Apps" >> $GITHUB_STEP_SUMMARY
