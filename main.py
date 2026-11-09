@@ -1,18 +1,16 @@
+import logging
 import os
 import sys
-
-sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
-
-import asyncio
-import logging
 from contextlib import asynccontextmanager
 
+from azure.cosmos import CosmosClient, exceptions
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from azure.cosmos import CosmosClient, exceptions
+
+sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 
 from api.routes import router
 from state_store import init_state_store
@@ -50,10 +48,6 @@ if COSMOS_ENDPOINT and COSMOS_KEY:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_state_store()
-    
-    # L'ancien listener Event Hub a été retiré ici pour éviter les conflits de lecture.
-    # C'est désormais le 'worker-agent-ia' qui lit le flux et écrit dans Cosmos DB.
-    
     yield
 
 app = FastAPI(
