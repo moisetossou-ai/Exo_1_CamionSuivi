@@ -1541,12 +1541,8 @@ function addNewTruck(event) {
 }
 
 function downloadCsvTemplate() {
-  const csvHeader = "ID;Plaque;Priorite;Axe;Commentaire
-";
-  const sampleRows = "TRUCK-101;AB-999-CD;3;A1 - Paris-Lille;Transport pharmaceutique
-TRUCK-102;EF-888-GH;1;A7 - Lyon-Marseille;Fret sec agro
-TRUCK-103;IJ-777-KL;2;A10 - Tours-Bordeaux;Composants aéronautiques
-";
+  const csvHeader = "ID;Plaque;Priorite;Axe;Commentaire\n";
+  const sampleRows = "TRUCK-101;AB-999-CD;3;A1 - Paris-Lille;Transport pharmaceutique\nTRUCK-102;EF-888-GH;1;A7 - Lyon-Marseille;Fret sec agro\nTRUCK-103;IJ-777-KL;2;A10 - Tours-Bordeaux;Composants aéronautiques\n";
   const blob = new Blob([csvHeader + sampleRows], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = "modele_flotte_camions.csv"; document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
 }
@@ -1558,9 +1554,7 @@ function handleCsvImport(event) {
 
   const reader = new FileReader();
   reader.onload = function(e) {
-    const text = e.target.result; const lines = text.split(/
-|
-/).filter(line => line.trim().length > 0);
+    const text = e.target.result; const lines = text.split(/\r\n|\n/).filter(line => line.trim().length > 0);
     if (lines.length <= 1) { showNotification("Le fichier CSV est vide ou invalide.", "error"); if (statusEl) statusEl.classList.add("hidden"); return; }
 
     const delimiter = lines[0].includes(";") ? ";" : ","; let importedCount = 0; let skippedCount = 0;
@@ -1846,8 +1840,7 @@ function exportTableToCSV(tbodyId, filename) {
     csv.push(headerRow.join(";"));
   }
   
-  const csvFile = new Blob(["﻿" + csv.join("
-")], {type: "text/csv;charset=utf-8;"});
+  const csvFile = new Blob(["\uFEFF" + csv.join("\n")], {type: "text/csv;charset=utf-8;"});
   const downloadLink = document.createElement("a"); downloadLink.download = filename; downloadLink.href = window.URL.createObjectURL(csvFile); downloadLink.style.display = "none";
   document.body.appendChild(downloadLink); downloadLink.click(); document.body.removeChild(downloadLink);
 }
