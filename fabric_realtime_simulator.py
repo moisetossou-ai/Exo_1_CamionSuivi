@@ -392,12 +392,15 @@ def main():
     print("🔒 SIMULATEUR CONFORME RGPD & AI ACT (DONNÉES PSEUDONYMISÉES)")
     print("   • Zéro nom en clair dans le streaming : utilisation de DriverToken")
     print("   • Télémétrie GPS dynamique (WGS84) + Priorités P1 à P3")
-    print("   • Arrêt instantané via [ENTRÉE]")
     print("==========================================================================")
-    print("\n👉 Appuie sur [ENTRÉE] à tout moment pour ARRÊTER le simulateur :\n")
-
-    input_thread = threading.Thread(target=wait_for_enter, daemon=True)
-    input_thread.start()
+    
+    # Gestion du mode Headless pour le cloud (évite le plantage dû à input() dans Container Apps)
+    if os.getenv("CLOUD_HEADLESS_MODE") == "true":
+        print("\n☁️ Mode Cloud (Headless) activé : exécution en continu 24/7. Le simulateur ne s'arrêtera pas.\n")
+    else:
+        print("\n👉 Appuie sur [ENTRÉE] à tout moment pour ARRÊTER le simulateur :\n")
+        input_thread = threading.Thread(target=wait_for_enter, daemon=True)
+        input_thread.start()
 
     producer = EventHubProducerClient.from_connection_string(
         conn_str=EVENTSTREAM_CONNECTION_STRING, eventhub_name=EVENTSTREAM_NAME
