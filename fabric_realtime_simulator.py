@@ -326,7 +326,39 @@ FLEET = [
     },
 ]
 
+# Distribution réaliste FinOps : ~75% de trafic nominal/mineur (0 token) et ~25% d'incidents réels (Agents IA)
+# Distribution réaliste FinOps : ~50% de trafic nominal/mineur (0 token) et ~50% d'incidents réels (Agents IA)
 VOICE_SCENARIOS = [
+    {
+        "incident": "RAS",
+        "delay": 0,
+        "voice": "Trafic fluide sur l'axe autoroutier, vitesse de croisière nominale.",
+        "note": "Réception quai prête à l'heure prévue.",
+    },
+    {
+        "incident": "RAS",
+        "delay": 0,
+        "voice": "Progression normale, aucun ralentissement constaté.",
+        "note": "RAS.",
+    },
+    {
+        "incident": "Trafic légèrement ralenti",
+        "delay": 10,
+        "voice": "Léger ralentissement au péage, perte de temps négligeable.",
+        "note": "Dans la marge de tolérance SLA.",
+    },
+    {
+        "incident": "Densité habituelle périurbaine",
+        "delay": 20,
+        "voice": "Trafic dense mais roulant aux abords de la rocade.",
+        "note": "Absorption par le tampon horaire standard.",
+    },
+    {
+        "incident": "Bouchon bloqué suite à un accident",
+        "delay": 45,
+        "voice": "Le poste de conduite signale un accident impliquant deux véhicules devant nous. Trafic totalement bloqué.",
+        "note": "Aucune clause dérogatoire signalée par le quai récepteur.",
+    },
     {
         "incident": "Ralentissement important sur chaussée inondée",
         "delay": 40,
@@ -334,22 +366,16 @@ VOICE_SCENARIOS = [
         "note": "Clause météo exceptionnelle : tolérance de 45 minutes accordée sans frais de retard.",
     },
     {
-        "incident": "Accrochage matériel devant le véhicule",
-        "delay": 45,
-        "voice": "Le poste de conduite signale un accrochage devant le véhicule et un filtrage de voie par les gendarmes.",
-        "note": "L'entrepôt accepte le déchargement tardif jusqu'à 19h00 sans pénalité.",
+        "incident": "Panne matérielle sur le tracteur",
+        "delay": 120,
+        "voice": "Le poste de conduite signale une panne moteur. Dépanneuse en cours d'intervention.",
+        "note": "L'entrepôt refuse le déchargement si le retard dépasse 2 heures.",
     },
     {
         "incident": "Alerte de température sur groupe frigorifique",
         "delay": 50,
         "voice": "Le poste de conduite signale un voyant frigo orange clignotant avec +7°C sur les palettes de produits frais.",
         "note": "Priorité absolue : déchargement d'urgence requis dès l'arrivée au quai.",
-    },
-    {
-        "incident": "Ralentissement dense aux abords de l'agglomération",
-        "delay": 35,
-        "voice": "Le poste de conduite signale un bouchon dense en accordéon sur 8 kilomètres suite aux travaux de nuit.",
-        "note": "Aucune clause dérogatoire signalée par le quai récepteur.",
     },
 ]
 
@@ -455,7 +481,7 @@ def main():
             )
             print(f"   📦 Fret : {truck['cargo']} | Retard : +{delay} min")
 
-            for _ in range(30):
+            for _ in range(15):
                 if stop_event.is_set():
                     break
                 time.sleep(1)

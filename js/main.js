@@ -158,6 +158,10 @@ function updateThroughputUI(eventsPerMin) {
 
 function initThroughputMonitor() {
   setInterval(() => {
+    if (state.isPaused) {
+      updateThroughputUI(0);
+      return;
+    }
     if (typeof state.purgeStaleStreamEvents === 'function') {
       const currentRate = state.purgeStaleStreamEvents();
       updateThroughputUI(currentRate);
@@ -246,10 +250,17 @@ function setupEventListeners() {
     const lbl = document.getElementById('pause-label');
     const st = document.getElementById('ws-status');
     if (lbl) lbl.innerText = state.isPaused ? "Reprendre (IA OFF)" : "Pause";
-    if (st && state.isPaused) {
-      st.innerText = "En Pause (0 Token)";
-      st.className = "mono font-bold text-amber-600";
+    
+    if (state.isPaused) {
+      if (st) {
+        st.innerText = "En Pause (0 Token)";
+        st.className = "mono font-bold text-amber-600";
+      }
+      // Forcer le vumètre à 0 instantanément
+      updateThroughputUI(0);
+      if (state.streamEvents) state.streamEvents = []; // Vider la mémoire tampon si elle est exposée
     }
+    
     try {
       await fetch('/api/ai-toggle', {
         method: 'POST',
@@ -691,6 +702,8 @@ function matchDateFilterLocal(dateString, periodVal, customStart, customEnd) {
 // ==========================================
 // 3. LOGIQUE RÉSEAU & SYNCHRONISATION COSMOS DB
 // ==========================================
+let isInitialCosmosSync = true;
+
 function connectWebSocket() {
   // L'ancienne logique WebSocket est remplacée par un Polling sur la route Cosmos DB
   const st = document.getElementById('ws-status');
@@ -728,6 +741,9 @@ async function fetchFleetData() {
         processIncomingCosmosEvent(truckData);
       });
       
+      // Le premier chargement de l'état Cosmos DB est terminé
+      isInitialCosmosSync = false;
+      
       const totEl = document.getElementById('total-events-count');
       if (totEl) totEl.innerText = data.count;
     }
@@ -746,8 +762,12 @@ function processIncomingCosmosEvent(data) {
   const existingTruck = state.FLEET_MAP[data.truck_id];
   const incomingTimestamp = data.timestamp || data._ts || null;
 
-  const isUpdated = !existingTruck || (incomingTimestamp && existingTruck.last_event_ts !== incomingTimestamp);
-  if (isUpdated && typeof state.recordStreamEvent === 'function') {
+  const hasNewStreamEvent = !isInitialCosmosSync && (
+    !existingTruck || 
+    (existingTruck.last_event_ts && incomingTimestamp && existingTruck.last_event_ts !== incomingTimestamp)
+  );
+
+  if (hasNewStreamEvent && typeof state.recordStreamEvent === 'function') {
     const currentRate = state.recordStreamEvent(Date.now());
     updateThroughputUI(currentRate);
   }
