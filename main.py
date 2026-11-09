@@ -88,7 +88,7 @@ def get_fleet_state():
         raise HTTPException(status_code=500, detail="Base de données Cosmos DB non connectée.")
     
     try:
-        query = "SELECT * FROM c"
+        query = "SELECT * FROM c WHERE IS_DEFINED(c.truck_id) AND c.truck_id != 'undefined' AND NOT STARTSWITH(c.id, 'RBAC')"
         items = list(container.query_items(query=query, enable_cross_partition_query=True))
         return {"status": "success", "count": len(items), "trucks": items}
     except exceptions.CosmosHttpResponseError as e:
