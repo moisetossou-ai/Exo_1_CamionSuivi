@@ -3,11 +3,11 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from typing import Any
 from datetime import UTC, datetime
+from typing import Any
 
-from azure.eventhub.aio import EventHubConsumerClient
 from azure.cosmos import CosmosClient
+from azure.eventhub.aio import EventHubConsumerClient
 from dotenv import load_dotenv
 from openai import AzureOpenAI
 
@@ -43,7 +43,7 @@ if COSMOS_ENDPOINT and COSMOS_KEY:
         db_client = cosmos_client.get_database_client(COSMOS_DATABASE)
         container_client = db_client.get_container_client(COSMOS_CONTAINER)
         print(f"✅ Connecté à Cosmos DB : {COSMOS_DATABASE}/{COSMOS_CONTAINER}")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         print(f"⚠️ Cosmos DB non initialisé (les écritures seront ignorées) : {e}")
 
 def get_openai_client() -> AzureOpenAI:
@@ -109,7 +109,7 @@ async def on_event(partition_context, event):
     raw_body = event.body_as_str(encoding="UTF-8")
     try:
         data = json.loads(raw_body)
-    except Exception:
+    except Exception:  # noqa: BLE001
         data = {"raw": raw_body}
 
     truck_id = data.get("TruckId", "INCONNU")
@@ -124,7 +124,7 @@ async def on_event(partition_context, event):
             ai_res = await asyncio.to_thread(evaluate_and_arbitrate, data)
             label = "HITL 🔴" if ai_res["requires_human"] else "AUTO 🟢"
             print(f"   => Décision générée : {label} (Coût estimé: {ai_res['cost']}€)")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             print(f"❌ Erreur lors de l'appel Agentique : {e}")
 
     # 2. Modélisation de l'état du camion (Map State)
@@ -150,7 +150,7 @@ async def on_event(partition_context, event):
             # Exécution non-bloquante de la requête HTTP vers Cosmos
             await asyncio.to_thread(container_client.upsert_item, document)
             print(f"💾 [COSMOS] État mis à jour pour {truck_id} (Lat: {document['latitude']}, Lng: {document['longitude']})")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             print(f"❌ [COSMOS] Échec de l'enregistrement pour {truck_id} : {e}")
 
     # 4. Validation de la lecture sur l'Event Hub
