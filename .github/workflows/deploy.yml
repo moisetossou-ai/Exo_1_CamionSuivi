@@ -409,6 +409,12 @@ jobs:
           LOC="swedencentral"
           RUN_ID="prod-01"
           
+          # 0. Récupération des clés Cosmos DB (depuis l'infrastructure provisionnée en Phase 3)
+          COSMOS_NAME="cosmos-tourcontrole-prod-01"
+          echo "🔑 Récupération des accès à la base Cosmos DB existante ($COSMOS_NAME)..."
+          DYN_COSMOS_ENDPOINT=$(az cosmosdb show --name $COSMOS_NAME --resource-group $RG --query documentEndpoint -o tsv)
+          DYN_COSMOS_KEY=$(az cosmosdb keys list --name $COSMOS_NAME --resource-group $RG --type keys --query primaryMasterKey -o tsv)
+          
           # 1. Azure OpenAI (LLM Inference Engine)
           OAI_NAME="oai-tourcontrole-$RUN_ID"
           echo "🤖 Provisionnement Azure OpenAI ($OAI_NAME)..."
