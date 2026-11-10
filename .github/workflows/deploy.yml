@@ -149,11 +149,25 @@ jobs:
           DYN_COSMOS_ENDPOINT=$(az cosmosdb show --name $COSMOS_NAME --resource-group rg-tourcontrole-prod --query documentEndpoint -o tsv)
           DYN_COSMOS_KEY=$(az cosmosdb keys list --name $COSMOS_NAME --resource-group rg-tourcontrole-prod --type keys --query primaryMasterKey -o tsv)
           
-          # 4. Création de l'Environnement Container Apps
+          # 4. Création / Réutilisation d'un Log Analytics unique (évite le rate limit et l'erreur Too Many Requests)
+          LOG_ANALYTICS_NAME="workspace-tourcontrole-shared-prod"
+          echo "📊 Vérification / Création du Log Analytics unique : $LOG_ANALYTICS_NAME..."
+          az monitor log-analytics workspace create \
+            --resource-group rg-tourcontrole-prod \
+            --workspace-name $LOG_ANALYTICS_NAME \
+            --location swedencentral >/dev/null 2>&1 || true
+
+          LOG_ANALYTICS_ID=$(az monitor log-analytics workspace show \
+            --resource-group rg-tourcontrole-prod \
+            --workspace-name $LOG_ANALYTICS_NAME \
+            --query id -o tsv)
+
+          # 4b. Création de l'Environnement Container Apps lié au Log Analytics fixe
           az containerapp env create \
             --name cae-tourcontrole \
             --resource-group rg-tourcontrole-prod \
-            --location swedencentral
+            --location swedencentral \
+            --logs-workspace-id $LOG_ANALYTICS_ID
 
           # 5. Création automatisée de l'App Registration avec Polling
           echo "🔐 Création de l'App Registration..."
@@ -580,7 +594,7 @@ jobs:
             --secrets "eh-conn=$EH_CONN_STR" "apim-key=zero-trust-key" "cosmos-key=$DYN_COSMOS_KEY" \
             --env-vars \
               FABRIC_CONSUMER_CONNECTION_STRING="secretref:eh-conn" \
-              FABRIC_CONSUMER_EVENTHUB_NAME="esehpart75b47fp5rtc69po_eh" \
+              FABRIC_CONSUMER_EVENTHUB_NAME="des_6a98a52e-f305-4c1c-8416-aa337501afcb" \
               AZURE_APIM_ENDPOINT="$APIM_ENDPOINT/finops-auditor" \
               AZURE_OPENAI_DEPLOYMENT="$MODEL_NAME_EXACT" \
               AZURE_APIM_SUBSCRIPTION_KEY="secretref:apim-key" \
