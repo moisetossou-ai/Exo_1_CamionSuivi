@@ -62,11 +62,10 @@ CRITICAL_KEYWORDS = {
     "bloqué",
 }
 
-# Cache local pour la configuration IA
-_AI_CONFIG_STATE: dict[str, Any] = {
+# Cache local pour le Heartbeat UI (évite une lecture Cosmos DB à chaque trame)
+_HEARTBEAT_STATE: dict[str, Any] = {
     "last_check": 0.0,
-    "is_active": True, 
-    "allowed_priorities": [1, 2, 3] 
+    "is_active": False,
 }
 
 # =============================================================================
@@ -92,29 +91,33 @@ def get_openai_client() -> AzureOpenAI:
     )
 
 
-def get_ai_config() -> tuple[bool, list[int]]:
+def is_ui_active(max_idle_seconds: int = 30) -> bool:
     """
-    Récupère le statut du bouton Pause et les niveaux de priorité autorisés.
-    La sécurité de déconnexion automatique (inactivité) a été retirée.
+    Vérifie si un opérateur a l'application web ouverte (Heartbeat < 30s).
+    Si l'UI est fermée ou en Pause, retourne False pour couper les appels LLM.
     """
     now = time.time()
-    if now - float(_AI_CONFIG_STATE["last_check"]) < 10.0:
-        return bool(_AI_CONFIG_STATE["is_active"]), _AI_CONFIG_STATE["allowed_priorities"]
+    if now - float(_HEARTBEAT_STATE["last_check"]) < 10.0:
+        return bool(_HEARTBEAT_STATE["is_active"])
 
-    _AI_CONFIG_STATE["last_check"] = now
+    _HEARTBEAT_STATE["last_check"] = now
     if not container_client:
-        return True, [1, 2, 3]
+        _HEARTBEAT_STATE["is_active"] = False
+        return False
 
     try:
         hb = container_client.read_item(
             item="SYSTEM_HEARTBEAT", partition_key="SYSTEM_HEARTBEAT"
         )
-        _AI_CONFIG_STATE["is_active"] = bool(hb.get("ai_enabled", True))
-        _AI_CONFIG_STATE["allowed_priorities"] = hb.get("allowed_priorities", [1, 2, 3])
-    except Exception as e:  # noqa: BLE001
-        print(f"ℹ️ [COSMOS] Profil IA par défaut appliqué (aucun Heartbeat trouvé) : {e}")
+        last_seen = float(hb.get("last_seen_epoch", 0.0))
+        ai_enabled = bool(hb.get("ai_enabled", True))
+        _HEARTBEAT_STATE["is_active"] = ai_enabled and (
+            (now - last_seen) <= max_idle_seconds
+        )
+    except Exception:  # noqa: BLE001
+        _HEARTBEAT_STATE["is_active"] = False
 
-    return bool(_AI_CONFIG_STATE["is_active"]), _AI_CONFIG_STATE["allowed_priorities"]
+    return bool(_HEARTBEAT_STATE["is_active"])
 
 
 def should_trigger_llm(event_data: dict[str, Any]) -> tuple[bool, str, int]:
@@ -232,20 +235,16 @@ async def on_event(partition_context, event):
     delay = int(data.get("DelayMinutes") or data.get("delay_minutes") or 0)
     priority = int(data.get("Priority") or data.get("priority") or 1)
 
-    # Récupération de l'état de la pause ET du filtre de priorité défini dans l'UI
-    ai_active, allowed_priorities = await asyncio.to_thread(get_ai_config)
+    # 1. Filtrage FinOps : Vérifier si l'événement justifie de consommer des tokens IA
+    trigger_ai, filter_reason, rule_cost = should_trigger_llm(data)
 
-    trigger_ai = False
-    filter_reason = ""
-    rule_cost = 0
-
-    if not ai_active:
-        filter_reason = "⏸️ [PAUSE MANUELLE] L'IA a été désactivée par l'opérateur (0 token)."
-    elif priority not in allowed_priorities:
-        filter_reason = f"⏸️ [FILTRE PRIORITÉ] Véhicule P{priority} exclu par la configuration globale d'analyse (0 token)."
-    else:
-        # Filtrage FinOps normal (Edge Gating)
-        trigger_ai, filter_reason, rule_cost = should_trigger_llm(data)
+    # 1b. Mise en veille automatique si aucun opérateur n'est connecté sur l'application web
+    if trigger_ai:
+        ui_active = await asyncio.to_thread(is_ui_active)
+        if not ui_active:
+            trigger_ai = False
+            filter_reason = f"⏸️ [VEILLE FINOPS] Aucun opérateur actif sur l'application. Analyse IA mise en pause pour économiser les tokens ({filter_reason})."
+            print(f"⏸️ [VEILLE FINOPS] {truck_id} : Appel IA annulé (UI inactive > 30s).")
 
     ai_res = None
     if trigger_ai:
@@ -264,7 +263,7 @@ async def on_event(partition_context, event):
             print(f"❌ Erreur lors de l'appel Agentique : {e}")
     else:
         print(
-            f"⚡ [FINOPS 0-TOKEN] {truck_id} (P{priority}, +{delay} min) traité sans LLM -> {filter_reason}"
+            f"⚡ [FINOPS 0-TOKEN] {truck_id} (P{priority}, +{delay} min) traité sans LLM."
         )
 
     # 2. Modélisation de l'état du camion (Map State)
@@ -298,12 +297,28 @@ async def on_event(partition_context, event):
     # 3. Persistance dans Cosmos DB
     if container_client:
         try:
-            # Exécution non-bloquante de la requête HTTP vers Cosmos
+            # Upsert de l'état de la carte
             await asyncio.to_thread(container_client.upsert_item, document)
-            print(
-                f"💾 [COSMOS] État mis à jour pour {truck_id} (Lat: {document['latitude']}, Lng: {document['longitude']})"
-            )
-        except Exception as e:  # noqa: BLE001
+            print(f"💾 [COSMOS] État mis à jour pour {truck_id}")
+            
+            # --- NOUVEAU : Auto-archivage de la conso Token dans CosmosDB avec TTL 90j ---
+            if document["prompt_tokens"] > 0 or document["completion_tokens"] > 0:
+                import uuid
+                usage_doc = {
+                    "id": f"HIST-USAGE-{uuid.uuid4().hex[:10]}",
+                    "truck_id": truck_id,
+                    "type": "HISTORY_USAGE",
+                    "ttl": 7776000,
+                    "model_name": document["model_name"],
+                    "prompt_tokens": document["prompt_tokens"],
+                    "completion_tokens": document["completion_tokens"],
+                    "total_tokens": document["prompt_tokens"] + document["completion_tokens"],
+                    "requires_hitl": document["requires_human"],
+                    "iso_time": datetime.now(UTC).isoformat()
+                }
+                await asyncio.to_thread(container_client.upsert_item, usage_doc)
+                
+        except Exception as e:
             print(f"❌ [COSMOS] Échec de l'enregistrement pour {truck_id} : {e}")
 
     # 4. Validation de la lecture sur l'Event Hub

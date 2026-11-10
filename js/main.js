@@ -245,10 +245,31 @@ function setupEventListeners() {
       });
   }
 
-  
   // === CONFIGURATION FINOPS & IA ===
+  // Restaurer l'état au chargement de la page
+  const savedAiState = localStorage.getItem('ai_is_paused');
+  if (savedAiState === 'true') {
+      state.isPaused = true;
+      const lbl = document.getElementById('pause-label');
+      const st = document.getElementById('ws-status');
+      if (lbl) lbl.innerText = "Reprendre (IA OFF)";
+      if (st) {
+          st.innerText = "En Pause (0 Token)";
+          st.className = "mono font-bold text-amber-600";
+      }
+      updateThroughputUI(0);
+  }
+
+  const savedPriority = localStorage.getItem('ai_allowed_priorities');
+  const prioritySelect = document.getElementById('ai-priority-selector');
+  if (savedPriority && prioritySelect) {
+      prioritySelect.value = savedPriority;
+  }
+
   document.getElementById('pause-btn')?.addEventListener('click', async () => {
     state.isPaused = !state.isPaused;
+    localStorage.setItem('ai_is_paused', state.isPaused);
+    
     const lbl = document.getElementById('pause-label');
     const st = document.getElementById('ws-status');
     if (lbl) lbl.innerText = state.isPaused ? "Reprendre (IA OFF)" : "Pause";
@@ -260,10 +281,14 @@ function setupEventListeners() {
       }
       updateThroughputUI(0);
       if (state.streamEvents) state.streamEvents = [];
+    } else {
+      if (st) {
+        st.innerText = "Connecté (Cosmos DB)";
+        st.className = "mono font-bold text-emerald-600";
+      }
     }
     
     try {
-      const prioritySelect = document.getElementById('ai-priority-selector');
       const allowed = prioritySelect ? prioritySelect.value.split(',').map(Number) : [1,2,3];
       
       await fetch('/api/ai-toggle', {
@@ -279,7 +304,9 @@ function setupEventListeners() {
   });
   
   document.getElementById('ai-priority-selector')?.addEventListener('change', async (e) => {
-    const allowed = e.target.value.split(',').map(Number);
+    const val = e.target.value;
+    localStorage.setItem('ai_allowed_priorities', val);
+    const allowed = val.split(',').map(Number);
     try {
         await fetch('/api/ai-toggle', {
             method: 'POST',
@@ -291,7 +318,7 @@ function setupEventListeners() {
         console.error(err);
     }
   });
-
+  
   document.getElementById('btn-reconnect-ws')?.addEventListener('click', () => {
     connectWebSocket();
   });
@@ -738,6 +765,7 @@ function connectWebSocket() {
     }
   }, 3000);
 }
+
 async function fetchFleetData() {
   if (state.isPaused) return;
   
@@ -873,6 +901,7 @@ async function resolveArbitrage(idx, action, skipRender = false) {
     resolved_at: new Date().toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }), 
     timestamp: new Date().toISOString()
   }, 500);
+  localStorage.setItem('local_resolved_history', JSON.stringify(state.resolvedHistory));
 
   try {
     await fetch('/api/hitl/resolve', {
@@ -913,13 +942,21 @@ async function bulkResolveHitl(action) {
   if (activeBtn) { activeBtn.innerHTML = originalHtml; activeBtn.classList.remove('opacity-75', 'cursor-not-allowed'); }
 }
 
+
 // ==========================================
-// 5. RESTAURATION ET LOGIQUE MÉTIER
+// 6. GESTION DES VUES ET FILTRES (Moteur de rendu UI)
 // ==========================================
+
 function rebuildFleetFromHistory() {
   const logsContainer = document.getElementById('logs-container');
   if (logsContainer) logsContainer.innerHTML = '';
   const nowMs = Date.now();
+  
+  // Lecture de l'historique depuis le cache local si existant (pour palier au rafraichissement)
+  const localHistory = localStorage.getItem('local_resolved_history');
+  if (localHistory && state.resolvedHistory.length === 0) {
+      try { state.resolvedHistory = JSON.parse(localHistory); } catch(e) {}
+  }
 
   state.pendingArbitrations.slice().reverse().forEach((item, index) => {
     if (!item.timestamp && !item.created_at && !item.iso_time) item.timestamp = new Date(nowMs - (state.pendingArbitrations.length - index) * 60000).toISOString();
@@ -972,9 +1009,6 @@ function rebuildFleetFromHistory() {
   const elAuto = document.getElementById('auto-resolved-count'); if (elAuto) elAuto.innerText = state.resolvedHistory.length;
 }
 
-// ==========================================
-// 6. GESTION DES VUES ET FILTRES (Moteur de rendu UI)
-// ==========================================
 function switchTab(tab) {
   // Vérification de sécurité des vues (URL directe ou manipulation DOM)
   const restrictedTabsList = ['hitl', 'history', 'fleet-manager', 'rules', 'usage', 'admin-roles'];
@@ -1443,6 +1477,18 @@ async function loadUsageHistory() {
     console.warn("API Tokens injoignable, bascule sur le fallback local.");
   }
 
+  // Si on n'a rien du backend local, on essaye de lire le localStorage
+  const localTokens = localStorage.getItem('local_usage_history');
+  if (localTokens) {
+      try {
+          state.usageHistory = JSON.parse(localTokens);
+          populateUsageTruckDropdown();
+          applyUsageFilters();
+          return;
+      } catch (e) {}
+  }
+
+  // Sinon, fallback de simulation classique
   if (state.usageHistory.length === 0 && (state.resolvedHistory.length > 0 || state.pendingArbitrations.length > 0)) {
     const combined = [
       ...state.pendingArbitrations.map(p => ({ ...p, _hitl: true })),
@@ -1463,6 +1509,7 @@ async function loadUsageHistory() {
         requires_hitl: item.requires_hitl !== undefined ? item.requires_hitl : item._hitl
       };
     });
+    localStorage.setItem('local_usage_history', JSON.stringify(state.usageHistory));
     populateUsageTruckDropdown();
     applyUsageFilters();
   }
@@ -1558,6 +1605,8 @@ function updateUsageView(entry) {
     if (activeModEl) activeModEl.innerText = state.tokenStats.model;
     
     state.pushWithLimit(state.usageHistory, entry, 500);
+    localStorage.setItem('local_usage_history', JSON.stringify(state.usageHistory));
+    
     populateUsageTruckDropdown();
     
     const activeView = document.querySelector('.nav-tab-btn.bg-cyan-600')?.dataset.target;
@@ -1934,14 +1983,12 @@ function exportTableToCSV(tbodyId, filename) {
     if (cols.length === 1 && cols[0].colSpan > 1) continue; 
     const limit = tbodyId === 'fleet-manager-table-body' ? cols.length - 1 : cols.length;
     for (let j = 0; j < limit; j++) {
-      // CORRECTION ICI : Ajout strict des anti-slash \r et \n
       let data = cols[j].innerText.replace(/(\r\n|\n|\r)/gm, " ").replace(/"/g, '""');
       row.push('"' + data.trim() + '"');
     }
     csv.push(row.join(";"));
   }
   
-  // CORRECTION ICI : Ajout strict des anti-slash devant uFEFF et n
   const csvFile = new Blob(["\uFEFF" + csv.join("\n")], {type: "text/csv;charset=utf-8;"});
   const downloadLink = document.createElement("a"); 
   downloadLink.download = filename; 

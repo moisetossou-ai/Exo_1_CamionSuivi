@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
@@ -39,6 +40,15 @@ if COSMOS_ENDPOINT and COSMOS_KEY:
         db = cosmos_client.get_database_client(DB_NAME)
         container = db.get_container_client(CONTAINER_NAME)
         logger.info(f"✅ Connecté à Cosmos DB : {DB_NAME}/{CONTAINER_NAME}")
+
+        # --- INFRASTRUCTURE AS CODE (FULL AUTO) ---
+        # Activation automatique du TTL (Time to Live) sur le conteneur
+        container_props = db.read_container(CONTAINER_NAME)
+        if container_props.get("defaultTtl") != -1:
+            container_props["defaultTtl"] = -1
+            db.replace_container(CONTAINER_NAME, container_props)
+            logger.info("⚙️ [FULL AUTO] TTL activé automatiquement sur Cosmos DB (defaultTtl = -1).")
+
     except exceptions.CosmosHttpResponseError as e:
         logger.error(f"❌ Erreur HTTP Cosmos DB : {e}")
     except Exception as e:  # noqa: BLE001
@@ -52,6 +62,15 @@ class HitlResolvePayload(BaseModel):
 class AiTogglePayload(BaseModel):
     enabled: bool
     allowed_priorities: list[int] | None = None
+
+class UsageLogPayload(BaseModel):
+    truck_id: str
+    model_name: str | None = "gpt-4o-mini"
+    prompt_tokens: int | None = 0
+    completion_tokens: int | None = 0
+    total_tokens: int | None = 0
+    requires_hitl: bool | None = False
+    iso_time: str | None = None
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -122,7 +141,8 @@ def get_fleet_state():
             "SELECT * FROM c WHERE IS_DEFINED(c.truck_id) "
             "AND c.truck_id != 'undefined' "
             "AND NOT STARTSWITH(c.id, 'RBAC') "
-            "AND NOT STARTSWITH(c.id, 'SYSTEM')"
+            "AND NOT STARTSWITH(c.id, 'SYSTEM') "
+            "AND NOT STARTSWITH(c.type, 'HISTORY')"
         )
         items = list(container.query_items(query=query, enable_cross_partition_query=True))
         return {"status": "success", "count": len(items), "trucks": items}
@@ -135,16 +155,81 @@ def resolve_truck_in_cosmos(payload: HitlResolvePayload):
         return {"status": "ignored"}
 
     try:
+        # 1. Mise à jour de l'état du véhicule
         doc = container.read_item(item=payload.truck_id, partition_key=payload.truck_id)
+        original_delay = doc.get("delay_minutes", 0)
+        original_cost = doc.get("cost_eur", 0)
+        
         doc["requires_human"] = False
         doc["delay_minutes"] = 0
         doc["cost_eur"] = 0
         doc["incident_reason"] = "Arbitrage traité par l'exploitant"
-        doc["decision"] = f"Dossier résolu manuellement ({payload.choice})."
+        decision_txt = f"Dossier résolu manuellement ({payload.choice})."
+        doc["decision"] = decision_txt
         container.upsert_item(doc)
+        
+        # 2. Création de l'enregistrement historique immuable (TTL 90 jours)
+        hist_id = f"HIST-HITL-{uuid.uuid4().hex[:10]}"
+        hist_doc = {
+            "id": hist_id,
+            "truck_id": payload.truck_id,
+            "type": "HISTORY_HITL",
+            "choice": payload.choice,
+            "decision": decision_txt,
+            "delay": original_delay,
+            "cost": original_cost,
+            "license_plate": doc.get("license_plate", ""),
+            "driver_token": doc.get("driver_token", ""),
+            "axis": doc.get("axis", ""),
+            "resolved_at": datetime.now(UTC).isoformat(),
+            "ttl": 7776000  # 90 Jours
+        }
+        container.upsert_item(hist_doc)
+        
         return {"status": "resolved", "truck_id": payload.truck_id}
     except exceptions.CosmosHttpResponseError:
         return {"status": "not_found"}
+
+@app.post("/api/usage/log")
+def log_usage_cosmos(payload: UsageLogPayload):
+    if not container:
+        return {"status": "disconnected"}
+    try:
+        doc = payload.model_dump()
+        doc["id"] = f"HIST-USAGE-{uuid.uuid4().hex[:10]}"
+        doc["type"] = "HISTORY_USAGE"
+        doc["ttl"] = 7776000  # 90 Jours
+        if not doc.get("iso_time"):
+            doc["iso_time"] = datetime.now(UTC).isoformat()
+        container.upsert_item(doc)
+        return {"status": "ok"}
+    except Exception as e:
+        return {"status": "error", "detail": str(e)}
+
+@app.get("/api/hitl/history")
+def get_hitl_history():
+    if not container:
+        return []
+    try:
+        query = "SELECT * FROM c WHERE c.type = 'HISTORY_HITL'"
+        items = list(container.query_items(query=query, enable_cross_partition_query=True))
+        return items
+    except Exception as e:
+        logger.error(f"Erreur historique HITL: {e}")
+        return []
+
+@app.get("/api/usage/history")
+def get_usage_history():
+    if not container:
+        return []
+    try:
+        query = "SELECT * FROM c WHERE c.type = 'HISTORY_USAGE'"
+        items = list(container.query_items(query=query, enable_cross_partition_query=True))
+        return items
+    except Exception as e:
+        logger.error(f"Erreur historique Usage: {e}")
+        return []
+
 
 @app.post("/api/ai-toggle")
 def toggle_ai_analysis(payload: AiTogglePayload):
