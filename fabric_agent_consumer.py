@@ -111,8 +111,8 @@ def get_ai_config() -> tuple[bool, list[int]]:
         )
         _AI_CONFIG_STATE["is_active"] = bool(hb.get("ai_enabled", True))
         _AI_CONFIG_STATE["allowed_priorities"] = hb.get("allowed_priorities", [1, 2, 3])
-    except Exception:
-        pass
+    except Exception as e:  # noqa: BLE001
+        print(f"ℹ️ [COSMOS] Profil IA par défaut appliqué (aucun Heartbeat trouvé) : {e}")
 
     return bool(_AI_CONFIG_STATE["is_active"]), _AI_CONFIG_STATE["allowed_priorities"]
 
