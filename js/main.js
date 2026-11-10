@@ -2039,4 +2039,107 @@ function exportSelectedToCSV(mode) {
   URL.revokeObjectURL(url);
   
   showNotification(`Export généré : ${checkboxes.length} dossier(s)`, "success");
+  
 }
+
+
+// ============================================================================
+// PATCH : CÂBLAGE DES PRIORITÉS IA ET AFFICHAGE DES TOKENS
+// ============================================================================
+
+document.addEventListener('DOMContentLoaded', () => {
+    // 1. Transmission de la règle d'activation IA (P1, P2, P3) au backend
+    const prioritySelect = document.getElementById('ai-priority-selector');
+    
+    if (prioritySelect) {
+        prioritySelect.addEventListener('change', async (e) => {
+            // Convertit la sélection "2,3" en tableau d'entiers [2, 3]
+            const allowed = e.target.value.split(',').map(Number);
+            const isPaused = document.getElementById('ws-status')?.innerText.includes('Pause');
+            
+            try {
+                await fetch('/api/ai-toggle', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ 
+                        enabled: !isPaused, 
+                        allowed_priorities: allowed 
+                    })
+                });
+                console.log("✅ Filtre de priorité IA mis à jour dans Cosmos DB :", allowed);
+            } catch (err) {
+                console.error("❌ Erreur lors de la mise à jour des règles IA", err);
+            }
+        });
+    }
+
+    // 2. Synchronisation en direct du tableau "Usage & Tokens" avec Cosmos DB
+    async function syncUsageTable() {
+        try {
+            const res = await fetch('/api/fleet');
+            if (!res.ok) return;
+            const data = await res.json();
+            
+            const tbody = document.getElementById('usage-table-body');
+            if (!tbody || !data.trucks) return;
+
+            // On isole uniquement les véhicules ayant déclenché LangGraph (> 0 token)
+            const aiTrucks = data.trucks.filter(t => t.prompt_tokens > 0 || t.completion_tokens > 0);
+            if (aiTrucks.length === 0) return;
+
+            // Tri par date décroissante pour avoir les plus récents en haut
+            aiTrucks.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+
+            let html = '';
+            let totalPrompt = 0;
+            let totalComp = 0;
+
+            aiTrucks.forEach(t => {
+                const p = t.prompt_tokens || 0;
+                const c = t.completion_tokens || 0;
+                totalPrompt += p;
+                totalComp += c;
+
+                const dt = new Date(t.timestamp);
+                const timeStr = dt.toLocaleDateString('fr-FR') + ' ' + dt.toLocaleTimeString('fr-FR');
+                
+                const badge = t.requires_human 
+                    ? '<span class="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-bold text-[10px]">HITL</span>' 
+                    : '<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[10px]">AUTO</span>';
+
+                html += `
+                    <tr class="hover:bg-slate-50 transition-colors">
+                        <td class="py-2.5 px-4 whitespace-nowrap">${timeStr}</td>
+                        <td class="py-2.5 px-4 font-bold text-slate-800">${t.truck_id}</td>
+                        <td class="py-2.5 px-4 text-indigo-600 font-medium">${t.model_name || 'gpt-4o'}</td>
+                        <td class="py-2.5 px-4 text-right text-cyan-700 font-bold">${p}</td>
+                        <td class="py-2.5 px-4 text-right text-emerald-600 font-bold">${c}</td>
+                        <td class="py-2.5 px-4 text-right text-amber-600 font-bold">${p + c}</td>
+                        <td class="py-2.5 px-4 text-center">${badge}</td>
+                    </tr>
+                `;
+            });
+
+            // Mise à jour visuelle du tableau
+            tbody.innerHTML = html;
+            
+            // Mise à jour des compteurs (KPI) de la page Usage et de la barre globale
+            const elPrompt = document.getElementById('usage-prompt-tokens');
+            const elComp = document.getElementById('usage-completion-tokens');
+            const elTotal = document.getElementById('usage-total-tokens');
+            const elKpiTop = document.getElementById('kpi-total-tokens');
+            
+            if (elPrompt) elPrompt.innerText = totalPrompt.toLocaleString('fr-FR');
+            if (elComp) elComp.innerText = totalComp.toLocaleString('fr-FR');
+            if (elTotal) elTotal.innerText = (totalPrompt + totalComp).toLocaleString('fr-FR');
+            if (elKpiTop) elKpiTop.innerText = (totalPrompt + totalComp).toLocaleString('fr-FR');
+
+        } catch (e) {
+            console.error("Erreur de synchronisation Usage & Tokens:", e);
+        }
+    }
+
+    // Lancer la synchro toutes les 5 secondes
+    setInterval(syncUsageTable, 5000);
+    setTimeout(syncUsageTable, 1000);
+});
