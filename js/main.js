@@ -245,6 +245,8 @@ function setupEventListeners() {
       });
   }
 
+  
+  // === CONFIGURATION FINOPS & IA ===
   document.getElementById('pause-btn')?.addEventListener('click', async () => {
     state.isPaused = !state.isPaused;
     const lbl = document.getElementById('pause-label');
@@ -256,16 +258,18 @@ function setupEventListeners() {
         st.innerText = "En Pause (0 Token)";
         st.className = "mono font-bold text-amber-600";
       }
-      // Forcer le vumètre à 0 instantanément
       updateThroughputUI(0);
-      if (state.streamEvents) state.streamEvents = []; // Vider la mémoire tampon si elle est exposée
+      if (state.streamEvents) state.streamEvents = [];
     }
     
     try {
+      const prioritySelect = document.getElementById('ai-priority-selector');
+      const allowed = prioritySelect ? prioritySelect.value.split(',').map(Number) : [1,2,3];
+      
       await fetch('/api/ai-toggle', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled: !state.isPaused })
+        body: JSON.stringify({ enabled: !state.isPaused, allowed_priorities: allowed })
       });
       showNotification(
         state.isPaused ? "Flux et analyses IA mis en pause (0 token)." : "Analyses IA et synchronisation reprises.",
@@ -273,6 +277,21 @@ function setupEventListeners() {
       );
     } catch (e) {}
   });
+  
+  document.getElementById('ai-priority-selector')?.addEventListener('change', async (e) => {
+    const allowed = e.target.value.split(',').map(Number);
+    try {
+        await fetch('/api/ai-toggle', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enabled: !state.isPaused, allowed_priorities: allowed })
+        });
+        showNotification("Filtre de priorité IA mis à jour avec succès.", "success");
+    } catch (err) {
+        console.error(err);
+    }
+  });
+
   document.getElementById('btn-reconnect-ws')?.addEventListener('click', () => {
     connectWebSocket();
   });
@@ -705,19 +724,16 @@ function matchDateFilterLocal(dateString, periodVal, customStart, customEnd) {
 let isInitialCosmosSync = true;
 
 function connectWebSocket() {
-  // L'ancienne logique WebSocket est remplacée par un Polling sur la route Cosmos DB
   const st = document.getElementById('ws-status');
   if (st) { 
     st.innerText = "Connecté (Cosmos DB)"; 
     st.className = "mono font-bold text-emerald-600"; 
   }
   
-  // Appel immédiat puis boucle conditionnelle toutes les 3 secondes
   fetchFleetData();
   setInterval(() => {
     const activeView = document.querySelector('.nav-tab-btn.bg-cyan-600')?.dataset.target;
-    // On poll uniquement si on est sur le Dashboard, la carte Fullscreen ou la vue HITL
-    if (['dashboard', 'fullscreen-map', 'hitl', 'fleet-manager'].includes(activeView)) {
+    if (['dashboard', 'fullscreen-map', 'hitl', 'fleet-manager', 'usage'].includes(activeView)) {
         fetchFleetData();
     }
   }, 3000);
@@ -805,7 +821,21 @@ function processIncomingCosmosEvent(data) {
 
   updateTruckMarker(truck); updateFullscreenTruckMarker(truck); 
   
-  // On ne déclenche les rendus coûteux que si l'interface est ouverte
+  // NOUVEAU : Historisation native des requêtes IA LangGraph sans écraser le tableau
+  const isNewEventOrInitial = hasNewStreamEvent || (isInitialCosmosSync && existingTruck === undefined);
+  if (isNewEventOrInitial && (data.prompt_tokens > 0 || data.completion_tokens > 0)) {
+      updateUsageView({
+          iso_time: incomingTimestamp || new Date().toISOString(),
+          timestamp: incomingTimestamp || new Date().toISOString(),
+          truck_id: data.truck_id,
+          model_name: data.model_name || "gpt-4o-mini",
+          prompt_tokens: Number(data.prompt_tokens) || 0,
+          completion_tokens: Number(data.completion_tokens) || 0,
+          total_tokens: (Number(data.prompt_tokens) || 0) + (Number(data.completion_tokens) || 0),
+          requires_hitl: data.requires_human
+      });
+  }
+  
   const activeView = document.querySelector('.nav-tab-btn.bg-cyan-600')?.dataset.target;
   if (activeView === 'dashboard') renderFleet();
   if (activeView === 'fleet-manager') renderFleetManagerTable();
@@ -813,14 +843,12 @@ function processIncomingCosmosEvent(data) {
   if (data.requires_human) {
     if (!data.timestamp) data.timestamp = new Date().toISOString();
     
-    // Normalisation des clés pour l'affichage HITL existant
     data.delay = data.delay_minutes;
     data.cost = data.cost_eur;
     data.incident = data.incident_reason;
     
     const existingIdx = state.pendingArbitrations.findIndex(p => p.truck_id === data.truck_id);
     if (existingIdx !== -1) {
-        // Mettre à jour l'existant sans polluer la liste
         state.pendingArbitrations[existingIdx] = data;
     } else {
         state.pushWithLimit(state.pendingArbitrations, data, 500); 
@@ -1520,12 +1548,22 @@ function applyUsageFilters() {
 
 function updateUsageView(entry) {
   if (entry.total_tokens > 0) {
-    entry.iso_time = new Date().toISOString();
-    state.tokenStats.model = entry.model_name || state.tokenStats.model;
+    entry.iso_time = entry.iso_time || new Date().toISOString();
+    entry.timestamp = entry.timestamp || entry.iso_time;
+    
+    state.tokenStats = state.tokenStats || {};
+    state.tokenStats.model = entry.model_name || state.tokenStats.model || "gpt-4o-mini";
+    
     const activeModEl = document.getElementById('usage-active-model');
     if (activeModEl) activeModEl.innerText = state.tokenStats.model;
+    
     state.pushWithLimit(state.usageHistory, entry, 500);
-    populateUsageTruckDropdown(); applyUsageFilters();
+    populateUsageTruckDropdown();
+    
+    const activeView = document.querySelector('.nav-tab-btn.bg-cyan-600')?.dataset.target;
+    if (activeView === 'usage') {
+        applyUsageFilters();
+    }
   }
 }
 
@@ -2041,105 +2079,3 @@ function exportSelectedToCSV(mode) {
   showNotification(`Export généré : ${checkboxes.length} dossier(s)`, "success");
   
 }
-
-
-// ============================================================================
-// PATCH : CÂBLAGE DES PRIORITÉS IA ET AFFICHAGE DES TOKENS
-// ============================================================================
-
-document.addEventListener('DOMContentLoaded', () => {
-    // 1. Transmission de la règle d'activation IA (P1, P2, P3) au backend
-    const prioritySelect = document.getElementById('ai-priority-selector');
-    
-    if (prioritySelect) {
-        prioritySelect.addEventListener('change', async (e) => {
-            // Convertit la sélection "2,3" en tableau d'entiers [2, 3]
-            const allowed = e.target.value.split(',').map(Number);
-            const isPaused = document.getElementById('ws-status')?.innerText.includes('Pause');
-            
-            try {
-                await fetch('/api/ai-toggle', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ 
-                        enabled: !isPaused, 
-                        allowed_priorities: allowed 
-                    })
-                });
-                console.log("✅ Filtre de priorité IA mis à jour dans Cosmos DB :", allowed);
-            } catch (err) {
-                console.error("❌ Erreur lors de la mise à jour des règles IA", err);
-            }
-        });
-    }
-
-    // 2. Synchronisation en direct du tableau "Usage & Tokens" avec Cosmos DB
-    async function syncUsageTable() {
-        try {
-            const res = await fetch('/api/fleet');
-            if (!res.ok) return;
-            const data = await res.json();
-            
-            const tbody = document.getElementById('usage-table-body');
-            if (!tbody || !data.trucks) return;
-
-            // On isole uniquement les véhicules ayant déclenché LangGraph (> 0 token)
-            const aiTrucks = data.trucks.filter(t => t.prompt_tokens > 0 || t.completion_tokens > 0);
-            if (aiTrucks.length === 0) return;
-
-            // Tri par date décroissante pour avoir les plus récents en haut
-            aiTrucks.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
-
-            let html = '';
-            let totalPrompt = 0;
-            let totalComp = 0;
-
-            aiTrucks.forEach(t => {
-                const p = t.prompt_tokens || 0;
-                const c = t.completion_tokens || 0;
-                totalPrompt += p;
-                totalComp += c;
-
-                const dt = new Date(t.timestamp);
-                const timeStr = dt.toLocaleDateString('fr-FR') + ' ' + dt.toLocaleTimeString('fr-FR');
-                
-                const badge = t.requires_human 
-                    ? '<span class="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-bold text-[10px]">HITL</span>' 
-                    : '<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[10px]">AUTO</span>';
-
-                html += `
-                    <tr class="hover:bg-slate-50 transition-colors">
-                        <td class="py-2.5 px-4 whitespace-nowrap">${timeStr}</td>
-                        <td class="py-2.5 px-4 font-bold text-slate-800">${t.truck_id}</td>
-                        <td class="py-2.5 px-4 text-indigo-600 font-medium">${t.model_name || 'gpt-4o'}</td>
-                        <td class="py-2.5 px-4 text-right text-cyan-700 font-bold">${p}</td>
-                        <td class="py-2.5 px-4 text-right text-emerald-600 font-bold">${c}</td>
-                        <td class="py-2.5 px-4 text-right text-amber-600 font-bold">${p + c}</td>
-                        <td class="py-2.5 px-4 text-center">${badge}</td>
-                    </tr>
-                `;
-            });
-
-            // Mise à jour visuelle du tableau
-            tbody.innerHTML = html;
-            
-            // Mise à jour des compteurs (KPI) de la page Usage et de la barre globale
-            const elPrompt = document.getElementById('usage-prompt-tokens');
-            const elComp = document.getElementById('usage-completion-tokens');
-            const elTotal = document.getElementById('usage-total-tokens');
-            const elKpiTop = document.getElementById('kpi-total-tokens');
-            
-            if (elPrompt) elPrompt.innerText = totalPrompt.toLocaleString('fr-FR');
-            if (elComp) elComp.innerText = totalComp.toLocaleString('fr-FR');
-            if (elTotal) elTotal.innerText = (totalPrompt + totalComp).toLocaleString('fr-FR');
-            if (elKpiTop) elKpiTop.innerText = (totalPrompt + totalComp).toLocaleString('fr-FR');
-
-        } catch (e) {
-            console.error("Erreur de synchronisation Usage & Tokens:", e);
-        }
-    }
-
-    // Lancer la synchro toutes les 5 secondes
-    setInterval(syncUsageTable, 5000);
-    setTimeout(syncUsageTable, 1000);
-});
