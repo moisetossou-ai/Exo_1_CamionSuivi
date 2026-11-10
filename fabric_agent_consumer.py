@@ -62,10 +62,11 @@ CRITICAL_KEYWORDS = {
     "bloqué",
 }
 
-# Cache local pour le Heartbeat UI (évite une lecture Cosmos DB à chaque trame)
-_HEARTBEAT_STATE: dict[str, Any] = {
+# Cache local pour la configuration IA
+_AI_CONFIG_STATE: dict[str, Any] = {
     "last_check": 0.0,
-    "is_active": False,
+    "is_active": True, 
+    "allowed_priorities": [1, 2, 3] 
 }
 
 # =============================================================================
@@ -91,33 +92,29 @@ def get_openai_client() -> AzureOpenAI:
     )
 
 
-def is_ui_active(max_idle_seconds: int = 30) -> bool:
+def get_ai_config() -> tuple[bool, list[int]]:
     """
-    Vérifie si un opérateur a l'application web ouverte (Heartbeat < 30s).
-    Si l'UI est fermée ou en Pause, retourne False pour couper les appels LLM.
+    Récupère le statut du bouton Pause et les niveaux de priorité autorisés.
+    La sécurité de déconnexion automatique (inactivité) a été retirée.
     """
     now = time.time()
-    if now - float(_HEARTBEAT_STATE["last_check"]) < 10.0:
-        return bool(_HEARTBEAT_STATE["is_active"])
+    if now - float(_AI_CONFIG_STATE["last_check"]) < 10.0:
+        return bool(_AI_CONFIG_STATE["is_active"]), _AI_CONFIG_STATE["allowed_priorities"]
 
-    _HEARTBEAT_STATE["last_check"] = now
+    _AI_CONFIG_STATE["last_check"] = now
     if not container_client:
-        _HEARTBEAT_STATE["is_active"] = False
-        return False
+        return True, [1, 2, 3]
 
     try:
         hb = container_client.read_item(
             item="SYSTEM_HEARTBEAT", partition_key="SYSTEM_HEARTBEAT"
         )
-        last_seen = float(hb.get("last_seen_epoch", 0.0))
-        ai_enabled = bool(hb.get("ai_enabled", True))
-        _HEARTBEAT_STATE["is_active"] = ai_enabled and (
-            (now - last_seen) <= max_idle_seconds
-        )
-    except Exception:  # noqa: BLE001
-        _HEARTBEAT_STATE["is_active"] = False
+        _AI_CONFIG_STATE["is_active"] = bool(hb.get("ai_enabled", True))
+        _AI_CONFIG_STATE["allowed_priorities"] = hb.get("allowed_priorities", [1, 2, 3])
+    except Exception:
+        pass
 
-    return bool(_HEARTBEAT_STATE["is_active"])
+    return bool(_AI_CONFIG_STATE["is_active"]), _AI_CONFIG_STATE["allowed_priorities"]
 
 
 def should_trigger_llm(event_data: dict[str, Any]) -> tuple[bool, str, int]:
@@ -235,16 +232,20 @@ async def on_event(partition_context, event):
     delay = int(data.get("DelayMinutes") or data.get("delay_minutes") or 0)
     priority = int(data.get("Priority") or data.get("priority") or 1)
 
-    # 1. Filtrage FinOps : Vérifier si l'événement justifie de consommer des tokens IA
-    trigger_ai, filter_reason, rule_cost = should_trigger_llm(data)
+    # Récupération de l'état de la pause ET du filtre de priorité défini dans l'UI
+    ai_active, allowed_priorities = await asyncio.to_thread(get_ai_config)
 
-    # 1b. Mise en veille automatique si aucun opérateur n'est connecté sur l'application web
-    if trigger_ai:
-        ui_active = await asyncio.to_thread(is_ui_active)
-        if not ui_active:
-            trigger_ai = False
-            filter_reason = f"⏸️ [VEILLE FINOPS] Aucun opérateur actif sur l'application. Analyse IA mise en pause pour économiser les tokens ({filter_reason})."
-            print(f"⏸️ [VEILLE FINOPS] {truck_id} : Appel IA annulé (UI inactive > 30s).")
+    trigger_ai = False
+    filter_reason = ""
+    rule_cost = 0
+
+    if not ai_active:
+        filter_reason = "⏸️ [PAUSE MANUELLE] L'IA a été désactivée par l'opérateur (0 token)."
+    elif priority not in allowed_priorities:
+        filter_reason = f"⏸️ [FILTRE PRIORITÉ] Véhicule P{priority} exclu par la configuration globale d'analyse (0 token)."
+    else:
+        # Filtrage FinOps normal (Edge Gating)
+        trigger_ai, filter_reason, rule_cost = should_trigger_llm(data)
 
     ai_res = None
     if trigger_ai:
@@ -263,7 +264,7 @@ async def on_event(partition_context, event):
             print(f"❌ Erreur lors de l'appel Agentique : {e}")
     else:
         print(
-            f"⚡ [FINOPS 0-TOKEN] {truck_id} (P{priority}, +{delay} min) traité sans LLM."
+            f"⚡ [FINOPS 0-TOKEN] {truck_id} (P{priority}, +{delay} min) traité sans LLM -> {filter_reason}"
         )
 
     # 2. Modélisation de l'état du camion (Map State)

@@ -763,6 +763,21 @@
 
     <!-- VUE 7 : USAGE IA & FILTRES PÉRIODE -->
     <main id="view-usage" class="p-6 flex-1 w-full space-y-4 hidden">
+      <!-- Filtre de ciblage IA -->
+      <div class="mb-6 p-4 bg-white rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
+          <div>
+              <h3 class="font-bold text-slate-800"><i class="fa-solid fa-filter text-cyan-600 mr-2"></i>Ciblage des Analyses IA</h3>
+              <p class="text-xs text-slate-500">Sélectionnez les niveaux d'urgence autorisés à déclencher l'IA (LangGraph).</p>
+          </div>
+          <select id="ai-priority-selector" class="border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold text-slate-700 bg-slate-50 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 cursor-pointer transition-all">
+              <option value="1,2,3">Tous les camions (P1, P2, P3)</option>
+              <option value="3">Uniquement P3 (Sensible / Critique)</option>
+              <option value="2,3">P2 et P3 (Prioritaire & Sensible)</option>
+              <option value="1">Uniquement P1 (Standard)</option>
+              <option value="1,2">P1 et P2 (Standard & Prioritaire)</option>
+          </select>
+      </div>
+      
       <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
         <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-1.5"><div class="text-slate-500 text-xs font-medium">Modèle de Déploiement Actif</div><div id="usage-active-model" class="text-sm font-bold text-slate-900 mono truncate">gpt-5-mini</div></div>
         <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-1.5"><div class="text-slate-500 text-xs font-medium">Tokens Entrants (Prompt)</div><div id="usage-prompt-tokens" class="text-2xl font-bold text-cyan-700 mono">0</div></div>
