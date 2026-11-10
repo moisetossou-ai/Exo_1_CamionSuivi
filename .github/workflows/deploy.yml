@@ -525,8 +525,8 @@ jobs:
           echo "✅ Politique APIM (Reverse Proxy OpenAI) appliquée avec succès."
           
           # 4. Azure Data Explorer (KQL Database) & AUTO-INGESTION FULL AUTO
-          KUSTO_NAME="kql-tourcontrole-$RUN_ID"
-          echo "📊 Provisionnement Azure Data Explorer (KQL Database)..."
+          KUSTO_NAME="kqltourcontrole01"
+          echo "📊 Provisionnement Azure Data Explorer (KQL Database : $KUSTO_NAME)..."
           az extension add -n kusto -y >/dev/null 2>&1
           az kusto cluster create -n $KUSTO_NAME -g $RG -l $LOC --sku name="Dev(No SLA)_Standard_E2a_v4" capacity=1 tier="Basic" || echo "Cluster Kusto existant."
           
@@ -593,7 +593,7 @@ jobs:
             --secrets "eh-conn=$EH_CONN_STR" "apim-key=zero-trust-key" "cosmos-key=$DYN_COSMOS_KEY" \
             --env-vars \
               FABRIC_CONSUMER_CONNECTION_STRING="secretref:eh-conn" \
-              FABRIC_CONSUMER_EVENTHUB_NAME="des_6a98a52e-f305-4c1c-8416-aa337501afcb" \
+              FABRIC_CONSUMER_EVENTHUB_NAME="esehpart75b47fp5rtc69po_eh" \
               AZURE_APIM_ENDPOINT="$APIM_ENDPOINT/finops-auditor" \
               AZURE_OPENAI_DEPLOYMENT="$MODEL_NAME_EXACT" \
               AZURE_APIM_SUBSCRIPTION_KEY="secretref:apim-key" \
