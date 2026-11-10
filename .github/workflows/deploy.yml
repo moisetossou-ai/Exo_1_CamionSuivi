@@ -149,7 +149,7 @@ jobs:
           DYN_COSMOS_ENDPOINT=$(az cosmosdb show --name $COSMOS_NAME --resource-group rg-tourcontrole-prod --query documentEndpoint -o tsv)
           DYN_COSMOS_KEY=$(az cosmosdb keys list --name $COSMOS_NAME --resource-group rg-tourcontrole-prod --type keys --query primaryMasterKey -o tsv)
           
-          # 4. Création / Réutilisation d'un Log Analytics unique (évite le rate limit et l'erreur Too Many Requests)
+          # 4. Création / Réutilisation d'un Log Analytics unique et récupération de sa clé d'accès
           LOG_ANALYTICS_NAME="workspace-tourcontrole-shared-prod"
           echo "📊 Vérification / Création du Log Analytics unique : $LOG_ANALYTICS_NAME..."
           az monitor log-analytics workspace create \
@@ -162,12 +162,18 @@ jobs:
             --workspace-name $LOG_ANALYTICS_NAME \
             --query id -o tsv)
 
-          # 4b. Création de l'Environnement Container Apps lié au Log Analytics fixe
+          LOG_ANALYTICS_KEY=$(az monitor log-analytics workspace get-shared-keys \
+            --resource-group rg-tourcontrole-prod \
+            --workspace-name $LOG_ANALYTICS_NAME \
+            --query primarySharedKey -o tsv)
+
+          # 4b. Création de l'Environnement Container Apps avec l'ID et la clé Log Analytics
           az containerapp env create \
             --name cae-tourcontrole \
             --resource-group rg-tourcontrole-prod \
             --location swedencentral \
-            --logs-workspace-id $LOG_ANALYTICS_ID
+            --logs-workspace-id $LOG_ANALYTICS_ID \
+            --logs-workspace-key $LOG_ANALYTICS_KEY
 
           # 5. Création automatisée de l'App Registration avec Polling
           echo "🔐 Création de l'App Registration..."
