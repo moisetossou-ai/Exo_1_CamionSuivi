@@ -12,6 +12,8 @@ from azure.eventhub.aio import EventHubConsumerClient
 from dotenv import load_dotenv
 from openai import AzureOpenAI
 
+from agent_graph import logistics_agent_graph
+
 load_dotenv(override=True)
 
 # =============================================================================
@@ -178,7 +180,6 @@ def should_trigger_llm(event_data: dict[str, Any]) -> tuple[bool, str, int]:
 
 
 # === INTÉGRATION LANGGRAPH (RGPD + HISTORISATION KQL) ===
-from agent_graph import logistics_agent_graph
 
 async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, Any]:
     """Exécute le graphe LangGraph complet (avec KQL et RSE) de manière asynchrone."""
