@@ -176,82 +176,46 @@ def should_trigger_llm(event_data: dict[str, Any]) -> tuple[bool, str, int]:
     return False, msg_modere, 0
 
 
-def evaluate_and_arbitrate(event_data: dict[str, Any]) -> dict[str, Any]:
-    """Règles métier & FinOps (Appel synchrone à exécuter dans un thread)"""
-    delay = int(event_data.get("DelayMinutes") or event_data.get("delay_minutes") or 0)
-    truck_id = event_data.get("TruckId") or event_data.get("truck_id") or "INCONNU"
-    driver = (
-        event_data.get("DriverToken") or event_data.get("driver_token") or "Chauffeur"
-    )
-    incident = (
-        event_data.get("IncidentReason") or event_data.get("incident_reason") or "RAS"
-    )
-    axis = (
-        event_data.get("CurrentAxis") or event_data.get("axis") or "Axe standard"
-    )
-    warehouse = (
-        event_data.get("WarehouseId") or event_data.get("warehouse_id") or "WH-GEN"
-    )
-    delayed_eta = (
-        event_data.get("DelayedEta") or event_data.get("delayed_eta") or "--:--"
-    )
-    priority = int(event_data.get("Priority") or event_data.get("priority") or 1)
 
-    if delay <= 15:
-        cost = 0
-    elif delay <= 60:
-        cost = 80
-    else:
-        cost = 250
+# === INTÉGRATION LANGGRAPH (RGPD + HISTORISATION KQL) ===
+from agent_graph import logistics_agent_graph
 
-    # Escalade HITL si le coût dépasse 200 € ou si c'est un fret P3 avec plus de 30 min de retard
-    requires_hitl = cost > 200 or (priority >= 3 and delay >= 30)
-    gov_status = (
-        "🚨 ALERTE HITL REQUISE (Intervention humaine)"
-        if requires_hitl
-        else "✅ VALIDATION AUTONOME (Coût sous contrôle)"
-    )
-
-    prompt = f"""Tu es un superviseur logistique IA connecté à Microsoft Fabric Real-Time Intelligence.
-Voici un incident télématique critique reçu en streaming :
-- Camion : {truck_id} (Token: {driver}) | Priorité : P{priority}
-- Axe : {axis}
-- Motif : {incident}
-- Retard constaté : +{delay} minutes (Nouvelle ETA : {delayed_eta})
-- Entrepôt destinataire : {warehouse}
-- Coût financier estimé du décalage : {cost} € (Seuil critique HITL = 200 €)
-
-Rédige une décision claire et structurée :
-1. Diagnostic et impact immédiat.
-2. Action prise (Replanification de quai, avertissement client).
-3. Statut de gouvernance : {gov_status}.
-"""
-
-    client = get_openai_client()
-    response = client.chat.completions.create(
-        model=DEPLOYMENT_NAME,
-        messages=[
-            {
-                "role": "system",
-                "content": "Tu es un agent d'arbitrage de transport autonome et concis.",
-            },
-            {"role": "user", "content": prompt},
-        ],
-        max_completion_tokens=800,
-    )
-
-    usage = response.usage
-    prompt_tokens = usage.prompt_tokens if usage else 320
-    completion_tokens = usage.completion_tokens if usage else 95
-
-    return {
-        "requires_human": requires_hitl,
-        "cost": cost,
-        "decision": response.choices[0].message.content,
-        "prompt_tokens": prompt_tokens,
-        "completion_tokens": completion_tokens,
-        "model_name": DEPLOYMENT_NAME or "gpt-4o-mini",
+async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, Any]:
+    """Exécute le graphe LangGraph complet (avec KQL et RSE) de manière asynchrone."""
+    initial_state = {
+        "truck_id": event_data.get("TruckId") or event_data.get("truck_id") or "INCONNU",
+        "driver_token": event_data.get("DriverToken") or event_data.get("driver_token") or "--",
+        "delay_minutes": int(event_data.get("DelayMinutes") or event_data.get("delay_minutes") or 0),
+        "current_axis": event_data.get("CurrentAxis") or event_data.get("axis") or "Axe standard",
+        "warehouse_id": event_data.get("WarehouseId") or event_data.get("warehouse_id") or "WH-GEN",
+        "incident_reason": event_data.get("IncidentReason") or event_data.get("incident_reason") or "RAS",
+        "priority": int(event_data.get("Priority") or event_data.get("priority") or 1),
+        "cargo_type": event_data.get("CargoType") or event_data.get("cargo_type"),
+        "driver_voice_transcript": event_data.get("DriverVoiceTranscript") or event_data.get("driver_voice_transcript"),
+        "warehouse_text_note": event_data.get("WarehouseTextNote") or event_data.get("warehouse_text_note"),
+        "rse_status": None,
+        "dock_status": None,
+        "final_decision": None,
+        "requires_hitl": False,
+        "effective_cost_eur": 0.0,
+        "arbitration_summary": None,
+        "model_name": None,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
     }
+    
+    final_state = await logistics_agent_graph.ainvoke(initial_state)
+    
+    return {
+        "requires_human": final_state.get("requires_hitl", False),
+        "cost": final_state.get("effective_cost_eur", 0.0),
+        "decision": final_state.get("arbitration_summary", "Arbitrage terminé."),
+        "prompt_tokens": final_state.get("prompt_tokens", 0),
+        "completion_tokens": final_state.get("completion_tokens", 0),
+        "model_name": final_state.get("model_name") or DEPLOYMENT_NAME or "gpt-4o-mini",
+    }
+
 
 
 async def on_event(partition_context, event):
@@ -288,7 +252,7 @@ async def on_event(partition_context, event):
         )
         try:
             # Exécution non-bloquante pour ne pas figer le flux streaming
-            ai_res = await asyncio.to_thread(evaluate_and_arbitrate, data)
+            ai_res = await evaluate_and_arbitrate_async(data)
             label = "HITL 🔴" if ai_res["requires_human"] else "AUTO 🟢"
             tot_tok = ai_res["prompt_tokens"] + ai_res["completion_tokens"]
             print(
