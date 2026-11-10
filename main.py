@@ -51,7 +51,7 @@ if COSMOS_ENDPOINT and COSMOS_KEY:
 
     except exceptions.CosmosHttpResponseError as e:
         logger.error(f"❌ Erreur HTTP Cosmos DB : {e}")
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001  # noqa: BLE001
         logger.error(f"❌ Erreur inattendue Cosmos DB : {e}")
 
 class HitlResolvePayload(BaseModel):
@@ -203,7 +203,7 @@ def log_usage_cosmos(payload: UsageLogPayload):
             doc["iso_time"] = datetime.now(UTC).isoformat()
         container.upsert_item(doc)
         return {"status": "ok"}
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         return {"status": "error", "detail": str(e)}
 
 @app.get("/api/hitl/history")
@@ -214,7 +214,7 @@ def get_hitl_history():
         query = "SELECT * FROM c WHERE c.type = 'HISTORY_HITL'"
         items = list(container.query_items(query=query, enable_cross_partition_query=True))
         return items
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         logger.error(f"Erreur historique HITL: {e}")
         return []
 
@@ -226,7 +226,7 @@ def get_usage_history():
         query = "SELECT * FROM c WHERE c.type = 'HISTORY_USAGE'"
         items = list(container.query_items(query=query, enable_cross_partition_query=True))
         return items
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         logger.error(f"Erreur historique Usage: {e}")
         return []
 

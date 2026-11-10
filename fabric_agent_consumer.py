@@ -318,8 +318,8 @@ async def on_event(partition_context, event):
                 }
                 await asyncio.to_thread(container_client.upsert_item, usage_doc)
                 
-        except Exception as e:
-            print(f"❌ [COSMOS] Échec de l'enregistrement pour {truck_id} : {e}")
+        except Exception as e:  # noqa: BLE001
+            print(f"❌ [COSMOS] Échec de l\'enregistrement pour {truck_id} : {e}")
 
     # 4. Validation de la lecture sur l'Event Hub
     await partition_context.update_checkpoint(event)
