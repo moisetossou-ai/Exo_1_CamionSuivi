@@ -138,11 +138,11 @@ def get_fleet_state():
         )
 
         query = (
-            "SELECT * FROM c WHERE IS_DEFINED(c.truck_id) "
-            "AND c.truck_id != 'undefined' "
+            "SELECT * FROM c WHERE "
+            "c.truck_id != 'undefined' "
             "AND NOT STARTSWITH(c.id, 'RBAC') "
             "AND NOT STARTSWITH(c.id, 'SYSTEM') "
-            "AND NOT STARTSWITH(c.type, 'HISTORY')"
+            "AND (NOT IS_DEFINED(c.type) OR NOT STARTSWITH(c.type, 'HISTORY'))"
         )
         items = list(container.query_items(query=query, enable_cross_partition_query=True))
         return {"status": "success", "count": len(items), "trucks": items}
