@@ -610,18 +610,30 @@ jobs:
             --application-insights "$APPI_RESOURCE_ID" \
             --public-network-access "Enabled" >/dev/null 2>&1 || echo "Hub Foundry déjà existant."
 
-          HUB_RESOURCE_ID=$(az ml workspace show -n "$FOUNDRY_HUB_NAME" -g "$RG" --query id -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+          HUB_RESOURCE_ID=$(az resource show -g "$RG" -n "$FOUNDRY_HUB_NAME" --resource-type "Microsoft.MachineLearningServices/workspaces" --query id -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
 
-          # Création du Projet Microsoft Foundry standardisé "proj-tourcontrole-prod"
+          # Création fiable du Projet Microsoft Foundry standardisé "proj-tourcontrole-prod" via l'API ARM REST
           if [ -n "$HUB_RESOURCE_ID" ]; then
-            az ml workspace create \
-              --kind "project" \
-              --name "$FOUNDRY_PROJ_NAME" \
-              --resource-group "$RG" \
-              --location "$LOC" \
-              --display-name "TourDeControle - Production" \
-              --hub-id "$HUB_RESOURCE_ID" \
-              --public-network-access "Enabled" >/dev/null 2>&1 || echo "Projet Foundry ($FOUNDRY_PROJ_NAME) déjà existant."
+            echo "📁 Création du Projet Foundry ($FOUNDRY_PROJ_NAME) rattaché au Hub ($FOUNDRY_HUB_NAME)..."
+            jq -n \
+              --arg loc "$LOC" \
+              --arg hubId "$HUB_RESOURCE_ID" \
+              '{
+                location: $loc,
+                kind: "Project",
+                sku: { name: "Basic", tier: "Basic" },
+                identity: { type: "SystemAssigned" },
+                properties: {
+                  friendlyName: "TourDeControle - Production",
+                  description: "Projet MLOps & Tracing LangGraph Tour de Controle",
+                  hubResourceId: $hubId,
+                  publicNetworkAccess: "Enabled"
+                }
+              }' > project-foundry.json
+
+            az rest --method put \
+              --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.MachineLearningServices/workspaces/$FOUNDRY_PROJ_NAME?api-version=2024-04-01" \
+              --body @project-foundry.json >/dev/null 2>&1 || echo "Projet Foundry ($FOUNDRY_PROJ_NAME) déjà existant ou en cours de provisionnement."
 
             # Connexion ARM directe entre le Hub Foundry et notre instance Azure OpenAI (via jq sans heredoc EOF)
             jq -n \
@@ -635,7 +647,7 @@ jobs:
               --body @connection-oai.json >/dev/null 2>&1 || true
 
             # Attribution automatique des droits RBAC (évite l'erreur "Identity does not have permissions" dans Outils/Agents)
-            PROJ_PRINCIPAL_ID=$(az ml workspace show -n "$FOUNDRY_PROJ_NAME" -g "$RG" --query identity.principalId -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+            PROJ_PRINCIPAL_ID=$(az resource show -g "$RG" -n "$FOUNDRY_PROJ_NAME" --resource-type "Microsoft.MachineLearningServices/workspaces" --query identity.principalId -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
             if [ -n "$PROJ_PRINCIPAL_ID" ]; then
               az role assignment create --assignee "$PROJ_PRINCIPAL_ID" --role "Azure AI Developer" --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG" >/dev/null 2>&1 || true
               az role assignment create --assignee "$PROJ_PRINCIPAL_ID" --role "Contributor" --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG" >/dev/null 2>&1 || true
