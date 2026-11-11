@@ -14,11 +14,12 @@ from azure.eventhub.aio import EventHubConsumerClient
 from dotenv import load_dotenv
 from openai import AzureOpenAI
 
+from agent_graph import logistics_agent_graph
+
 load_dotenv(override=True)
 
 # =============================================================================
 # 0. INITIALISATION DU TRACING OPENTELEMETRY (MICROSOFT FOUNDRY & APP INSIGHTS)
-#    (Exécuté AVANT l'import de agent_graph pour instrumenter les clients LLM)
 # =============================================================================
 tracer = None
 APPINSIGHTS_CONN_STR = os.getenv("APPLICATIONINSIGHTS_CONNECTION_STRING")
@@ -45,8 +46,6 @@ try:
     tracer = trace.get_tracer("tourcontrole.langgraph.agent")
 except Exception as e:  # noqa: BLE001
     print(f"⚠️ [TRACING] OpenTelemetry non actif ({e}). Mode autonome activé.")
-
-from agent_graph import logistics_agent_graph  # noqa: E402
 
 
 def start_span(name: str):
