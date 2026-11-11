@@ -673,8 +673,8 @@ jobs:
               APPLICATIONINSIGHTS_CONNECTION_STRING="secretref:appi-conn" \
               OTEL_SERVICE_NAME="app-tourcontrole-web"
 
-          # 6. FULL AUTO : Déploiement du Simulateur Avancé (Background Worker 24/7)
-          echo "🚚 Déploiement du simulateur (30 camions) en microservice autonome..."
+           # 6. FULL AUTO : Déploiement & Mise à jour du Simulateur Avancé (Background Worker 24/7)
+          echo "🚚 Déploiement / Mise à jour du simulateur (30 camions) en microservice autonome..."
           az containerapp create \
             --name worker-simulateur \
             --resource-group $RG \
@@ -683,6 +683,8 @@ jobs:
             --registry-server ${{ secrets.REGISTRY_LOGIN_SERVER }} \
             --registry-username ${{ secrets.REGISTRY_USERNAME }} \
             --registry-password ${{ secrets.REGISTRY_PASSWORD }} \
+            --min-replicas 1 \
+            --max-replicas 1 \
             --command "python" "fabric_realtime_simulator.py" \
             --secrets "eh-conn=$EH_CONN_STR" \
             --env-vars \
@@ -690,8 +692,15 @@ jobs:
               FABRIC_EVENTSTREAM_NAME="esehpart75b47fp5rtc69po_eh" \
               CLOUD_HEADLESS_MODE="true"
 
-          # 7. FULL AUTO : Déploiement de l'Agent IA Consommateur (Background Worker 24/7)
-          echo "🧠 Déploiement de l'Agent IA en microservice autonome..."
+          az containerapp update \
+            --name worker-simulateur \
+            --resource-group $RG \
+            --image ${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi:${{ github.sha }} \
+            --min-replicas 1 \
+            --max-replicas 1
+
+          # 7. FULL AUTO : Déploiement & Mise à jour de l'Agent IA Consommateur (Background Worker 24/7)
+          echo "🧠 Déploiement / Mise à jour de l'Agent IA en microservice autonome..."
           az containerapp create \
             --name worker-agent-ia \
             --resource-group $RG \
@@ -700,9 +709,31 @@ jobs:
             --registry-server ${{ secrets.REGISTRY_LOGIN_SERVER }} \
             --registry-username ${{ secrets.REGISTRY_USERNAME }} \
             --registry-password ${{ secrets.REGISTRY_PASSWORD }} \
+            --min-replicas 1 \
+            --max-replicas 1 \
             --command "python" "fabric_agent_consumer.py" \
             --secrets "eh-conn=$EH_CONN_STR" "apim-key=zero-trust-key" "cosmos-key=$DYN_COSMOS_KEY" "appi-conn=$APPI_CONN_STR" \
             --env-vars \
+              FABRIC_CONSUMER_CONNECTION_STRING="secretref:eh-conn" \
+              FABRIC_CONSUMER_EVENTHUB_NAME="esehpart75b47fp5rtc69po_eh" \
+              AZURE_APIM_ENDPOINT="$APIM_ENDPOINT/finops-auditor" \
+              AZURE_OPENAI_DEPLOYMENT="$MODEL_NAME_EXACT" \
+              AZURE_APIM_SUBSCRIPTION_KEY="secretref:apim-key" \
+              COSMOS_ENDPOINT="$DYN_COSMOS_ENDPOINT" \
+              COSMOS_KEY="secretref:cosmos-key" \
+              COSMOS_DATABASE="TourDeControleDB" \
+              COSMOS_CONTAINER="production_state" \
+              APPLICATIONINSIGHTS_CONNECTION_STRING="secretref:appi-conn" \
+              OTEL_SERVICE_NAME="worker-agent-ia-langgraph"
+
+          az containerapp secret set -n worker-agent-ia -g $RG --secrets "eh-conn=$EH_CONN_STR" "apim-key=zero-trust-key" "cosmos-key=$DYN_COSMOS_KEY" "appi-conn=$APPI_CONN_STR"
+          az containerapp update \
+            --name worker-agent-ia \
+            --resource-group $RG \
+            --image ${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi:${{ github.sha }} \
+            --min-replicas 1 \
+            --max-replicas 1 \
+            --set-env-vars \
               FABRIC_CONSUMER_CONNECTION_STRING="secretref:eh-conn" \
               FABRIC_CONSUMER_EVENTHUB_NAME="esehpart75b47fp5rtc69po_eh" \
               AZURE_APIM_ENDPOINT="$APIM_ENDPOINT/finops-auditor" \

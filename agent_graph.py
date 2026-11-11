@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 """
-agent_graph.py - VERSION CONFORME RGPD & EU AI ACT & SLA PRO (AVEC TRACING FOUNDRY)
+agent_graph.py - VERSION CONFORME RGPD & EU AI ACT & SLA PRO (AVEC TRACING AUTO)
 ===============================================================================
 GRAPHE MULTI-AGENTS D'ARBITRAGE LOGISTIQUE TEMPS RÉEL ALIMENTÉ PAR FABRIC KQL
 ===============================================================================
@@ -27,14 +27,33 @@ from fabric_kql_service import (
 load_dotenv(override=True)
 
 # =============================================================================
-# 0. INITIALISATION DU TRACER OPENTELEMETRY (POUR VISUALISATION DES NŒUDS FOUNDRY)
+# 0. INITIALISATION AUTONOME D'OPENTELEMETRY (POUR FASTAPI & SIMULATIONS WEB)
 # =============================================================================
 _graph_tracer = None
+APPINSIGHTS_CONN_STR = os.getenv("APPLICATIONINSIGHTS_CONNECTION_STRING")
+
 try:
     from opentelemetry import trace
 
+    if APPINSIGHTS_CONN_STR:
+        try:
+            from azure.monitor.opentelemetry import configure_azure_monitor
+            from opentelemetry.instrumentation.openai_v2 import OpenAIInstrumentor
+
+            os.environ.setdefault(
+                "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", "true"
+            )
+            os.environ.setdefault("OTEL_SERVICE_NAME", "app-tourcontrole-web")
+            configure_azure_monitor(
+                connection_string=APPINSIGHTS_CONN_STR,
+                logger_name="tourcontrole.langgraph.graph",
+            )
+            OpenAIInstrumentor().instrument()
+        except Exception:
+            pass  # Déjà configuré par le worker ou FastAPI
+
     _graph_tracer = trace.get_tracer("tourcontrole.langgraph.nodes")
-except Exception:  # noqa: BLE001
+except Exception:
     _graph_tracer = None
 
 
