@@ -40,3 +40,7 @@ soundfile>=0.13.0
 
 # --- Azure Maps ---
 azure-maps-route>=1.0.0b1
+
+# --- Observabilité & Tracing Microsoft Foundry (OpenTelemetry) ---
+azure-monitor-opentelemetry>=1.6.0
+opentelemetry-instrumentation-openai-v2>=2.0b0

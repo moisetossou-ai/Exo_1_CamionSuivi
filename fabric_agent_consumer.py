@@ -4,6 +4,8 @@ import asyncio
 import json
 import os
 import time
+import uuid
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from typing import Any
 
@@ -12,9 +14,47 @@ from azure.eventhub.aio import EventHubConsumerClient
 from dotenv import load_dotenv
 from openai import AzureOpenAI
 
-from agent_graph import logistics_agent_graph
-
 load_dotenv(override=True)
+
+# =============================================================================
+# 0. INITIALISATION DU TRACING OPENTELEMETRY (MICROSOFT FOUNDRY & APP INSIGHTS)
+#    (Exécuté AVANT l'import de agent_graph pour instrumenter les clients LLM)
+# =============================================================================
+tracer = None
+APPINSIGHTS_CONN_STR = os.getenv("APPLICATIONINSIGHTS_CONNECTION_STRING")
+
+try:
+    from opentelemetry import trace
+
+    if APPINSIGHTS_CONN_STR:
+        from azure.monitor.opentelemetry import configure_azure_monitor
+        from opentelemetry.instrumentation.openai_v2 import OpenAIInstrumentor
+
+        os.environ.setdefault(
+            "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", "true"
+        )
+        os.environ.setdefault("OTEL_SERVICE_NAME", "worker-agent-ia-langgraph")
+        configure_azure_monitor(
+            connection_string=APPINSIGHTS_CONN_STR,
+            logger_name="tourcontrole.langgraph.agent",
+        )
+        OpenAIInstrumentor().instrument()
+        print(
+            "✅ [TRACING] OpenTelemetry connecté à Microsoft Foundry & Application Insights."
+        )
+    tracer = trace.get_tracer("tourcontrole.langgraph.agent")
+except Exception as e:  # noqa: BLE001
+    print(f"⚠️ [TRACING] OpenTelemetry non actif ({e}). Mode autonome activé.")
+
+from agent_graph import logistics_agent_graph  # noqa: E402
+
+
+def start_span(name: str):
+    """Ouvre un span OpenTelemetry si le tracer est actif, sinon un contexte neutre."""
+    if tracer is not None:
+        return tracer.start_as_current_span(name)
+    return nullcontext()
+
 
 # =============================================================================
 # CONFIGURATIONS
@@ -129,7 +169,11 @@ def should_trigger_llm(event_data: dict[str, Any]) -> tuple[bool, str, int]:
     delay = int(event_data.get("DelayMinutes") or event_data.get("delay_minutes") or 0)
     priority = int(event_data.get("Priority") or event_data.get("priority") or 1)
     incident = (
-        str(event_data.get("IncidentReason") or event_data.get("incident_reason") or "RAS")
+        str(
+            event_data.get("IncidentReason")
+            or event_data.get("incident_reason")
+            or "RAS"
+        )
         .lower()
         .strip()
     )
@@ -178,22 +222,42 @@ def should_trigger_llm(event_data: dict[str, Any]) -> tuple[bool, str, int]:
     return False, msg_modere, 0
 
 
+# === INTÉGRATION LANGGRAPH (RGPD + HISTORISATION KQL + TRACING FOUNDRY) ===
 
-# === INTÉGRATION LANGGRAPH (RGPD + HISTORISATION KQL) ===
 
 async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, Any]:
-    """Exécute le graphe LangGraph complet (avec KQL et RSE) de manière asynchrone."""
+    """Exécute le graphe LangGraph complet (avec KQL, RSE et Tracing Foundry) de manière asynchrone."""
+    truck_id = str(
+        event_data.get("TruckId") or event_data.get("truck_id") or "INCONNU"
+    )
+    delay_minutes = int(
+        event_data.get("DelayMinutes") or event_data.get("delay_minutes") or 0
+    )
+    priority = int(event_data.get("Priority") or event_data.get("priority") or 1)
+    current_axis = str(
+        event_data.get("CurrentAxis") or event_data.get("axis") or "Axe standard"
+    )
+    incident_reason = str(
+        event_data.get("IncidentReason") or event_data.get("incident_reason") or "RAS"
+    )
+
     initial_state = {
-        "truck_id": event_data.get("TruckId") or event_data.get("truck_id") or "INCONNU",
-        "driver_token": event_data.get("DriverToken") or event_data.get("driver_token") or "--",
-        "delay_minutes": int(event_data.get("DelayMinutes") or event_data.get("delay_minutes") or 0),
-        "current_axis": event_data.get("CurrentAxis") or event_data.get("axis") or "Axe standard",
-        "warehouse_id": event_data.get("WarehouseId") or event_data.get("warehouse_id") or "WH-GEN",
-        "incident_reason": event_data.get("IncidentReason") or event_data.get("incident_reason") or "RAS",
-        "priority": int(event_data.get("Priority") or event_data.get("priority") or 1),
+        "truck_id": truck_id,
+        "driver_token": event_data.get("DriverToken")
+        or event_data.get("driver_token")
+        or "--",
+        "delay_minutes": delay_minutes,
+        "current_axis": current_axis,
+        "warehouse_id": event_data.get("WarehouseId")
+        or event_data.get("warehouse_id")
+        or "WH-GEN",
+        "incident_reason": incident_reason,
+        "priority": priority,
         "cargo_type": event_data.get("CargoType") or event_data.get("cargo_type"),
-        "driver_voice_transcript": event_data.get("DriverVoiceTranscript") or event_data.get("driver_voice_transcript"),
-        "warehouse_text_note": event_data.get("WarehouseTextNote") or event_data.get("warehouse_text_note"),
+        "driver_voice_transcript": event_data.get("DriverVoiceTranscript")
+        or event_data.get("driver_voice_transcript"),
+        "warehouse_text_note": event_data.get("WarehouseTextNote")
+        or event_data.get("warehouse_text_note"),
         "rse_status": None,
         "dock_status": None,
         "final_decision": None,
@@ -205,18 +269,45 @@ async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, 
         "completion_tokens": 0,
         "total_tokens": 0,
     }
-    
-    final_state = await logistics_agent_graph.ainvoke(initial_state)
-    
-    return {
-        "requires_human": final_state.get("requires_hitl", False),
-        "cost": final_state.get("effective_cost_eur", 0.0),
-        "decision": final_state.get("arbitration_summary", "Arbitrage terminé."),
-        "prompt_tokens": final_state.get("prompt_tokens", 0),
-        "completion_tokens": final_state.get("completion_tokens", 0),
-        "model_name": final_state.get("model_name") or DEPLOYMENT_NAME or "gpt-4o-mini",
-    }
 
+    with start_span(f"Arbitrage_LangGraph_{truck_id}") as span:
+        if span is not None:
+            span.set_attribute("gen_ai.system", "langgraph.tourcontrole")
+            span.set_attribute("logistics.truck_id", truck_id)
+            span.set_attribute("logistics.priority", priority)
+            span.set_attribute("logistics.delay_minutes", delay_minutes)
+            span.set_attribute("logistics.axis", current_axis)
+            span.set_attribute("logistics.incident_reason", incident_reason)
+
+        final_state = await logistics_agent_graph.ainvoke(initial_state)
+
+        requires_human = bool(final_state.get("requires_hitl", False))
+        cost_eur = float(final_state.get("effective_cost_eur", 0.0))
+        decision_summary = str(
+            final_state.get("arbitration_summary") or "Arbitrage terminé."
+        )
+        prompt_tokens = int(final_state.get("prompt_tokens", 0))
+        completion_tokens = int(final_state.get("completion_tokens", 0))
+        model_used = str(
+            final_state.get("model_name") or DEPLOYMENT_NAME or "gpt-4o-mini"
+        )
+
+        if span is not None:
+            span.set_attribute("logistics.requires_human", requires_human)
+            span.set_attribute("logistics.cost_eur", cost_eur)
+            span.set_attribute("logistics.decision", decision_summary)
+            span.set_attribute("gen_ai.request.model", model_used)
+            span.set_attribute("gen_ai.usage.input_tokens", prompt_tokens)
+            span.set_attribute("gen_ai.usage.output_tokens", completion_tokens)
+
+        return {
+            "requires_human": requires_human,
+            "cost": cost_eur,
+            "decision": decision_summary,
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "model_name": model_used,
+        }
 
 
 async def on_event(partition_context, event):
@@ -235,91 +326,105 @@ async def on_event(partition_context, event):
     delay = int(data.get("DelayMinutes") or data.get("delay_minutes") or 0)
     priority = int(data.get("Priority") or data.get("priority") or 1)
 
-    # 1. Filtrage FinOps : Vérifier si l'événement justifie de consommer des tokens IA
-    trigger_ai, filter_reason, rule_cost = should_trigger_llm(data)
+    with start_span(f"EventHub_Telemetry_{truck_id}") as root_span:
+        # 1. Filtrage FinOps : Vérifier si l'événement justifie de consommer des tokens IA
+        trigger_ai, filter_reason, rule_cost = should_trigger_llm(data)
 
-    # 1b. Mise en veille automatique si aucun opérateur n'est connecté sur l'application web
-    if trigger_ai:
-        ui_active = await asyncio.to_thread(is_ui_active)
-        if not ui_active:
-            trigger_ai = False
-            filter_reason = f"⏸️ [VEILLE FINOPS] Aucun opérateur actif sur l'application. Analyse IA mise en pause pour économiser les tokens ({filter_reason})."
-            print(f"⏸️ [VEILLE FINOPS] {truck_id} : Appel IA annulé (UI inactive > 30s).")
+        # 1b. Mise en veille automatique si aucun opérateur n'est connecté sur l'application web
+        if trigger_ai:
+            ui_active = await asyncio.to_thread(is_ui_active)
+            if not ui_active:
+                trigger_ai = False
+                filter_reason = f"⏸️ [VEILLE FINOPS] Aucun opérateur actif sur l'application. Analyse IA mise en pause pour économiser les tokens ({filter_reason})."
+                print(
+                    f"⏸️ [VEILLE FINOPS] {truck_id} : Appel IA annulé (UI inactive > 30s)."
+                )
 
-    ai_res = None
-    if trigger_ai:
-        print(
-            f"\n🤖 [AGENT IA] Anomalie sérieuse sur {truck_id} (P{priority}, +{delay} min) -> {filter_reason}"
-        )
-        try:
-            # Exécution non-bloquante pour ne pas figer le flux streaming
-            ai_res = await evaluate_and_arbitrate_async(data)
-            label = "HITL 🔴" if ai_res["requires_human"] else "AUTO 🟢"
-            tot_tok = ai_res["prompt_tokens"] + ai_res["completion_tokens"]
+        ai_res = None
+        if trigger_ai:
             print(
-                f"   => Décision IA : {label} (Coût: {ai_res['cost']}€ | Tokens: {tot_tok})"
+                f"\n🤖 [AGENT IA] Anomalie sérieuse sur {truck_id} (P{priority}, +{delay} min) -> {filter_reason}"
             )
-        except Exception as e:  # noqa: BLE001
-            print(f"❌ Erreur lors de l'appel Agentique : {e}")
-    else:
-        print(
-            f"⚡ [FINOPS 0-TOKEN] {truck_id} (P{priority}, +{delay} min) traité sans LLM."
-        )
+            try:
+                # Exécution non-bloquante pour ne pas figer le flux streaming
+                ai_res = await evaluate_and_arbitrate_async(data)
+                label = "HITL 🔴" if ai_res["requires_human"] else "AUTO 🟢"
+                tot_tok = ai_res["prompt_tokens"] + ai_res["completion_tokens"]
+                print(
+                    f"   => Décision IA : {label} (Coût: {ai_res['cost']}€ | Tokens: {tot_tok})"
+                )
+            except Exception as e:  # noqa: BLE001
+                print(f"❌ Erreur lors de l'appel Agentique : {e}")
+        else:
+            print(
+                f"⚡ [FINOPS 0-TOKEN] {truck_id} (P{priority}, +{delay} min) traité sans LLM."
+            )
 
-    # 2. Modélisation de l'état du camion (Map State)
-    document = {
-        "id": truck_id,  # Clé primaire (écrase l'ancienne position lors du Upsert)
-        "truck_id": truck_id,
-        "license_plate": data.get("LicensePlate")
-        or data.get("license_plate")
-        or "XX-000-XX",
-        "driver_token": data.get("DriverToken") or data.get("driver_token") or "--",
-        "timestamp": data.get("Timestamp")
-        or data.get("timestamp")
-        or datetime.now(UTC).isoformat(),
-        "latitude": data.get("Latitude") or data.get("latitude") or 0.0,
-        "longitude": data.get("Longitude") or data.get("longitude") or 0.0,
-        "priority": priority,
-        "cargo": data.get("CargoType") or data.get("cargo_type") or "Fret",
-        "axis": data.get("CurrentAxis") or data.get("axis") or "",
-        "delay_minutes": delay,
-        "incident_reason": data.get("IncidentReason")
-        or data.get("incident_reason")
-        or "RAS",
-        "requires_human": ai_res["requires_human"] if ai_res else False,
-        "cost_eur": ai_res["cost"] if ai_res else rule_cost,
-        "decision": ai_res["decision"] if ai_res else filter_reason,
-        "prompt_tokens": ai_res["prompt_tokens"] if ai_res else 0,
-        "completion_tokens": ai_res["completion_tokens"] if ai_res else 0,
-        "model_name": ai_res["model_name"] if ai_res else "rules-engine-0-token",
-    }
+        # 2. Modélisation de l'état du camion (Map State)
+        document = {
+            "id": truck_id,  # Clé primaire (écrase l'ancienne position lors du Upsert)
+            "truck_id": truck_id,
+            "license_plate": data.get("LicensePlate")
+            or data.get("license_plate")
+            or "XX-000-XX",
+            "driver_token": data.get("DriverToken") or data.get("driver_token") or "--",
+            "timestamp": data.get("Timestamp")
+            or data.get("timestamp")
+            or datetime.now(UTC).isoformat(),
+            "latitude": data.get("Latitude") or data.get("latitude") or 0.0,
+            "longitude": data.get("Longitude") or data.get("longitude") or 0.0,
+            "priority": priority,
+            "cargo": data.get("CargoType") or data.get("cargo_type") or "Fret",
+            "axis": data.get("CurrentAxis") or data.get("axis") or "",
+            "delay_minutes": delay,
+            "incident_reason": data.get("IncidentReason")
+            or data.get("incident_reason")
+            or "RAS",
+            "requires_human": ai_res["requires_human"] if ai_res else False,
+            "cost_eur": ai_res["cost"] if ai_res else rule_cost,
+            "decision": ai_res["decision"] if ai_res else filter_reason,
+            "prompt_tokens": ai_res["prompt_tokens"] if ai_res else 0,
+            "completion_tokens": ai_res["completion_tokens"] if ai_res else 0,
+            "model_name": ai_res["model_name"] if ai_res else "rules-engine-0-token",
+        }
 
-    # 3. Persistance dans Cosmos DB
-    if container_client:
-        try:
-            # Upsert de l'état de la carte
-            await asyncio.to_thread(container_client.upsert_item, document)
-            print(f"💾 [COSMOS] État mis à jour pour {truck_id}")
-            
-            # --- NOUVEAU : Auto-archivage de la conso Token dans CosmosDB avec TTL 90j ---
-            if document["prompt_tokens"] > 0 or document["completion_tokens"] > 0:
-                import uuid
-                usage_doc = {
-                    "id": f"HIST-USAGE-{uuid.uuid4().hex[:10]}",
-                    "truck_id": truck_id,
-                    "type": "HISTORY_USAGE",
-                    "ttl": 7776000,
-                    "model_name": document["model_name"],
-                    "prompt_tokens": document["prompt_tokens"],
-                    "completion_tokens": document["completion_tokens"],
-                    "total_tokens": document["prompt_tokens"] + document["completion_tokens"],
-                    "requires_hitl": document["requires_human"],
-                    "iso_time": datetime.now(UTC).isoformat()
-                }
-                await asyncio.to_thread(container_client.upsert_item, usage_doc)
-                
-        except Exception as e:  # noqa: BLE001
-            print(f"❌ [COSMOS] Échec de l\'enregistrement pour {truck_id} : {e}")
+        if root_span is not None:
+            root_span.set_attribute("logistics.truck_id", str(truck_id))
+            root_span.set_attribute("logistics.priority", priority)
+            root_span.set_attribute("logistics.delay_minutes", delay)
+            root_span.set_attribute(
+                "finops.mode", "llm-langgraph" if ai_res else "0-token-rules"
+            )
+            root_span.set_attribute(
+                "gen_ai.request.model", str(document["model_name"])
+            )
+
+        # 3. Persistance dans Cosmos DB
+        if container_client:
+            try:
+                # Upsert de l'état de la carte
+                await asyncio.to_thread(container_client.upsert_item, document)
+                print(f"💾 [COSMOS] État mis à jour pour {truck_id}")
+
+                # --- Auto-archivage de la conso Token dans CosmosDB avec TTL 90j ---
+                if document["prompt_tokens"] > 0 or document["completion_tokens"] > 0:
+                    usage_doc = {
+                        "id": f"HIST-USAGE-{uuid.uuid4().hex[:10]}",
+                        "truck_id": truck_id,
+                        "type": "HISTORY_USAGE",
+                        "ttl": 7776000,
+                        "model_name": document["model_name"],
+                        "prompt_tokens": document["prompt_tokens"],
+                        "completion_tokens": document["completion_tokens"],
+                        "total_tokens": document["prompt_tokens"]
+                        + document["completion_tokens"],
+                        "requires_hitl": document["requires_human"],
+                        "iso_time": datetime.now(UTC).isoformat(),
+                    }
+                    await asyncio.to_thread(container_client.upsert_item, usage_doc)
+
+            except Exception as e:  # noqa: BLE001
+                print(f"❌ [COSMOS] Échec de l'enregistrement pour {truck_id} : {e}")
 
     # 4. Validation de la lecture sur l'Event Hub
     await partition_context.update_checkpoint(event)
