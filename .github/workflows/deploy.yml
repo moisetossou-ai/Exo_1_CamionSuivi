@@ -623,24 +623,13 @@ jobs:
               --hub-id "$HUB_RESOURCE_ID" \
               --public-network-access "Enabled" >/dev/null 2>&1 || echo "Projet Foundry ($FOUNDRY_PROJ_NAME) déjà existant."
 
-            # Connexion ARM directe entre le Hub Foundry et notre instance Azure OpenAI
-            cat <<EOF > connection-oai.json
-          {
-            "properties": {
-              "category": "AzureOpenAI",
-              "target": "$OAI_ENDPOINT",
-              "authType": "ApiKey",
-              "isSharedToAll": true,
-              "credentials": {
-                "key": "$OAI_KEY"
-              },
-              "metadata": {
-                "ApiType": "Azure",
-                "ResourceId": "$OAI_RESOURCE_ID"
-              }
-            }
-          }
-          EOF
+            # Connexion ARM directe entre le Hub Foundry et notre instance Azure OpenAI (via jq sans heredoc EOF)
+            jq -n \
+              --arg target "$OAI_ENDPOINT" \
+              --arg key "$OAI_KEY" \
+              --arg resid "$OAI_RESOURCE_ID" \
+              '{properties: {category: "AzureOpenAI", target: $target, authType: "ApiKey", isSharedToAll: true, credentials: {key: $key}, metadata: {ApiType: "Azure", ResourceId: $resid}}}' > connection-oai.json
+
             az rest --method put \
               --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.MachineLearningServices/workspaces/$FOUNDRY_HUB_NAME/connections/conn-oai-tourcontrole?api-version=2024-04-01" \
               --body @connection-oai.json >/dev/null 2>&1 || true
