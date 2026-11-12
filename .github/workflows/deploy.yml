@@ -100,6 +100,10 @@ jobs:
     needs: [lint-and-unit-tests, llm-evaluations]
     if: (github.ref == 'refs/heads/main' && github.event_name == 'push') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    outputs:
+      acr_server: ${{ steps.acr-setup.outputs.acr_server }}
+      acr_user: ${{ steps.acr-setup.outputs.acr_user }}
+      acr_pass: ${{ steps.acr-setup.outputs.acr_pass }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -111,20 +115,63 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
+      - name: Ensure Azure Container Registry Exists (Zero-Touch)
+        id: acr-setup
+        run: |
+          az account set --subscription "${{ vars.AZURE_SUBSCRIPTION_ID }}"
+          RG="rg-tourcontrole-prod"
+          LOC="swedencentral"
+          SUB_ID=$(az account show --query id -o tsv | tr -d '[:space:]')
+          SUB_HASH=$(echo -n "$SUB_ID" | sha256sum | cut -c1-6)
+
+          az group create --name $RG --location $LOC >/dev/null 2>&1 || true
+
+          SECRET_SERVER="${{ secrets.REGISTRY_LOGIN_SERVER }}"
+          if [ -n "$SECRET_SERVER" ]; then
+            ACR_NAME=$(echo "$SECRET_SERVER" | cut -d'.' -f1 | tr -d '[:space:]')
+          else
+            EXISTING_ACR=$(az acr list -g $RG --query "[0].name" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+            ACR_NAME=${EXISTING_ACR:-"acrtourcontrole$SUB_HASH"}
+          fi
+
+          echo "📦 Vérification / Provisionnement du registre Docker ($ACR_NAME)..."
+          az acr create \
+            --name "$ACR_NAME" \
+            --resource-group $RG \
+            --location $LOC \
+            --sku Basic \
+            --admin-enabled true >/dev/null 2>&1 || true
+
+          az acr update --name "$ACR_NAME" --resource-group $RG --admin-enabled true >/dev/null 2>&1 || true
+
+          ACR_USER=$(az acr credential show --name "$ACR_NAME" --resource-group $RG --query username -o tsv | tr -d '[:space:]')
+          ACR_PASS=$(az acr credential show --name "$ACR_NAME" --resource-group $RG --query "passwords[0].value" -o tsv | tr -d '[:space:]')
+          ACR_SERVER="$ACR_NAME.azurecr.io"
+
+          echo "::add-mask::$ACR_PASS"
+          echo "DYN_ACR_SERVER=$ACR_SERVER" >> $GITHUB_ENV
+          echo "DYN_ACR_USER=$ACR_USER" >> $GITHUB_ENV
+          echo "DYN_ACR_PASS=$ACR_PASS" >> $GITHUB_ENV
+
+          echo "acr_server=$ACR_SERVER" >> $GITHUB_OUTPUT
+          echo "acr_user=$ACR_USER" >> $GITHUB_OUTPUT
+          echo "acr_pass=$ACR_PASS" >> $GITHUB_OUTPUT
+          echo "✅ Registre Docker prêt : $ACR_SERVER"
+
       - name: Login to Azure Container Registry
         uses: azure/docker-login@v2
         with:
-          login-server: ${{ secrets.REGISTRY_LOGIN_SERVER }}
-          username: ${{ secrets.REGISTRY_USERNAME }}
-          password: ${{ secrets.REGISTRY_PASSWORD }}
+          login-server: ${{ env.DYN_ACR_SERVER }}
+          username: ${{ env.DYN_ACR_USER }}
+          password: ${{ env.DYN_ACR_PASS }}
 
       - name: Build and Push Docker image
         run: |
-          IMAGE_TAG="${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi:${{ github.sha }}"
-          IMAGE_LATEST="${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi:latest"
+          IMAGE_TAG="${{ env.DYN_ACR_SERVER }}/app-camion-suivi:${{ github.sha }}"
+          IMAGE_LATEST="${{ env.DYN_ACR_SERVER }}/app-camion-suivi:latest"
           
           docker build -t $IMAGE_TAG -t $IMAGE_LATEST .
-          docker push ${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi --all-tags
+          docker push ${{ env.DYN_ACR_SERVER }}/app-camion-suivi --all-tags
 
       - name: Deploy Infrastructure and App
         run: |
@@ -300,10 +347,10 @@ jobs:
             --name app-tourcontrole \
             --resource-group $RG \
             --environment cae-tourcontrole \
-            --image ${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi:${{ github.sha }} \
-            --registry-server ${{ secrets.REGISTRY_LOGIN_SERVER }} \
-            --registry-username ${{ secrets.REGISTRY_USERNAME }} \
-            --registry-password ${{ secrets.REGISTRY_PASSWORD }} \
+            --image ${{ env.DYN_ACR_SERVER }}/app-camion-suivi:${{ github.sha }} \
+            --registry-server ${{ env.DYN_ACR_SERVER }} \
+            --registry-username ${{ env.DYN_ACR_USER }} \
+            --registry-password ${{ env.DYN_ACR_PASS }} \
             --ingress external \
             --target-port 8000 \
             --secrets "azure-openai-api-key=${{ secrets.AZURE_OPENAI_API_KEY }}" "cosmos-key=$DYN_COSMOS_KEY" \
@@ -402,6 +449,7 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### ⚙️ Détails de l'Infrastructure Dynamique (Zero-Trust)" >> $GITHUB_STEP_SUMMARY
           echo "- **Resource Group :** \`rg-tourcontrole-prod\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Registre Docker (ACR) :** \`${{ env.DYN_ACR_SERVER }}\`" >> $GITHUB_STEP_SUMMARY
           echo "- **Base Cosmos DB (Serverless) :** \`${{ env.COSMOS_NAME }}\`" >> $GITHUB_STEP_SUMMARY
           echo "- **Entra ID App (Client ID) :** \`${{ env.CLIENT_ID }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -425,6 +473,10 @@ jobs:
     needs: build-and-deploy
     if: (github.ref == 'refs/heads/main' && github.event_name == 'push') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    env:
+      DYN_ACR_SERVER: ${{ needs.build-and-deploy.outputs.acr_server }}
+      DYN_ACR_USER: ${{ needs.build-and-deploy.outputs.acr_user }}
+      DYN_ACR_PASS: ${{ needs.build-and-deploy.outputs.acr_pass }}
     steps:
       - name: Login to Azure
         uses: azure/login@v2
@@ -670,10 +722,10 @@ jobs:
             --name worker-simulateur \
             --resource-group $RG \
             --environment cae-tourcontrole \
-            --image ${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi:${{ github.sha }} \
-            --registry-server ${{ secrets.REGISTRY_LOGIN_SERVER }} \
-            --registry-username ${{ secrets.REGISTRY_USERNAME }} \
-            --registry-password ${{ secrets.REGISTRY_PASSWORD }} \
+            --image ${{ env.DYN_ACR_SERVER }}/app-camion-suivi:${{ github.sha }} \
+            --registry-server ${{ env.DYN_ACR_SERVER }} \
+            --registry-username ${{ env.DYN_ACR_USER }} \
+            --registry-password ${{ env.DYN_ACR_PASS }} \
             --min-replicas 1 \
             --max-replicas 1 \
             --command "python" "fabric_realtime_simulator.py" \
@@ -686,7 +738,7 @@ jobs:
           az containerapp update \
             --name worker-simulateur \
             --resource-group $RG \
-            --image ${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi:${{ github.sha }} \
+            --image ${{ env.DYN_ACR_SERVER }}/app-camion-suivi:${{ github.sha }} \
             --min-replicas 1 \
             --max-replicas 1
 
@@ -696,10 +748,10 @@ jobs:
             --name worker-agent-ia \
             --resource-group $RG \
             --environment cae-tourcontrole \
-            --image ${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi:${{ github.sha }} \
-            --registry-server ${{ secrets.REGISTRY_LOGIN_SERVER }} \
-            --registry-username ${{ secrets.REGISTRY_USERNAME }} \
-            --registry-password ${{ secrets.REGISTRY_PASSWORD }} \
+            --image ${{ env.DYN_ACR_SERVER }}/app-camion-suivi:${{ github.sha }} \
+            --registry-server ${{ env.DYN_ACR_SERVER }} \
+            --registry-username ${{ env.DYN_ACR_USER }} \
+            --registry-password ${{ env.DYN_ACR_PASS }} \
             --min-replicas 1 \
             --max-replicas 1 \
             --command "python" "fabric_agent_consumer.py" \
@@ -721,7 +773,7 @@ jobs:
           az containerapp update \
             --name worker-agent-ia \
             --resource-group $RG \
-            --image ${{ secrets.REGISTRY_LOGIN_SERVER }}/app-camion-suivi:${{ github.sha }} \
+            --image ${{ env.DYN_ACR_SERVER }}/app-camion-suivi:${{ github.sha }} \
             --min-replicas 1 \
             --max-replicas 1 \
             --set-env-vars \
