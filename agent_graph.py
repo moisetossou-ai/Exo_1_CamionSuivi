@@ -49,11 +49,12 @@ try:
                 logger_name="tourcontrole.langgraph.graph",
             )
             OpenAIInstrumentor().instrument()
-        except Exception:
-            pass  # Déjà configuré par le worker ou FastAPI
+        except Exception as e:  # noqa: BLE001
+            print(f"ℹ️ [TRACING] OpenTelemetry déjà initialisé ou ignoré : {e}")
 
     _graph_tracer = trace.get_tracer("tourcontrole.langgraph.nodes")
-except Exception:
+except Exception as e:  # noqa: BLE001
+    print(f"⚠️ [TRACING] Tracer LangGraph non actif : {e}")
     _graph_tracer = None
 
 
