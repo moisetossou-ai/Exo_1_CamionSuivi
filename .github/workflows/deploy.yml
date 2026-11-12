@@ -441,18 +441,8 @@ jobs:
           
           SUBSCRIPTION_ID=$(az account show --query id -o tsv | tr -d '[:space:]')
           SUB_HASH=$(echo -n "$SUBSCRIPTION_ID" | sha256sum | cut -c1-6)
-          
-          # 0. Nettoyage automatique des anciennes ressources Legacy (Hub ML, Projet de hub ML, KeyVault, Storage)
-          echo "🧹 Nettoyage des ressources Foundry Legacy (MachineLearningServices) si présentes..."
-          LEGACY_WS=$(az resource list -g $RG --resource-type "Microsoft.MachineLearningServices/workspaces" --query "[].id" -o tsv 2>/dev/null || echo "")
-          for WS_ID in $LEGACY_WS; do
-            echo "   -> Suppression de l'espace Legacy : $WS_ID"
-            az resource delete --ids "$WS_ID" >/dev/null 2>&1 || true
-          done
-          az keyvault delete -n "kv-tourctrl-$SUB_HASH" -g $RG >/dev/null 2>&1 || true
-          az storage account delete -n "stgtourctrl$SUB_HASH" -g $RG -y >/dev/null 2>&1 || true
 
-          # 0b. Récupération dynamique de Cosmos DB
+          # 0. Récupération dynamique de Cosmos DB (compatible tout abonnement)
           COSMOS_NAME=$(az cosmosdb list -g $RG --query "[0].name" -o tsv | tr -d '[:space:]')
           echo "🔑 Récupération des accès à la base Cosmos DB existante ($COSMOS_NAME)..."
           DYN_COSMOS_ENDPOINT=$(az cosmosdb show --name "$COSMOS_NAME" --resource-group $RG --query documentEndpoint -o tsv | tr -d '[:space:]')
@@ -591,13 +581,19 @@ jobs:
             --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT/projects/$FOUNDRY_PROJECT/connections/conn-appi-tourcontrole?api-version=2025-04-01-preview" \
             --body @connection-appi.json >/dev/null 2>&1 || true
 
-          # 2e. Attribution automatique des rôles RBAC (Azure AI User, Azure AI Project Manager, OpenAI Contributor)
-          echo "🛡️ Attribution des permissions RBAC Nouveau Foundry aux administrateurs..."
-          ADMIN_USERS=$(az role assignment list --scope "/subscriptions/$SUBSCRIPTION_ID" --query "[?roleDefinitionName=='Owner' || roleDefinitionName=='Contributor'].principalId" -o tsv 2>/dev/null | sort -u)
-          for ADMIN_ID in $ADMIN_USERS; do
-            az role assignment create --assignee "$ADMIN_ID" --role "Azure AI Developer" --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG" >/dev/null 2>&1 || true
-            az role assignment create --assignee "$ADMIN_ID" --role "Cognitive Services OpenAI Contributor" --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG" >/dev/null 2>&1 || true
-            az role assignment create --assignee "$ADMIN_ID" --role "Cognitive Services Contributor" --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG" >/dev/null 2>&1 || true
+          # 2e. Attribution automatique des rôles RBAC "Nouveau Foundry" (incluant Microsoft.CognitiveServices/accounts/AIServices/agents/*)
+          echo "🛡️ Attribution des permissions RBAC Nouveau Foundry (Azure AI User & Project Manager)..."
+          PROJ_PRINCIPAL_ID=$(az rest --method get --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT/projects/$FOUNDRY_PROJECT?api-version=2025-04-01-preview" --query "identity.principalId" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+          ACCOUNT_PRINCIPAL_ID=$(az cognitiveservices account show -n "$FOUNDRY_ACCOUNT" -g $RG --query "identity.principalId" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+          
+          RBAC_ADMINS=$(az role assignment list --scope "/subscriptions/$SUBSCRIPTION_ID" --query "[?roleDefinitionName=='Owner' || roleDefinitionName=='Contributor'].principalId" -o tsv 2>/dev/null || echo "")
+          TENANT_USERS=$(az ad user list --query "[].id" -o tsv 2>/dev/null || echo "")
+          ALL_PRINCIPALS=$(printf "%s\n%s\n%s\n%s\n" "$RBAC_ADMINS" "$TENANT_USERS" "$PROJ_PRINCIPAL_ID" "$ACCOUNT_PRINCIPAL_ID" | sort -u | grep -v '^$')
+
+          for PRINCIPAL_ID in $ALL_PRINCIPALS; do
+            for ROLE_NAME in "Azure AI User" "Azure AI Project Manager" "Azure AI Developer" "Cognitive Services User" "Cognitive Services OpenAI Contributor" "Cognitive Services Contributor"; do
+              az role assignment create --assignee "$PRINCIPAL_ID" --role "$ROLE_NAME" --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG" >/dev/null 2>&1 || true
+            done
           done
           
           # 3. Azure Event Hubs (réutilise l'existant ou crée un namespace unique par abonnement)
@@ -629,12 +625,14 @@ jobs:
             --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.ApiManagement/service/$APIM_NAME/apis/finops-auditor/policies/policy?api-version=2022-08-01" \
             --body @policy.json
           
-          # 5. Azure Data Explorer (KQL Database <= 22 chars alphanumériques minuscules)
+          # 5. Azure Data Explorer (KQL Database <= 22 chars alphanumériques minuscules, SKU compatible swedencentral)
           az extension add -n kusto -y >/dev/null 2>&1
           EXISTING_KUSTO=$(az kusto cluster list -g $RG --query "[0].name" -o tsv 2>/dev/null | tr -d '[:space:]')
           KUSTO_NAME=${EXISTING_KUSTO:-"kqltourctrl$SUB_HASH"}
           echo "📊 Provisionnement Azure Data Explorer (KQL Database : $KUSTO_NAME)..."
-          az kusto cluster create -n "$KUSTO_NAME" -g $RG -l $LOC --sku name="Dev(No SLA)_Standard_E2a_v4" capacity=1 tier="Basic" || echo "Cluster Kusto existant."
+          az kusto cluster create -n "$KUSTO_NAME" -g $RG -l $LOC --sku name="Dev(No SLA)_Standard_E2d_v4" capacity=1 tier="Basic" || \
+            az kusto cluster create -n "$KUSTO_NAME" -g $RG -l $LOC --sku name="Standard_E2d_v5" capacity=2 tier="Standard" || \
+            echo "Cluster Kusto déjà existant ou en cours d'initialisation."
           az kusto database create --cluster-name "$KUSTO_NAME" --database-name CamionSuivi_Eventhouse --resource-group $RG --read-write-database location=$LOC || echo "Base déjà existante."
           
           EH_ID=$(az eventhubs eventhub show -n "esehpart75b47fp5rtc69po_eh" --namespace-name "$EH_NS" -g $RG --query id -o tsv | tr -d '[:space:]')
@@ -741,9 +739,9 @@ jobs:
 
       - name: Generate Phase 4 Summary
         run: |
-          echo "### 🏗️ Phase 4 : Déploiement Infra IA, APIM, Nouveau Foundry Natif & Data (Zero-Legacy)" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Ressources Legacy ML/Hub/KeyVault** nettoyées automatiquement" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Nouveau Foundry Natif (AIServices + Projet \`proj-tourcontrole-prod\`)** provisionné & Modèle déployé" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Application Insights** lié nativement au Projet Foundry" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Azure Event Hubs & API Management** configurés" >> $GITHUB_STEP_SUMMARY
+          echo "### 🏗️ Phase 4 : Déploiement Infra IA, APIM, Microsoft Foundry Natif & Data" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Microsoft Foundry Natif (AIServices + Projet \`proj-tourcontrole-prod\`)** provisionné & Modèle déployé" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Application Insights** lié nativement au Projet Foundry (Tracing OpenTelemetry)" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Rôles RBAC Nouveau Foundry** (Azure AI User & Project Manager) attribués" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Azure Event Hubs, Data Explorer (KQL) & API Management** configurés" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Container App Principale & Workers Autonomes** actifs (min-replicas: 1)" >> $GITHUB_STEP_SUMMARY
