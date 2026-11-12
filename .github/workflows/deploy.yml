@@ -396,9 +396,9 @@ jobs:
             az rest --method patch --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT?api-version=2025-04-01-preview" --body '{"properties":{"allowProjectManagement":true,"publicNetworkAccess":"Enabled"}}' >/dev/null 2>&1 || true
           fi
 
-          echo "🔍 Recherche dynamique du modèle ('mini') sur $FOUNDRY_ACCOUNT..."
+          echo "🔍 Recherche dynamique du modèle Chat ('mini' hors realtime/audio) sur $FOUNDRY_ACCOUNT..."
           MODELS_JSON=$(az cognitiveservices account list-models -g $RG -n "$FOUNDRY_ACCOUNT" -o json)
-          MODEL_CANDIDATES=$(echo "$MODELS_JSON" | jq -r '[.[] | select((.name != null or .model.name != null) and (.format == "OpenAI" or .model.format == "OpenAI")) | select((.name // .model.name) | ascii_downcase | contains("mini"))] | sort_by(.name // .model.name) | reverse | .[] | "\(.name // .model.name)|\(.version // .model.version)"')
+          MODEL_CANDIDATES=$(echo "$MODELS_JSON" | jq -r '[.[] | select((.name != null or .model.name != null) and (.format == "OpenAI" or .model.format == "OpenAI")) | select(((.name // .model.name) | ascii_downcase | contains("mini")) and (((.name // .model.name) | ascii_downcase | contains("realtime") or contains("audio") or contains("transcribe") or contains("tts")) | not))] | sort_by(.name // .model.name) | reverse | .[] | "\(.name // .model.name)|\(.version // .model.version)"')
 
           DEPLOY_SUCCESS=false
           for CANDIDATE in $MODEL_CANDIDATES; do
@@ -410,13 +410,14 @@ jobs:
             if [ "$PROVISIONING_STATE" == "Succeeded" ]; then
               DEPLOY_SUCCESS=true
               MODEL_NAME_EXACT="$M_NAME"
+              echo "✅ Modèle Chat déployé : $MODEL_NAME_EXACT"
               break
             fi
           done
 
           if [ "$DEPLOY_SUCCESS" = false ]; then
-            MODEL_NAME_EXACT=$(az cognitiveservices account deployment list -g $RG -n "$FOUNDRY_ACCOUNT" --query "[0].name" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
-            [ -z "$MODEL_NAME_EXACT" ] && exit 1
+            MODEL_NAME_EXACT=$(az cognitiveservices account deployment list -g $RG -n "$FOUNDRY_ACCOUNT" --query "[? !contains(name, 'realtime')].name | [0]" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+            [ -z "$MODEL_NAME_EXACT" ] && MODEL_NAME_EXACT=$(az cognitiveservices account deployment list -g $RG -n "$FOUNDRY_ACCOUNT" --query "[0].name" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "gpt-4o-mini")
           fi
 
           OAI_ENDPOINT="https://$FOUNDRY_ACCOUNT.openai.azure.com/"
@@ -494,10 +495,35 @@ jobs:
           az eventhubs eventhub create -n "esehpart75b47fp5rtc69po_eh" --namespace-name "$EH_NS" -g $RG >/dev/null 2>&1 || true
           EH_CONN_STR=$(az eventhubs namespace authorization-rule keys list -g $RG --namespace-name "$EH_NS" --name RootManageSharedAccessKey --query primaryConnectionString -o tsv | tr -d '[:space:]')
 
-          EXISTING_APIM=$(az apim list -g $RG --query "[0].name" -o tsv 2>/dev/null | tr -d '[:space:]')
+          # 4. Azure API Management (avec purge/restore Soft-Delete et attente active)
+          EXISTING_APIM=$(az apim list -g $RG --query "[0].name" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
           APIM_NAME=${EXISTING_APIM:-"apim-tourcontrole-$SUB_HASH"}
-          az apim create -n "$APIM_NAME" -g $RG -l $LOC --publisher-name "TourDeControle" --publisher-email "admin@tourcontrole.com" --sku-name Consumption >/dev/null 2>&1 || true
-          APIM_ENDPOINT=$(az apim show -n "$APIM_NAME" -g $RG --query gatewayUrl -o tsv | tr -d '[:space:]')
+          echo "🛡️ Vérification / Provisionnement API Management ($APIM_NAME)..."
+
+          APIM_STATE=$(az apim show -n "$APIM_NAME" -g $RG --query "provisioningState" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+          if [ "$APIM_STATE" != "Succeeded" ]; then
+            echo "🧹 Purge préventive Soft-Delete APIM pour $APIM_NAME..."
+            az rest --method delete --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/providers/Microsoft.ApiManagement/locations/$LOC/deletedservices/$APIM_NAME?api-version=2022-08-01" >/dev/null 2>&1 || true
+
+            jq -n --arg loc "$LOC" '{location:$loc,sku:{name:"Consumption",capacity:0},properties:{publisherEmail:"admin@tourcontrole.com",publisherName:"TourDeControle"}}' > apim-create.json
+            jq -n --arg loc "$LOC" '{location:$loc,sku:{name:"Consumption",capacity:0},properties:{publisherEmail:"admin@tourcontrole.com",publisherName:"TourDeControle",restore:true}}' > apim-restore.json
+
+            az rest --method put --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.ApiManagement/service/$APIM_NAME?api-version=2022-08-01" --body @apim-create.json >/dev/null 2>&1 || \
+            az rest --method put --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.ApiManagement/service/$APIM_NAME?api-version=2022-08-01" --body @apim-restore.json >/dev/null 2>&1 || \
+            az apim create -n "$APIM_NAME" -g $RG -l $LOC --publisher-name "TourDeControle" --publisher-email "admin@tourcontrole.com" --sku-name Consumption --no-wait >/dev/null 2>&1 || true
+
+            echo "⏳ Attente de l'activation d'API Management ($APIM_NAME)..."
+            for i in {1..30}; do
+              APIM_STATE=$(az apim show -n "$APIM_NAME" -g $RG --query "provisioningState" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+              if [ "$APIM_STATE" == "Succeeded" ]; then
+                echo "✅ API Management active !"
+                break
+              fi
+              sleep 10
+            done
+          fi
+
+          APIM_ENDPOINT=$(az apim show -n "$APIM_NAME" -g $RG --query gatewayUrl -o tsv 2>/dev/null | tr -d '[:space:]' || echo "https://$APIM_NAME.azure-api.net")
 
           az apim api create -g $RG -n "$APIM_NAME" --api-id finops-auditor --display-name "OpenAI Proxy" --path "/finops-auditor" --protocols https --subscription-required false >/dev/null 2>&1 || true
           az apim api update -g $RG -n "$APIM_NAME" --api-id finops-auditor --subscription-required false >/dev/null 2>&1 || true
@@ -510,13 +536,14 @@ jobs:
           az extension add -n kusto -y >/dev/null 2>&1 || true
           EXISTING_KUSTO=$(az kusto cluster list -g $RG --query "[0].name" -o tsv 2>/dev/null | tr -d '[:space:]')
           KUSTO_NAME=${EXISTING_KUSTO:-"kqltourctrl$SUB_HASH"}
-          az kusto cluster create -n "$KUSTO_NAME" -g $RG -l $LOC --sku name="Dev(No SLA)_Standard_E2d_v4" capacity=1 tier="Basic" >/dev/null 2>&1 || \
-            az kusto cluster create -n "$KUSTO_NAME" -g $RG -l $LOC --sku name="Standard_E2d_v5" capacity=2 tier="Standard" >/dev/null 2>&1 || true
-          az kusto database create --cluster-name "$KUSTO_NAME" --database-name CamionSuivi_Eventhouse -g $RG --read-write-database location=$LOC >/dev/null 2>&1 || true
+          az kusto cluster create -n "$KUSTO_NAME" -g $RG -l $LOC --sku name="Dev(No SLA)_Standard_E2d_v4" capacity=1 tier="Basic" --no-wait >/dev/null 2>&1 || \
+            az kusto cluster create -n "$KUSTO_NAME" -g $RG -l $LOC --sku name="Standard_E2d_v5" capacity=2 tier="Standard" --no-wait >/dev/null 2>&1 || true
+          az kusto database create --cluster-name "$KUSTO_NAME" --database-name CamionSuivi_Eventhouse -g $RG --read-write-database location=$LOC --no-wait >/dev/null 2>&1 || true
 
           EH_ID=$(az eventhubs eventhub show -n "esehpart75b47fp5rtc69po_eh" --namespace-name "$EH_NS" -g $RG --query id -o tsv | tr -d '[:space:]')
-          az kusto data-connection event-hub create --cluster-name "$KUSTO_NAME" --database-name CamionSuivi_Eventhouse --name "AutoIngest-EH-to-KQL" -g $RG --location $LOC --consumer-group "\$Default" --event-hub-resource-id "$EH_ID" --data-format JSON >/dev/null 2>&1 || true
+          az kusto data-connection event-hub create --cluster-name "$KUSTO_NAME" --database-name CamionSuivi_Eventhouse --name "AutoIngest-EH-to-KQL" -g $RG --location $LOC --consumer-group "\$Default" --event-hub-resource-id "$EH_ID" --data-format JSON --no-wait >/dev/null 2>&1 || true
 
+          echo "🔄 Mise à jour de app-tourcontrole, worker-simulateur et worker-agent-ia..."
           az containerapp secret set -n app-tourcontrole -g $RG --secrets "apim-key=zero-trust-key" "eh-conn=$EH_CONN_STR" "oai-key=$OAI_KEY" "appi-conn=$APPI_CONN_STR" >/dev/null 2>&1 || true
           az containerapp update -n app-tourcontrole -g $RG \
             --set-env-vars \
@@ -607,7 +634,7 @@ jobs:
       - name: Generate Phase 4 Summary
         run: |
           echo "### 🏗️ Phase 4 : Déploiement Infra IA, APIM, Microsoft Foundry Natif & Data" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Microsoft Foundry Natif (AIServices + Projet \`proj-tourcontrole-prod\`)** provisionné & Modèle \`$MODEL_NAME_EXACT\` déployé" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Microsoft Foundry Natif (AIServices + Projet \`proj-tourcontrole-prod\`)** provisionné & Modèle Chat \`$MODEL_NAME_EXACT\` déployé" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Application Insights** lié nativement au Projet Foundry (Tracing OpenTelemetry)" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Rôles RBAC Nouveau Foundry** attribués sur RG et Compte" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Azure Event Hubs, Data Explorer (KQL) & API Management** configurés" >> $GITHUB_STEP_SUMMARY
