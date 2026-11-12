@@ -9,10 +9,9 @@ from contextlib import nullcontext
 from datetime import UTC, datetime
 from typing import Any
 
-from azure.cosmos import CosmosClient
+from azure.cosmos import CosmosClient, PartitionKey
 from azure.eventhub.aio import EventHubConsumerClient
 from dotenv import load_dotenv
-from openai import AzureOpenAI
 
 from agent_graph import logistics_agent_graph
 
@@ -60,11 +59,13 @@ def start_span(name: str):
 # =============================================================================
 # 1. Zero-Trust APIM & Azure OpenAI
 APIM_ENDPOINT = os.getenv("AZURE_APIM_ENDPOINT")
-DEPLOYMENT_NAME = os.getenv("AZURE_OPENAI_DEPLOYMENT")
-API_VERSION = os.getenv("AZURE_OPENAI_API_VERSION", "2024-08-01-preview")
-SUBSCRIPTION_KEY = os.getenv("AZURE_APIM_SUBSCRIPTION_KEY")
+DEPLOYMENT_NAME = (
+    os.getenv("AZURE_OPENAI_DEPLOYMENT")
+    or os.getenv("AZURE_OPENAI_DEPLOYMENT_NAME")
+    or "gpt-4o-mini"
+)
 
-# 2. Microsoft Fabric Eventstream (Entrée)
+# 2. Microsoft Fabric Eventstream / Azure Event Hubs (Entrée)
 CONNECTION_STR = os.getenv("FABRIC_CONSUMER_CONNECTION_STRING") or os.getenv(
     "FABRIC_EVENTSTREAM_CONNECTION_STRING"
 )
@@ -73,7 +74,7 @@ EVENTHUB_NAME = os.getenv("FABRIC_CONSUMER_EVENTHUB_NAME") or os.getenv(
 )
 CONSUMER_GROUP = os.getenv("FABRIC_CONSUMER_GROUP", "$Default")
 
-# 3. Azure Cosmos DB (Sortie / État de la carte)
+# 3. Azure Cosmos DB (Sortie / État de la carte & Audit)
 COSMOS_ENDPOINT = os.getenv("COSMOS_ENDPOINT")
 COSMOS_KEY = os.getenv("COSMOS_KEY")
 COSMOS_DATABASE = os.getenv("COSMOS_DATABASE", "TourDeControleDB")
@@ -87,6 +88,7 @@ CRITICAL_KEYWORDS = {
     "température",
     "frigo",
     "chaine du froid",
+    "chaîne du froid",
     "barrage",
     "manifestation",
     "grève",
@@ -99,64 +101,68 @@ CRITICAL_KEYWORDS = {
     "vol",
     "urgence",
     "bloqué",
+    "simulation",
+    "critique",
 }
 
-# Cache local pour le Heartbeat UI (évite une lecture Cosmos DB à chaque trame)
-_HEARTBEAT_STATE: dict[str, Any] = {
+# Cache local pour l'état du bouton Pause IA (évite une lecture Cosmos DB à chaque trame)
+_PAUSE_STATE: dict[str, Any] = {
     "last_check": 0.0,
-    "is_active": False,
+    "ai_enabled": True,
 }
 
 # =============================================================================
-# INITIALISATION DES CLIENTS
+# INITIALISATION AUTO-RÉPARATRICE DE COSMOS DB
 # =============================================================================
 container_client = None
 if COSMOS_ENDPOINT and COSMOS_KEY:
     try:
         cosmos_client = CosmosClient(COSMOS_ENDPOINT, credential=COSMOS_KEY)
-        db_client = cosmos_client.get_database_client(COSMOS_DATABASE)
-        container_client = db_client.get_container_client(COSMOS_CONTAINER)
-        print(f"✅ Connecté à Cosmos DB : {COSMOS_DATABASE}/{COSMOS_CONTAINER}")
+        db_client = cosmos_client.create_database_if_not_exists(id=COSMOS_DATABASE)
+        container_client = db_client.create_container_if_not_exists(
+            id=COSMOS_CONTAINER,
+            partition_key=PartitionKey(path="/id"),
+            default_ttl=-1,
+        )
+        print(
+            f"✅ Connecté et initialisé sur Cosmos DB : {COSMOS_DATABASE}/{COSMOS_CONTAINER}"
+        )
     except Exception as e:  # noqa: BLE001
-        print(f"⚠️ Cosmos DB non initialisé (les écritures seront ignorées) : {e}")
+        try:
+            cosmos_client = CosmosClient(COSMOS_ENDPOINT, credential=COSMOS_KEY)
+            db_client = cosmos_client.get_database_client(COSMOS_DATABASE)
+            container_client = db_client.get_container_client(COSMOS_CONTAINER)
+            print(f"✅ Connecté à Cosmos DB : {COSMOS_DATABASE}/{COSMOS_CONTAINER}")
+        except Exception as inner_e:  # noqa: BLE001
+            print(f"⚠️ Cosmos DB non initialisé : {e} / {inner_e}")
 
 
-def get_openai_client() -> AzureOpenAI:
-    return AzureOpenAI(
-        azure_endpoint=APIM_ENDPOINT,
-        api_key=SUBSCRIPTION_KEY,
-        api_version=API_VERSION,
-        default_headers={"Ocp-Apim-Subscription-Key": SUBSCRIPTION_KEY},
-    )
-
-
-def is_ui_active(max_idle_seconds: int = 30) -> bool:
+def is_ai_enabled() -> bool:
     """
-    Vérifie si un opérateur a l'application web ouverte (Heartbeat < 30s).
-    Si l'UI est fermée ou en Pause, retourne False pour couper les appels LLM.
+    Vérifie si l'arbitrage IA est activé (True par défaut).
+    Ne coupe les appels LLM que si un opérateur a explicitement mis l'IA en Pause
+    dans SYSTEM_HEARTBEAT (ai_enabled == False).
     """
     now = time.time()
-    if now - float(_HEARTBEAT_STATE["last_check"]) < 10.0:
-        return bool(_HEARTBEAT_STATE["is_active"])
+    if now - float(_PAUSE_STATE["last_check"]) < 5.0:
+        return bool(_PAUSE_STATE["ai_enabled"])
 
-    _HEARTBEAT_STATE["last_check"] = now
+    _PAUSE_STATE["last_check"] = now
     if not container_client:
-        _HEARTBEAT_STATE["is_active"] = False
-        return False
+        _PAUSE_STATE["ai_enabled"] = True
+        return True
 
     try:
         hb = container_client.read_item(
             item="SYSTEM_HEARTBEAT", partition_key="SYSTEM_HEARTBEAT"
         )
-        last_seen = float(hb.get("last_seen_epoch", 0.0))
-        ai_enabled = bool(hb.get("ai_enabled", True))
-        _HEARTBEAT_STATE["is_active"] = ai_enabled and (
-            (now - last_seen) <= max_idle_seconds
-        )
+        # Actif par défaut sauf si ai_enabled est explicitement False
+        _PAUSE_STATE["ai_enabled"] = bool(hb.get("ai_enabled", True))
     except Exception:  # noqa: BLE001
-        _HEARTBEAT_STATE["is_active"] = False
+        # Si SYSTEM_HEARTBEAT n'existe pas encore (404), l'IA reste active !
+        _PAUSE_STATE["ai_enabled"] = True
 
-    return bool(_HEARTBEAT_STATE["is_active"])
+    return bool(_PAUSE_STATE["ai_enabled"])
 
 
 def should_trigger_llm(event_data: dict[str, Any]) -> tuple[bool, str, int]:
@@ -165,6 +171,11 @@ def should_trigger_llm(event_data: dict[str, Any]) -> tuple[bool, str, int]:
     ou s'il peut être traité gratuitement par le moteur de règles (0 token).
     Retourne : (trigger_ai: bool, reason_or_decision: str, deterministic_cost: int)
     """
+    truck_id = (
+        str(event_data.get("TruckId") or event_data.get("truck_id") or "")
+        .upper()
+        .strip()
+    )
     delay = int(event_data.get("DelayMinutes") or event_data.get("delay_minutes") or 0)
     priority = int(event_data.get("Priority") or event_data.get("priority") or 1)
     incident = (
@@ -186,6 +197,16 @@ def should_trigger_llm(event_data: dict[str, Any]) -> tuple[bool, str, int]:
         .strip()
     )
     combined_text = f"{incident} {voice}"
+
+    # 0. Simulations manuelles depuis l'IHM ("Simuler Mon Camion") avec retard ou incident
+    if ("SIM" in truck_id or event_data.get("is_simulation")) and (
+        delay >= 15 or incident not in {"ras", "nominal", ""}
+    ):
+        return (
+            True,
+            f"Simulation opérateur déclenchée sur {truck_id} (+{delay} min)",
+            250 if delay > 60 else 80,
+        )
 
     # 1. Détection de mots-clés critiques dans le motif ou la transcription vocale
     for kw in CRITICAL_KEYWORDS:
@@ -283,13 +304,13 @@ async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, 
         requires_human = bool(final_state.get("requires_hitl", False))
         cost_eur = float(final_state.get("effective_cost_eur", 0.0))
         decision_summary = str(
-            final_state.get("arbitration_summary") or "Arbitrage terminé."
+            final_state.get("arbitration_summary")
+            or final_state.get("final_decision")
+            or "Arbitrage terminé."
         )
         prompt_tokens = int(final_state.get("prompt_tokens", 0))
         completion_tokens = int(final_state.get("completion_tokens", 0))
-        model_used = str(
-            final_state.get("model_name") or DEPLOYMENT_NAME or "gpt-4o-mini"
-        )
+        model_used = str(final_state.get("model_name") or DEPLOYMENT_NAME)
 
         if span is not None:
             span.set_attribute("logistics.requires_human", requires_human)
@@ -310,42 +331,40 @@ async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, 
 
 
 async def on_event(partition_context, event):
-    """Callback déclenché à chaque trame GPS reçue de Fabric Eventstream"""
+    """Callback déclenché à chaque trame GPS reçue de Fabric Eventstream / Event Hubs."""
     raw_body = event.body_as_str(encoding="UTF-8")
     try:
         data = json.loads(raw_body)
     except Exception:  # noqa: BLE001
         data = {"raw": raw_body}
 
-    truck_id = data.get("TruckId") or data.get("truck_id") or "INCONNU"
+    truck_id = str(data.get("TruckId") or data.get("truck_id") or "INCONNU")
     if truck_id in {"INCONNU", "undefined"}:
         await partition_context.update_checkpoint(event)
         return
 
     delay = int(data.get("DelayMinutes") or data.get("delay_minutes") or 0)
     priority = int(data.get("Priority") or data.get("priority") or 1)
+    is_sim = "SIM" in truck_id.upper() or bool(data.get("is_simulation"))
 
     with start_span(f"EventHub_Telemetry_{truck_id}") as root_span:
         # 1. Filtrage FinOps : Vérifier si l'événement justifie de consommer des tokens IA
         trigger_ai, filter_reason, rule_cost = should_trigger_llm(data)
 
-        # 1b. Mise en veille automatique si aucun opérateur n'est connecté sur l'application web
-        if trigger_ai:
-            ui_active = await asyncio.to_thread(is_ui_active)
-            if not ui_active:
+        # 1b. Vérification du bouton Pause IA (les simulations manuelles passent toujours)
+        if trigger_ai and not is_sim:
+            ai_active = await asyncio.to_thread(is_ai_enabled)
+            if not ai_active:
                 trigger_ai = False
-                filter_reason = f"⏸️ [VEILLE FINOPS] Aucun opérateur actif sur l'application. Analyse IA mise en pause pour économiser les tokens ({filter_reason})."
-                print(
-                    f"⏸️ [VEILLE FINOPS] {truck_id} : Appel IA annulé (UI inactive > 30s)."
-                )
+                filter_reason = f"⏸️ [PAUSE OPÉRATEUR] Arbitrage IA mis en pause manuellement ({filter_reason})."
+                print(f"⏸️ [PAUSE IA] {truck_id} : Appel IA ignoré (Pause active).")
 
         ai_res = None
         if trigger_ai:
             print(
-                f"\n🤖 [AGENT IA] Anomalie sérieuse sur {truck_id} (P{priority}, +{delay} min) -> {filter_reason}"
+                f"\n🤖 [AGENT IA] Anomalie détectée sur {truck_id} (P{priority}, +{delay} min) -> {filter_reason}"
             )
             try:
-                # Exécution non-bloquante pour ne pas figer le flux streaming
                 ai_res = await evaluate_and_arbitrate_async(data)
                 label = "HITL 🔴" if ai_res["requires_human"] else "AUTO 🟢"
                 tot_tok = ai_res["prompt_tokens"] + ai_res["completion_tokens"]
@@ -353,42 +372,127 @@ async def on_event(partition_context, event):
                     f"   => Décision IA : {label} (Coût: {ai_res['cost']}€ | Tokens: {tot_tok})"
                 )
             except Exception as e:  # noqa: BLE001
-                print(f"❌ Erreur lors de l'appel Agentique : {e}")
+                print(f"❌ Erreur lors de l'appel Agentique (Fallback HITL activé) : {e}")
+                fallback_hitl = priority >= 3 or delay >= 45 or is_sim
+                ai_res = {
+                    "requires_human": fallback_hitl,
+                    "cost": float(rule_cost),
+                    "decision": f"[ALERTE SÉCURITÉ FALLBACK] {filter_reason} — Validation superviseur requise.",
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "model_name": DEPLOYMENT_NAME,
+                }
         else:
             print(
                 f"⚡ [FINOPS 0-TOKEN] {truck_id} (P{priority}, +{delay} min) traité sans LLM."
             )
 
-        # 2. Modélisation de l'état du camion (Map State)
+        # 2. Protection anti-écrasement : si le camion a déjà un arbitrage HITL en attente dans Cosmos DB,
+        # une simple trame GPS nominale ne doit pas effacer l'alerte tant que l'opérateur ne l'a pas traitée.
+        existing_doc: dict[str, Any] = {}
+        if container_client and not ai_res and not is_sim:
+            try:
+                existing_doc = await asyncio.to_thread(
+                    container_client.read_item,
+                    item=truck_id,
+                    partition_key=truck_id,
+                )
+            except Exception:  # noqa: BLE001
+                existing_doc = {}
+
+        keep_existing_hitl = bool(
+            existing_doc.get("requires_human")
+            and not existing_doc.get("hitl_resolved", False)
+            and ai_res is None
+        )
+
+        requires_human_val = (
+            True
+            if keep_existing_hitl
+            else (ai_res["requires_human"] if ai_res else False)
+        )
+        cost_val = (
+            float(existing_doc.get("cost_eur", rule_cost))
+            if keep_existing_hitl
+            else (ai_res["cost"] if ai_res else rule_cost)
+        )
+        decision_val = (
+            str(existing_doc.get("decision", filter_reason))
+            if keep_existing_hitl
+            else (ai_res["decision"] if ai_res else filter_reason)
+        )
+        prompt_tok_val = (
+            int(existing_doc.get("prompt_tokens", 0))
+            if keep_existing_hitl
+            else (ai_res["prompt_tokens"] if ai_res else 0)
+        )
+        comp_tok_val = (
+            int(existing_doc.get("completion_tokens", 0))
+            if keep_existing_hitl
+            else (ai_res["completion_tokens"] if ai_res else 0)
+        )
+        model_val = (
+            str(existing_doc.get("model_name", DEPLOYMENT_NAME))
+            if keep_existing_hitl
+            else (ai_res["model_name"] if ai_res else "rules-engine-0-token")
+        )
+
+        # 3. Modélisation de l'état complet du camion (compatible Carte + Arbitrages & Suivi)
+        now_iso = datetime.now(UTC).isoformat()
         document = {
-            "id": truck_id,  # Clé primaire (écrase l'ancienne position lors du Upsert)
+            "id": truck_id,
             "truck_id": truck_id,
             "license_plate": data.get("LicensePlate")
             or data.get("license_plate")
+            or existing_doc.get("license_plate")
             or "XX-000-XX",
-            "driver_token": data.get("DriverToken") or data.get("driver_token") or "--",
-            "timestamp": data.get("Timestamp")
-            or data.get("timestamp")
-            or datetime.now(UTC).isoformat(),
-            "latitude": data.get("Latitude") or data.get("latitude") or 0.0,
-            "longitude": data.get("Longitude") or data.get("longitude") or 0.0,
+            "driver_token": data.get("DriverToken")
+            or data.get("driver_token")
+            or existing_doc.get("driver_token")
+            or "--",
+            "timestamp": data.get("Timestamp") or data.get("timestamp") or now_iso,
+            "latitude": data.get("Latitude")
+            or data.get("latitude")
+            or existing_doc.get("latitude")
+            or 46.603354,
+            "longitude": data.get("Longitude")
+            or data.get("longitude")
+            or existing_doc.get("longitude")
+            or 1.888334,
             "priority": priority,
-            "cargo": data.get("CargoType") or data.get("cargo_type") or "Fret",
-            "axis": data.get("CurrentAxis") or data.get("axis") or "",
-            "delay_minutes": delay,
+            "cargo": data.get("CargoType")
+            or data.get("cargo_type")
+            or existing_doc.get("cargo")
+            or "Fret",
+            "axis": data.get("CurrentAxis")
+            or data.get("axis")
+            or existing_doc.get("axis")
+            or "Axe Principal",
+            "delay_minutes": max(delay, int(existing_doc.get("delay_minutes", 0)))
+            if keep_existing_hitl
+            else delay,
             "incident_reason": data.get("IncidentReason")
             or data.get("incident_reason")
+            or existing_doc.get("incident_reason")
             or "RAS",
-            "requires_human": ai_res["requires_human"] if ai_res else False,
-            "cost_eur": ai_res["cost"] if ai_res else rule_cost,
-            "decision": ai_res["decision"] if ai_res else filter_reason,
-            "prompt_tokens": ai_res["prompt_tokens"] if ai_res else 0,
-            "completion_tokens": ai_res["completion_tokens"] if ai_res else 0,
-            "model_name": ai_res["model_name"] if ai_res else "rules-engine-0-token",
+            "requires_human": requires_human_val,
+            "requires_hitl": requires_human_val,
+            "hitl_resolved": False if requires_human_val else True,
+            "status": "PENDING_HITL"
+            if requires_human_val
+            else ("AUTO_RESOLVED" if ai_res else "NOMINAL"),
+            "cost_eur": cost_val,
+            "effective_cost_eur": cost_val,
+            "decision": decision_val,
+            "arbitration_summary": decision_val,
+            "prompt_tokens": prompt_tok_val,
+            "completion_tokens": comp_tok_val,
+            "total_tokens": prompt_tok_val + comp_tok_val,
+            "model_name": model_val,
         }
 
         if root_span is not None:
-            root_span.set_attribute("logistics.truck_id", str(truck_id))
+            root_span.set_attribute("logistics.truck_id", truck_id)
             root_span.set_attribute("logistics.priority", priority)
             root_span.set_attribute("logistics.delay_minutes", delay)
             root_span.set_attribute(
@@ -398,15 +502,20 @@ async def on_event(partition_context, event):
                 "gen_ai.request.model", str(document["model_name"])
             )
 
-        # 3. Persistance dans Cosmos DB
+        # 4. Persistance dans Cosmos DB
         if container_client:
             try:
-                # Upsert de l'état de la carte
                 await asyncio.to_thread(container_client.upsert_item, document)
-                print(f"💾 [COSMOS] État mis à jour pour {truck_id}")
+                print(
+                    f"💾 [COSMOS] État mis à jour pour {truck_id} (HITL={requires_human_val})"
+                )
 
-                # --- Auto-archivage de la conso Token dans CosmosDB avec TTL 90j ---
-                if document["prompt_tokens"] > 0 or document["completion_tokens"] > 0:
+                # Auto-archivage de la consommation de tokens et de l'historique d'arbitrage (TTL 90j)
+                if ai_res is not None and (
+                    document["prompt_tokens"] > 0
+                    or document["completion_tokens"] > 0
+                    or requires_human_val
+                ):
                     usage_doc = {
                         "id": f"HIST-USAGE-{uuid.uuid4().hex[:10]}",
                         "truck_id": truck_id,
@@ -415,17 +524,21 @@ async def on_event(partition_context, event):
                         "model_name": document["model_name"],
                         "prompt_tokens": document["prompt_tokens"],
                         "completion_tokens": document["completion_tokens"],
-                        "total_tokens": document["prompt_tokens"]
-                        + document["completion_tokens"],
-                        "requires_hitl": document["requires_human"],
-                        "iso_time": datetime.now(UTC).isoformat(),
+                        "total_tokens": document["total_tokens"],
+                        "requires_hitl": requires_human_val,
+                        "requires_human": requires_human_val,
+                        "cost_eur": cost_val,
+                        "decision": decision_val,
+                        "priority": priority,
+                        "delay_minutes": delay,
+                        "iso_time": now_iso,
                     }
                     await asyncio.to_thread(container_client.upsert_item, usage_doc)
 
             except Exception as e:  # noqa: BLE001
                 print(f"❌ [COSMOS] Échec de l'enregistrement pour {truck_id} : {e}")
 
-    # 4. Validation de la lecture sur l'Event Hub
+    # 5. Validation de la lecture sur l'Event Hub
     await partition_context.update_checkpoint(event)
 
 
@@ -436,7 +549,7 @@ async def main():
 
     print(f"🎧 Agent Consommateur connecté au Hub : {EVENTHUB_NAME}")
     print(
-        "   En attente des trames télématiques (Filtrage FinOps & Veille Auto actifs)...\n"
+        "   En attente des trames télématiques (Filtrage FinOps & Arbitrage LangGraph actifs)...\n"
     )
 
     client = EventHubConsumerClient.from_connection_string(
