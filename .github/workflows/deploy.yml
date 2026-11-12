@@ -371,8 +371,10 @@ jobs:
 
           FOUNDRY_ACCOUNT="foundry-tourcontrole-$SUB_HASH"
           FOUNDRY_PROJECT="proj-tourcontrole-prod"
-          echo "✨ Provisionnement Nouveau Foundry (AIServices : $FOUNDRY_ACCOUNT)..."
+          FOUNDRY_ACCOUNT_ID="/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT"
+          FOUNDRY_PROJECT_ID="$FOUNDRY_ACCOUNT_ID/projects/$FOUNDRY_PROJECT"
 
+          echo "✨ Provisionnement atomique Nouveau Foundry via API ARM GA (2025-06-01)..."
           EXISTING_FOUNDRY_STATE=$(az cognitiveservices account show -n "$FOUNDRY_ACCOUNT" -g $RG --query "properties.provisioningState" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
           if [ "$EXISTING_FOUNDRY_STATE" != "Succeeded" ]; then
             az cognitiveservices account purge --location "$LOC" --resource-group "$RG" --name "$FOUNDRY_ACCOUNT" >/dev/null 2>&1 || true
@@ -383,18 +385,19 @@ jobs:
             jq -n --arg loc "$LOC" --arg sub "$FOUNDRY_ACCOUNT" \
               '{location:$loc,kind:"AIServices",sku:{name:"S0"},identity:{type:"SystemAssigned"},properties:{customSubDomainName:$sub,allowProjectManagement:true,publicNetworkAccess:"Enabled",restore:true}}' > foundry-account-restore.json
 
-            az rest --method put --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT?api-version=2025-04-01-preview" --body @foundry-account.json >/dev/null 2>&1 || \
-            az rest --method put --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT?api-version=2025-04-01-preview" --body @foundry-account-restore.json >/dev/null 2>&1 || \
-            az cognitiveservices account create --name "$FOUNDRY_ACCOUNT" -g $RG --kind AIServices --sku S0 --location $LOC --custom-domain "$FOUNDRY_ACCOUNT" --assign-identity --yes
+            az rest --method put --uri "https://management.azure.com${FOUNDRY_ACCOUNT_ID}?api-version=2025-06-01" --body @foundry-account.json || \
+            az rest --method put --uri "https://management.azure.com${FOUNDRY_ACCOUNT_ID}?api-version=2025-06-01" --body @foundry-account-restore.json
 
             for i in {1..18}; do
               STATE=$(az cognitiveservices account show -n "$FOUNDRY_ACCOUNT" -g $RG --query "properties.provisioningState" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
               [ "$STATE" == "Succeeded" ] && break
               sleep 5
             done
-
-            az rest --method patch --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT?api-version=2025-04-01-preview" --body '{"properties":{"allowProjectManagement":true,"publicNetworkAccess":"Enabled"}}' >/dev/null 2>&1 || true
           fi
+
+          # Garantir l'activation du sous-domaine Data Plane Foundry (*.services.ai.azure.com)
+          az rest --method patch --uri "https://management.azure.com${FOUNDRY_ACCOUNT_ID}?api-version=2025-06-01" \
+            --body "{\"properties\":{\"customSubDomainName\":\"$FOUNDRY_ACCOUNT\",\"allowProjectManagement\":true,\"publicNetworkAccess\":\"Enabled\"}}" >/dev/null 2>&1 || true
 
           echo "🔍 Recherche dynamique du modèle Chat ('mini' hors realtime/audio) sur $FOUNDRY_ACCOUNT..."
           MODELS_JSON=$(az cognitiveservices account list-models -g $RG -n "$FOUNDRY_ACCOUNT" -o json)
@@ -423,13 +426,13 @@ jobs:
           OAI_ENDPOINT="https://$FOUNDRY_ACCOUNT.openai.azure.com/"
           OAI_KEY=$(az cognitiveservices account keys list -n "$FOUNDRY_ACCOUNT" -g $RG --query key1 -o tsv | tr -d '[:space:]')
 
-          echo "📁 Vérification / Création du Projet Nouveau Foundry : $FOUNDRY_PROJECT..."
-          EXISTING_PROJ_STATE=$(az rest --method get --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT/projects/$FOUNDRY_PROJECT?api-version=2025-04-01-preview" --query "properties.provisioningState" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+          echo "📁 Vérification / Création du Projet Nouveau Foundry via API GA (2025-06-01) : $FOUNDRY_PROJECT..."
+          EXISTING_PROJ_STATE=$(az rest --method get --uri "https://management.azure.com${FOUNDRY_PROJECT_ID}?api-version=2025-06-01" --query "properties.provisioningState" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
           if [ "$EXISTING_PROJ_STATE" != "Succeeded" ]; then
             jq -n --arg loc "$LOC" '{location:$loc,identity:{type:"SystemAssigned"},properties:{displayName:"proj-tourcontrole-prod",description:"Projet natif Nouveau Foundry - Tour de Controle Logistique & Tracing OpenTelemetry"}}' > foundry-project.json
-            az rest --method put --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT/projects/$FOUNDRY_PROJECT?api-version=2025-04-01-preview" --body @foundry-project.json >/dev/null 2>&1 || true
+            az rest --method put --uri "https://management.azure.com${FOUNDRY_PROJECT_ID}?api-version=2025-06-01" --body @foundry-project.json
             for i in {1..12}; do
-              P_STATE=$(az rest --method get --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT/projects/$FOUNDRY_PROJECT?api-version=2025-04-01-preview" --query "properties.provisioningState" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+              P_STATE=$(az rest --method get --uri "https://management.azure.com${FOUNDRY_PROJECT_ID}?api-version=2025-06-01" --query "properties.provisioningState" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
               [ "$P_STATE" == "Succeeded" ] && break
               sleep 5
             done
@@ -438,24 +441,30 @@ jobs:
           jq -n --arg appiId "$APPI_RESOURCE_ID" --arg connStr "$APPI_CONN_STR" \
             '{properties:{category:"AppInsights",target:$appiId,authType:"ApiKey",isSharedToAll:true,credentials:{key:$connStr},metadata:{ApiType:"Azure",ResourceId:$appiId}}}' > connection-appi.json
 
-          az rest --method put --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT/connections/conn-appi-tourcontrole?api-version=2025-04-01-preview" --body @connection-appi.json >/dev/null 2>&1 || true
-          az rest --method put --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT/projects/$FOUNDRY_PROJECT/connections/conn-appi-tourcontrole?api-version=2025-04-01-preview" --body @connection-appi.json >/dev/null 2>&1 || true
+          az rest --method put --uri "https://management.azure.com${FOUNDRY_ACCOUNT_ID}/connections/conn-appi-tourcontrole?api-version=2025-06-01" --body @connection-appi.json >/dev/null 2>&1 || true
+          az rest --method put --uri "https://management.azure.com${FOUNDRY_PROJECT_ID}/connections/conn-appi-tourcontrole?api-version=2025-06-01" --body @connection-appi.json >/dev/null 2>&1 || true
 
-          echo "🛡️ Attribution des rôles RBAC Nouveau Foundry (RG, Compte AIServices ET Projet $FOUNDRY_PROJECT)..."
-          FOUNDRY_ACCOUNT_ID=$(az cognitiveservices account show -n "$FOUNDRY_ACCOUNT" -g $RG --query id -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
-          FOUNDRY_PROJECT_ID="${FOUNDRY_ACCOUNT_ID}/projects/${FOUNDRY_PROJECT}"
-          PROJ_PRINCIPAL_ID=$(az rest --method get --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT/projects/$FOUNDRY_PROJECT?api-version=2025-04-01-preview" --query "identity.principalId" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+          echo "🛡️ Attribution RBAC Zero-Touch (Utilisateurs ARM + Identité Managée du Projet $FOUNDRY_PROJECT)..."
+          PROJ_PRINCIPAL_ID=$(az rest --method get --uri "https://management.azure.com${FOUNDRY_PROJECT_ID}?api-version=2025-06-01" --query "identity.principalId" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
           ACCOUNT_PRINCIPAL_ID=$(az cognitiveservices account show -n "$FOUNDRY_ACCOUNT" -g $RG --query "identity.principalId" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
-          
-          RBAC_ADMINS=$(az role assignment list --scope "/subscriptions/$SUBSCRIPTION_ID" --include-inherited --query "[?roleDefinitionName=='Owner' || roleDefinitionName=='Contributor' || roleDefinitionName=='User Access Administrator'].principalId" -o tsv 2>/dev/null || echo "")
-          GRAPH_USERS=$(az rest --method get --uri "https://graph.microsoft.com/v1.0/users?\$select=id" --query "value[].id" -o tsv 2>/dev/null || echo "")
-          ALL_PRINCIPALS=$(printf "%s\n%s\n%s\n%s\n" "$RBAC_ADMINS" "$GRAPH_USERS" "$PROJ_PRINCIPAL_ID" "$ACCOUNT_PRINCIPAL_ID" | tr '\r' '\n' | sort -u | grep -v '^$')
+          HUMAN_USERS=$(az role assignment list --all --query "[?principalType=='User' && (roleDefinitionName=='Owner' || roleDefinitionName=='Contributor')].principalId" -o tsv 2>/dev/null | tr '\r' '\n' | sort -u | grep -v '^$' || echo "")
 
-          for PRINCIPAL_ID in $ALL_PRINCIPALS; do
-            for ROLE_NAME in "Azure AI User" "Azure AI Project Manager" "Azure AI Administrator" "Azure AI Developer" "Cognitive Services User" "Cognitive Services OpenAI Contributor" "Cognitive Services Contributor"; do
-              az role assignment create --assignee "$PRINCIPAL_ID" --role "$ROLE_NAME" --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG" >/dev/null 2>&1 || true
-              [ -n "$FOUNDRY_ACCOUNT_ID" ] && az role assignment create --assignee "$PRINCIPAL_ID" --role "$ROLE_NAME" --scope "$FOUNDRY_ACCOUNT_ID" >/dev/null 2>&1 || true
-              [ -n "$FOUNDRY_ACCOUNT_ID" ] && az role assignment create --assignee "$PRINCIPAL_ID" --role "$ROLE_NAME" --scope "$FOUNDRY_PROJECT_ID" >/dev/null 2>&1 || true
+          # 1. Droits pour les utilisateurs humains (Admin / Propriétaires) sur RG, Compte ET Projet
+          for USER_ID in $HUMAN_USERS; do
+            for ROLE_NAME in "Azure AI User" "Azure AI Project Manager" "Azure AI Administrator" "Cognitive Services OpenAI Contributor"; do
+              az role assignment create --assignee-object-id "$USER_ID" --assignee-principal-type User --role "$ROLE_NAME" --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG" >/dev/null 2>&1 || true
+              az role assignment create --assignee-object-id "$USER_ID" --assignee-principal-type User --role "$ROLE_NAME" --scope "$FOUNDRY_ACCOUNT_ID" >/dev/null 2>&1 || true
+              az role assignment create --assignee-object-id "$USER_ID" --assignee-principal-type User --role "$ROLE_NAME" --scope "$FOUNDRY_PROJECT_ID" >/dev/null 2>&1 || true
+            done
+          done
+
+          # 2. Droits obligatoires pour l'identité managée du Projet et du Compte (pour Mémoire / Outils / Agents)
+          for SP_ID in $PROJ_PRINCIPAL_ID $ACCOUNT_PRINCIPAL_ID; do
+            [ -z "$SP_ID" ] && continue
+            for ROLE_NAME in "Azure AI User" "Azure AI Project Manager" "Cognitive Services User" "Cognitive Services OpenAI Contributor"; do
+              az role assignment create --assignee-object-id "$SP_ID" --assignee-principal-type ServicePrincipal --role "$ROLE_NAME" --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG" >/dev/null 2>&1 || true
+              az role assignment create --assignee-object-id "$SP_ID" --assignee-principal-type ServicePrincipal --role "$ROLE_NAME" --scope "$FOUNDRY_ACCOUNT_ID" >/dev/null 2>&1 || true
+              az role assignment create --assignee-object-id "$SP_ID" --assignee-principal-type ServicePrincipal --role "$ROLE_NAME" --scope "$FOUNDRY_PROJECT_ID" >/dev/null 2>&1 || true
             done
           done
 
@@ -499,7 +508,6 @@ jobs:
           az eventhubs eventhub create -n "esehpart75b47fp5rtc69po_eh" --namespace-name "$EH_NS" -g $RG >/dev/null 2>&1 || true
           EH_CONN_STR=$(az eventhubs namespace authorization-rule keys list -g $RG --namespace-name "$EH_NS" --name RootManageSharedAccessKey --query primaryConnectionString -o tsv | tr -d '[:space:]')
 
-          # 4. Azure API Management (avec purge/restore Soft-Delete et attente active)
           EXISTING_APIM=$(az apim list -g $RG --query "[0].name" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
           APIM_NAME=${EXISTING_APIM:-"apim-tourcontrole-$SUB_HASH"}
           echo "🛡️ Vérification / Provisionnement API Management ($APIM_NAME)..."
@@ -638,8 +646,8 @@ jobs:
       - name: Generate Phase 4 Summary
         run: |
           echo "### 🏗️ Phase 4 : Déploiement Infra IA, APIM, Microsoft Foundry Natif & Data" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Microsoft Foundry Natif (AIServices + Projet \`proj-tourcontrole-prod\`)** provisionné & Modèle Chat \`$MODEL_NAME_EXACT\` déployé" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Microsoft Foundry Natif (AIServices + Projet \`proj-tourcontrole-prod\`)** provisionné via API ARM GA \`2025-06-01\` & Modèle Chat \`$MODEL_NAME_EXACT\` déployé" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Application Insights** lié nativement au Projet Foundry (Tracing OpenTelemetry)" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Rôles RBAC Nouveau Foundry** attribués sur RG, Compte et Projet" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Rôles RBAC Zero-Touch** attribués aux utilisateurs ARM & à l'identité managée du Projet" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Azure Event Hubs, Data Explorer (KQL) & API Management** configurés" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Container App Principale & Workers Autonomes** actifs (min-replicas: 1)" >> $GITHUB_STEP_SUMMARY

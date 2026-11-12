@@ -3,7 +3,7 @@ from __future__ import annotations
 """
 agent_graph.py - VERSION CONFORME RGPD & EU AI ACT & SLA PRO (AVEC TRACING AUTO)
 ===============================================================================
-GRAPHE MULTI-AGENTS D'ARBITRAGE LOGISTIQUE TEMPS RÉEL ALIMENTÉ PAR FABRIC KQL
+GRAPHE MULTI-AGENTS PARALLÈLE (FAN-OUT/FAN-IN) D'ARBITRAGE LOGISTIQUE TEMPS RÉEL
 ===============================================================================
 """
 
@@ -31,10 +31,13 @@ load_dotenv(override=True)
 # 0. INITIALISATION AUTONOME D'OPENTELEMETRY (POUR FASTAPI & SIMULATIONS WEB)
 # =============================================================================
 _graph_tracer = None
+Status = None
+StatusCode = None
 APPINSIGHTS_CONN_STR = os.getenv("APPLICATIONINSIGHTS_CONNECTION_STRING")
 
 try:
     from opentelemetry import trace
+    from opentelemetry.trace import Status, StatusCode
 
     if APPINSIGHTS_CONN_STR:
         try:
@@ -64,6 +67,22 @@ def _node_span(name: str):
     if _graph_tracer is not None:
         return _graph_tracer.start_as_current_span(name)
     return nullcontext()
+
+
+def _mark_span_error(span: Any, message: str, exc: Exception | None = None) -> None:
+    """Marque explicitement le span OpenTelemetry en erreur (StatusCode.ERROR)."""
+    if span is None:
+        return
+    if exc is not None:
+        span.record_exception(exc)
+    if Status is not None and StatusCode is not None:
+        span.set_status(Status(StatusCode.ERROR, message))
+
+
+def _mark_span_ok(span: Any) -> None:
+    """Marque explicitement le span OpenTelemetry en succès (StatusCode.OK)."""
+    if span is not None and Status is not None and StatusCode is not None:
+        span.set_status(Status(StatusCode.OK))
 
 
 DEPLOYMENT_NAME = (
@@ -128,7 +147,7 @@ def _build_chat_client(
 def _init_resilient_llms() -> list[AzureChatOpenAI]:
     """
     Construit la liste ordonnée des clients LLM disponibles :
-    1. Endpoint direct Microsoft Foundry AIServices / Azure OpenAI (prioritaire pour éviter tout rejet APIM)
+    1. Endpoint direct Microsoft Foundry AIServices / Azure OpenAI (prioritaire)
     2. Passerelle APIM Zero-Trust (en second)
     3. Authentification Entra ID Managed Identity (si aucune clé n'est fournie)
     """
@@ -140,12 +159,10 @@ def _init_resilient_llms() -> list[AzureChatOpenAI]:
 
     clients: list[AzureChatOpenAI] = []
 
-    # 1. Client direct Foundry AIServices (prioritaire)
     direct_client = _build_chat_client(direct_ep, direct_key or apim_key, api_version)
     if direct_client is not None:
         clients.append(direct_client)
 
-    # 2. Client APIM Zero-Trust (secours haute disponibilité)
     if apim_ep and apim_ep != direct_ep:
         apim_client = _build_chat_client(apim_ep, apim_key, api_version)
         if apim_client is not None:
@@ -154,7 +171,6 @@ def _init_resilient_llms() -> list[AzureChatOpenAI]:
     if clients:
         return clients
 
-    # 3. Fallback Managed Identity / DefaultAzureCredential
     fallback_ep = direct_ep or apim_ep
     if fallback_ep and (
         os.getenv("AZURE_CLIENT_ID")
@@ -244,6 +260,7 @@ def monitor_node(state: LogisticsState) -> dict[str, Any]:
             if span is not None:
                 span.set_attribute("finops.short_circuit", True)
                 span.set_attribute("logistics.decision", "MAINTAIN_ROUTE")
+                _mark_span_ok(span)
             return {
                 "final_decision": "MAINTAIN_ROUTE",
                 "requires_hitl": False,
@@ -260,6 +277,7 @@ def monitor_node(state: LogisticsState) -> dict[str, Any]:
 
         if span is not None:
             span.set_attribute("finops.short_circuit", False)
+            _mark_span_ok(span)
         return {}
 
 
@@ -270,14 +288,19 @@ async def dispatcher_node(state: LogisticsState) -> dict[str, Any]:
     with _node_span("Node_2_Dispatcher_RSE") as span:
         token = state["driver_token"]
         delay = state["delay_minutes"]
-        rse_info = await query_driver_rse_fabric(token, delay)
-
-        if span is not None:
-            span.set_attribute("langgraph.node", "dispatcher")
-            span.set_attribute("logistics.driver_token", str(token))
-            span.set_attribute("logistics.rse_result", json.dumps(rse_info, default=str))
-
-        return {"rse_status": rse_info}
+        try:
+            rse_info = await query_driver_rse_fabric(token, delay)
+            if span is not None:
+                span.set_attribute("langgraph.node", "dispatcher")
+                span.set_attribute("logistics.driver_token", str(token))
+                span.set_attribute(
+                    "logistics.rse_result", json.dumps(rse_info, default=str)
+                )
+                _mark_span_ok(span)
+            return {"rse_status": rse_info}
+        except Exception as err:  # noqa: BLE001
+            _mark_span_error(span, f"Erreur requête RSE Fabric : {err}", err)
+            raise
 
 
 # =============================================================================
@@ -287,24 +310,27 @@ async def router_node(state: LogisticsState) -> dict[str, Any]:
     with _node_span("Node_3_Router_Dock_WMS") as span:
         wh_id = state["warehouse_id"]
         projected_eta = datetime.now(UTC).replace(hour=17, minute=30, second=0)
-        dock_info = await query_dock_availability_fabric(wh_id, projected_eta)
-
-        if span is not None:
-            span.set_attribute("langgraph.node", "router")
-            span.set_attribute("logistics.warehouse_id", str(wh_id))
-            span.set_attribute("logistics.projected_eta", projected_eta.isoformat())
-            span.set_attribute(
-                "logistics.dock_result", json.dumps(dock_info, default=str)
-            )
-
-        return {"dock_status": dock_info}
+        try:
+            dock_info = await query_dock_availability_fabric(wh_id, projected_eta)
+            if span is not None:
+                span.set_attribute("langgraph.node", "router")
+                span.set_attribute("logistics.warehouse_id", str(wh_id))
+                span.set_attribute("logistics.projected_eta", projected_eta.isoformat())
+                span.set_attribute(
+                    "logistics.dock_result", json.dumps(dock_info, default=str)
+                )
+                _mark_span_ok(span)
+            return {"dock_status": dock_info}
+        except Exception as err:  # noqa: BLE001
+            _mark_span_error(span, f"Erreur requête Quais WMS Fabric : {err}", err)
+            raise
 
 
 # =============================================================================
 # 5. AGENT 4 : SUPERVISEUR COGNITIF (ARBITRAGE DÉTERMINISTE + SYNTHÈSE LLM)
 # =============================================================================
 def _extract_summary_and_tokens(response: Any) -> tuple[str, int, int]:
-    """Extrait de façon résiliente le résumé JSON (ou texte brut) et l'usage des tokens."""
+    """Extrait de façon résiliente le résumé JSON (ou texte brut) et l'usage réel des tokens."""
     raw_content = str(getattr(response, "content", "") or "").strip()
     clean_text = raw_content.replace("```json", "").replace("```", "").strip()
 
@@ -320,19 +346,18 @@ def _extract_summary_and_tokens(response: Any) -> tuple[str, int, int]:
     if not summary_text:
         summary_text = clean_text or "Arbitrage validé par le Superviseur IA."
 
-    # Support simultané de usage_metadata (LangChain >= 0.3) et response_metadata
     usage_meta = getattr(response, "usage_metadata", None) or {}
     resp_meta = getattr(response, "response_metadata", {}).get("token_usage", {})
 
     p_tokens = int(
         usage_meta.get("input_tokens")
         or resp_meta.get("prompt_tokens")
-        or 320
+        or 0
     )
     c_tokens = int(
         usage_meta.get("output_tokens")
         or resp_meta.get("completion_tokens")
-        or 95
+        or 0
     )
     return summary_text, p_tokens, c_tokens
 
@@ -346,7 +371,7 @@ async def supervisor_node(state: LogisticsState) -> dict[str, Any]:
             state.get("driver_voice_transcript") or "Aucun message audio transmis."
         )
 
-        # 1. CALCUL DÉTERMINISTE DES RÈGLES SLA (Hors LLM pour garantir la fiabilité)
+        # 1. CALCUL DÉTERMINISTE DES RÈGLES SLA
         sla_matrix = {
             3: {"tol": 0, "min": 15.0, "fix": 500.0},
             2: {"tol": 30, "min": 5.0, "fix": 150.0},
@@ -398,8 +423,10 @@ Format de réponse JSON strict :
 }}"""
 
         used_model = DEPLOYMENT_NAME
-        p_tokens, c_tokens, t_tokens = 320, 95, 415
+        p_tokens, c_tokens, t_tokens = 0, 0, 0
         summary_text = ""
+        fallback_triggered = False
+        error_reason = ""
 
         if llm_clients:
             last_err: Exception | None = None
@@ -419,20 +446,30 @@ Format de réponse JSON strict :
                     )
 
             if last_err is not None and not summary_text:
+                fallback_triggered = True
+                error_reason = str(last_err)
                 print(
-                    f"⚠️ [SUPERVISOR FALLBACK] Tous les endpoints LLM ont échoué ({last_err})."
+                    f"❌ [SUPERVISOR FALLBACK] Tous les endpoints LLM ont échoué ({error_reason})."
                 )
                 summary_text = (
-                    f"[Secours local] Incident {incident} (+{delay} min, P{priority}). "
+                    f"[Secours local - Erreur LLM] Incident {incident} (+{delay} min, P{priority}). "
                     f"Pénalité SLA calculée : {calculated_cost}€. "
                     f"Validation superviseur HITL : {'Requise' if needs_hitl else 'Non requise'}."
                 )
-                used_model = DEPLOYMENT_NAME
-                p_tokens, c_tokens, t_tokens = 320, 95, 415
+                used_model = "Moteur déterministe (Fallback)"
+                p_tokens, c_tokens, t_tokens = 0, 0, 0
+                _mark_span_error(
+                    span, f"Échec inférence LLM : {error_reason}", last_err
+                )
         else:
-            summary_text = f"Analyse locale. Coût calculé : {calculated_cost}€."
-            used_model = DEPLOYMENT_NAME
-            p_tokens, c_tokens, t_tokens = 320, 95, 415
+            fallback_triggered = True
+            error_reason = "Aucun client LLM cloud configuré"
+            summary_text = (
+                f"[Hors-ligne] Analyse locale. Coût calculé : {calculated_cost}€."
+            )
+            used_model = "Moteur Hors-Ligne"
+            p_tokens, c_tokens, t_tokens = 0, 0, 0
+            _mark_span_error(span, error_reason)
 
         decision = "ESCALATE_TO_HUMAN" if needs_hitl else "AUTO_RESOLVED"
 
@@ -442,9 +479,14 @@ Format de réponse JSON strict :
             span.set_attribute("logistics.dock_refused", is_refused)
             span.set_attribute("logistics.requires_hitl", needs_hitl)
             span.set_attribute("logistics.final_decision", decision)
+            span.set_attribute("logistics.fallback_triggered", fallback_triggered)
             span.set_attribute("gen_ai.request.model", used_model)
             span.set_attribute("gen_ai.usage.input_tokens", p_tokens)
             span.set_attribute("gen_ai.usage.output_tokens", c_tokens)
+            if fallback_triggered:
+                span.set_attribute("logistics.error_reason", error_reason)
+            else:
+                _mark_span_ok(span)
 
         # Audit télémétrique dans Fabric Eventhouse
         await asyncio.to_thread(
@@ -472,12 +514,12 @@ Format de réponse JSON strict :
 
 
 # =============================================================================
-# 6. ROUTAGE CONDITIONNEL & COMPILATION DU GRAPHE LANGGRAPH
+# 6. ROUTAGE CONDITIONNEL PARALLÈLE (FAN-OUT / FAN-IN) & COMPILATION DU GRAPHE
 # =============================================================================
-def should_continue(state: LogisticsState) -> str:
+def should_continue(state: LogisticsState) -> str | list[str]:
     if state.get("final_decision") == "MAINTAIN_ROUTE":
         return END
-    return "dispatcher"
+    return ["dispatcher", "router"]
 
 
 builder = StateGraph(LogisticsState)
@@ -488,10 +530,11 @@ builder.add_node("supervisor", supervisor_node)
 
 builder.set_entry_point("monitor")
 builder.add_conditional_edges(
-    "monitor", should_continue, {END: END, "dispatcher": "dispatcher"}
+    "monitor",
+    should_continue,
+    {END: END, "dispatcher": "dispatcher", "router": "router"},
 )
-builder.add_edge("dispatcher", "router")
-builder.add_edge("router", "supervisor")
+builder.add_edge(["dispatcher", "router"], "supervisor")
 builder.add_edge("supervisor", END)
 
 logistics_agent_graph = builder.compile()
