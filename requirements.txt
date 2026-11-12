@@ -1,46 +1,52 @@
 # Core Web Framework & Asynchrone
 fastapi>=0.112.0,<0.116.0
 uvicorn[standard]>=0.30.0,<0.35.0
-websockets>=12.0.0
+websockets>=12.0.0,<15.0.0
 pydantic>=2.8.0,<3.0.0
-python-dotenv>=1.0.0
-httpx>=0.27.0
+python-dotenv>=1.0.0,<2.0.0
+httpx>=0.27.0,<0.29.0
 
 # Azure SDK & Identité Zero-Trust
-azure-identity>=1.16.0
-azure-eventhub>=5.11.0
-azure-kusto-data>=4.5.0
-azure-kusto-ingest>=4.5.0
+azure-identity>=1.17.0,<2.0.0
+azure-eventhub>=5.12.0,<6.0.0
+azure-eventhub-checkpointstoreblob-aio>=1.1.4,<2.0.0
+azure-kusto-data>=4.5.0,<5.0.0
+azure-kusto-ingest>=4.5.0,<5.0.0
+aiohttp>=3.9.0,<4.0.0
+
+# Sécurité JWT / OIDC (Validation RS256 JWKS Entra ID)
+PyJWT[crypto]>=2.8.0,<3.0.0
 
 # LLM & Orchestration multi-agents
-langchain>=0.3.30,<0.4.0
-langchain-core>=0.3.85,<1.0.0
-langchain-openai>=0.2.14,<0.3.0
-langgraph>=0.2.70,<0.3.0
-langgraph-checkpoint<3.0.0
-langgraph-prebuilt<0.2.0
-langgraph-sdk<0.2.0
-openai>=1.50.0,<2.0.0
+langchain>=0.3.15,<0.4.0
+langchain-core>=0.3.30,<0.4.0
+langchain-openai>=0.2.14,<0.4.0
+langgraph>=0.2.60,<0.3.0
+langgraph-checkpoint>=2.0.0,<3.0.0
+langgraph-prebuilt>=0.1.0,<0.2.0
+langgraph-sdk>=0.1.0,<0.2.0
+openai>=1.55.0,<2.0.0
 
 # Traitement de données
-pandas>=2.2.0
-numpy>=1.26.0
+pandas>=2.2.0,<3.0.0
+numpy>=1.26.0,<2.2.0
 
-# Base de données ultra rapide
-azure-cosmos>=4.5.0
+# Base de données Serverless (Support asynchrone via aiohttp)
+azure-cosmos>=4.7.0,<5.0.0
 
 # Qualité de code, Tests & CI/CD
-pytest>=8.0.0
-pytest-asyncio>=0.23.0
-ruff>=0.8.0
+pytest>=8.0.0,<9.0.0
+pytest-asyncio>=0.23.0,<1.0.0
+ruff>=0.8.0,<1.0.0
 
 # --- Synthèse Vocale Locale (0 Token / FinOps) ---
-kokoro-onnx>=0.6.1
-soundfile>=0.13.0
+kokoro-onnx>=0.4.0
+soundfile>=0.12.1
 
 # --- Azure Maps ---
-azure-maps-route>=1.0.0b1
+azure-maps-route>=1.0.0b1,<2.0.0
 
 # --- Observabilité & Tracing Microsoft Foundry (OpenTelemetry) ---
-azure-monitor-opentelemetry>=1.6.0
-opentelemetry-instrumentation-openai-v2>=2.0b0
+opentelemetry-api>=1.26.0,<2.0.0
+azure-monitor-opentelemetry>=1.6.4,<2.0.0
+opentelemetry-instrumentation-openai-v2>=2.0b0,<3.0.0
