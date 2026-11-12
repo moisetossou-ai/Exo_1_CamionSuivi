@@ -298,7 +298,7 @@ async def dispatcher_node(state: LogisticsState) -> dict[str, Any]:
                 )
                 _mark_span_ok(span)
             return {"rse_status": rse_info}
-        except Exception as err:  # noqa: BLE001
+        except Exception as err:
             _mark_span_error(span, f"Erreur requête RSE Fabric : {err}", err)
             raise
 
@@ -321,7 +321,7 @@ async def router_node(state: LogisticsState) -> dict[str, Any]:
                 )
                 _mark_span_ok(span)
             return {"dock_status": dock_info}
-        except Exception as err:  # noqa: BLE001
+        except Exception as err:
             _mark_span_error(span, f"Erreur requête Quais WMS Fabric : {err}", err)
             raise
 
