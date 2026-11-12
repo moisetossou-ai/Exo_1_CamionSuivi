@@ -377,20 +377,26 @@ jobs:
           echo "✨ Provisionnement atomique Nouveau Foundry via API ARM GA (2025-06-01)..."
           EXISTING_FOUNDRY_STATE=$(az cognitiveservices account show -n "$FOUNDRY_ACCOUNT" -g $RG --query "properties.provisioningState" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
           if [ "$EXISTING_FOUNDRY_STATE" != "Succeeded" ]; then
-            az cognitiveservices account purge --location "$LOC" --resource-group "$RG" --name "$FOUNDRY_ACCOUNT" >/dev/null 2>&1 || true
+            if [ -z "$EXISTING_FOUNDRY_STATE" ]; then
+              az cognitiveservices account purge --location "$LOC" --resource-group "$RG" --name "$FOUNDRY_ACCOUNT" >/dev/null 2>&1 || true
 
-            jq -n --arg loc "$LOC" --arg sub "$FOUNDRY_ACCOUNT" \
-              '{location:$loc,kind:"AIServices",sku:{name:"S0"},identity:{type:"SystemAssigned"},properties:{customSubDomainName:$sub,allowProjectManagement:true,publicNetworkAccess:"Enabled"}}' > foundry-account.json
+              jq -n --arg loc "$LOC" --arg sub "$FOUNDRY_ACCOUNT" \
+                '{location:$loc,kind:"AIServices",sku:{name:"S0"},identity:{type:"SystemAssigned"},properties:{customSubDomainName:$sub,allowProjectManagement:true,publicNetworkAccess:"Enabled"}}' > foundry-account.json
 
-            jq -n --arg loc "$LOC" --arg sub "$FOUNDRY_ACCOUNT" \
-              '{location:$loc,kind:"AIServices",sku:{name:"S0"},identity:{type:"SystemAssigned"},properties:{customSubDomainName:$sub,allowProjectManagement:true,publicNetworkAccess:"Enabled",restore:true}}' > foundry-account-restore.json
+              jq -n --arg loc "$LOC" --arg sub "$FOUNDRY_ACCOUNT" \
+                '{location:$loc,kind:"AIServices",sku:{name:"S0"},identity:{type:"SystemAssigned"},properties:{customSubDomainName:$sub,allowProjectManagement:true,publicNetworkAccess:"Enabled",restore:true}}' > foundry-account-restore.json
 
-            az rest --method put --uri "https://management.azure.com${FOUNDRY_ACCOUNT_ID}?api-version=2025-06-01" --body @foundry-account.json || \
-            az rest --method put --uri "https://management.azure.com${FOUNDRY_ACCOUNT_ID}?api-version=2025-06-01" --body @foundry-account-restore.json
+              az rest --method put --uri "https://management.azure.com${FOUNDRY_ACCOUNT_ID}?api-version=2025-06-01" --body @foundry-account.json >/dev/null 2>&1 || \
+              az rest --method put --uri "https://management.azure.com${FOUNDRY_ACCOUNT_ID}?api-version=2025-06-01" --body @foundry-account-restore.json >/dev/null 2>&1 || true
+            fi
 
-            for i in {1..18}; do
+            echo "⏳ Attente de l'état terminal Succeeded pour $FOUNDRY_ACCOUNT (jusqu'à 5 min)..."
+            for i in {1..60}; do
               STATE=$(az cognitiveservices account show -n "$FOUNDRY_ACCOUNT" -g $RG --query "properties.provisioningState" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
-              [ "$STATE" == "Succeeded" ] && break
+              if [ "$STATE" == "Succeeded" ]; then
+                echo "✅ Compte Foundry actif (Succeeded) !"
+                break
+              fi
               sleep 5
             done
           fi
@@ -430,8 +436,14 @@ jobs:
           EXISTING_PROJ_STATE=$(az rest --method get --uri "https://management.azure.com${FOUNDRY_PROJECT_ID}?api-version=2025-06-01" --query "properties.provisioningState" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
           if [ "$EXISTING_PROJ_STATE" != "Succeeded" ]; then
             jq -n --arg loc "$LOC" '{location:$loc,identity:{type:"SystemAssigned"},properties:{displayName:"proj-tourcontrole-prod",description:"Projet natif Nouveau Foundry - Tour de Controle Logistique & Tracing OpenTelemetry"}}' > foundry-project.json
-            az rest --method put --uri "https://management.azure.com${FOUNDRY_PROJECT_ID}?api-version=2025-06-01" --body @foundry-project.json
             for i in {1..12}; do
+              if az rest --method put --uri "https://management.azure.com${FOUNDRY_PROJECT_ID}?api-version=2025-06-01" --body @foundry-project.json >/dev/null 2>&1; then
+                break
+              fi
+              echo "⏳ Ressource parente encore occupée, nouvelle tentative dans 10s ($i/12)..."
+              sleep 10
+            done
+            for i in {1..18}; do
               P_STATE=$(az rest --method get --uri "https://management.azure.com${FOUNDRY_PROJECT_ID}?api-version=2025-06-01" --query "properties.provisioningState" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
               [ "$P_STATE" == "Succeeded" ] && break
               sleep 5
