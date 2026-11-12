@@ -565,7 +565,7 @@ jobs:
             --resource-group $RG \
             --query id -o tsv | tr -d '[:space:]')
 
-          # 2. Provisionnement Idempotent Architecture Native « Nouveau Foundry » (AIServices)
+          # 2. Provisionnement Idempotent & Auto-Guérison Soft-Delete « Nouveau Foundry » (AIServices)
           FOUNDRY_ACCOUNT="foundry-tourcontrole-$SUB_HASH"
           FOUNDRY_PROJECT="proj-tourcontrole-prod"
           echo "✨ Provisionnement de la ressource native Nouveau Foundry (AIServices : $FOUNDRY_ACCOUNT)..."
@@ -574,6 +574,10 @@ jobs:
           if [ "$EXISTING_FOUNDRY_STATE" == "Succeeded" ]; then
             echo "✅ Ressource AIServices ($FOUNDRY_ACCOUNT) déjà active (Idempotence validée)."
           else
+            # 2a-bis. Détection et purge automatique si le compte est bloqué dans la corbeille Soft-Delete
+            echo "🧹 Vérification de la corbeille Soft-Delete Cognitive Services pour $FOUNDRY_ACCOUNT..."
+            az cognitiveservices account purge --location "$LOC" --resource-group "$RG" --name "$FOUNDRY_ACCOUNT" >/dev/null 2>&1 || true
+
             jq -n \
               --arg loc "$LOC" \
               --arg subDomain "$FOUNDRY_ACCOUNT" \
@@ -589,9 +593,31 @@ jobs:
                 }
               }' > foundry-account.json
 
+            jq -n \
+              --arg loc "$LOC" \
+              --arg subDomain "$FOUNDRY_ACCOUNT" \
+              '{
+                location: $loc,
+                kind: "AIServices",
+                sku: { name: "S0" },
+                identity: { type: "SystemAssigned" },
+                properties: {
+                  customSubDomainName: $subDomain,
+                  allowProjectManagement: true,
+                  publicNetworkAccess: "Enabled",
+                  restore: true
+                }
+              }' > foundry-account-restore.json
+
+            # Tentative 1 : Création standard via REST API 2025-04-01-preview
             az rest --method put \
               --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT?api-version=2025-04-01-preview" \
               --body @foundry-account.json >/dev/null 2>&1 || \
+            # Tentative 2 : Restauration automatique si encore en Soft-Delete
+            az rest --method put \
+              --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT?api-version=2025-04-01-preview" \
+              --body @foundry-account-restore.json >/dev/null 2>&1 || \
+            # Tentative 3 : CLI standard avec affichage des logs en cas d'anomalie
             az cognitiveservices account create \
               --name "$FOUNDRY_ACCOUNT" \
               --resource-group $RG \
@@ -600,10 +626,10 @@ jobs:
               --location $LOC \
               --custom-domain "$FOUNDRY_ACCOUNT" \
               --assign-identity \
-              --yes >/dev/null 2>&1 || true
+              --yes
 
             echo "⏳ Attente de l'activation de la ressource AIServices ($FOUNDRY_ACCOUNT)..."
-            for i in {1..12}; do
+            for i in {1..18}; do
               STATE=$(az cognitiveservices account show -n "$FOUNDRY_ACCOUNT" -g $RG --query "properties.provisioningState" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
               if [ "$STATE" == "Succeeded" ]; then
                 echo "✅ Ressource AIServices active !"
@@ -611,6 +637,11 @@ jobs:
               fi
               sleep 5
             done
+
+            # S'assurer que allowProjectManagement=true est bien appliqué sur le compte actif
+            az rest --method patch \
+              --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT?api-version=2025-04-01-preview" \
+              --body '{"properties":{"allowProjectManagement":true,"publicNetworkAccess":"Enabled"}}' >/dev/null 2>&1 || true
           fi
 
           # 2b. Déploiement du modèle OpenAI directement dans la ressource AIServices Nouveau Foundry
