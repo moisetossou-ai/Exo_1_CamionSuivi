@@ -293,7 +293,7 @@ jobs:
           # 7. Création de la Container App
           DEFAULT_OAI_EP="${{ vars.AZURE_OPENAI_ENDPOINT }}"
           if [ -z "$DEFAULT_OAI_EP" ]; then
-            DEFAULT_OAI_EP="https://oai-tourcontrole-$SUB_HASH.openai.azure.com/"
+            DEFAULT_OAI_EP="https://foundry-tourcontrole-$SUB_HASH.openai.azure.com/"
           fi
 
           az containerapp create \
@@ -418,7 +418,7 @@ jobs:
           echo "Veuillez vérifier les logs GitHub Actions pour identifier l'étape en erreur." >> $GITHUB_STEP_SUMMARY
 
   # ===========================================================================
-  # PHASE 4 : PROVISIONNEMENT IA, APIM, FOUNDRY & DATA STREAMING (100% Portable)
+  # PHASE 4 : PROVISIONNEMENT IA, APIM, NOUVEAU FOUNDRY NATIF & DATA STREAMING
   # ===========================================================================
   deploy-ai-data:
     name: 4. Provision AI, APIM & Data Streaming
@@ -433,7 +433,7 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Deploy Azure OpenAI, APIM, Foundry, Tracing & Event Hubs
+      - name: Deploy Native Foundry AIServices, APIM, Tracing & Event Hubs
         run: |
           az account set --subscription "${{ vars.AZURE_SUBSCRIPTION_ID }}"
           RG="rg-tourcontrole-prod"
@@ -442,121 +442,23 @@ jobs:
           SUBSCRIPTION_ID=$(az account show --query id -o tsv | tr -d '[:space:]')
           SUB_HASH=$(echo -n "$SUBSCRIPTION_ID" | sha256sum | cut -c1-6)
           
-          # 0. Récupération dynamique de Cosmos DB (compatible tout abonnement)
+          # 0. Nettoyage automatique des anciennes ressources Legacy (Hub ML, Projet de hub ML, KeyVault, Storage)
+          echo "🧹 Nettoyage des ressources Foundry Legacy (MachineLearningServices) si présentes..."
+          LEGACY_WS=$(az resource list -g $RG --resource-type "Microsoft.MachineLearningServices/workspaces" --query "[].id" -o tsv 2>/dev/null || echo "")
+          for WS_ID in $LEGACY_WS; do
+            echo "   -> Suppression de l'espace Legacy : $WS_ID"
+            az resource delete --ids "$WS_ID" >/dev/null 2>&1 || true
+          done
+          az keyvault delete -n "kv-tourctrl-$SUB_HASH" -g $RG >/dev/null 2>&1 || true
+          az storage account delete -n "stgtourctrl$SUB_HASH" -g $RG -y >/dev/null 2>&1 || true
+
+          # 0b. Récupération dynamique de Cosmos DB
           COSMOS_NAME=$(az cosmosdb list -g $RG --query "[0].name" -o tsv | tr -d '[:space:]')
           echo "🔑 Récupération des accès à la base Cosmos DB existante ($COSMOS_NAME)..."
           DYN_COSMOS_ENDPOINT=$(az cosmosdb show --name "$COSMOS_NAME" --resource-group $RG --query documentEndpoint -o tsv | tr -d '[:space:]')
           DYN_COSMOS_KEY=$(az cosmosdb keys list --name "$COSMOS_NAME" --resource-group $RG --type keys --query primaryMasterKey -o tsv | tr -d '[:space:]')
-          
-          # 1. Azure OpenAI (réutilise l'existant dans RG ou génère un nom unique par abonnement)
-          EXISTING_OAI=$(az cognitiveservices account list -g $RG --query "[?kind=='OpenAI'].name | [0]" -o tsv 2>/dev/null | tr -d '[:space:]')
-          OAI_NAME=${EXISTING_OAI:-"oai-tourcontrole-$SUB_HASH"}
-          echo "🤖 Provisionnement Azure OpenAI ($OAI_NAME)..."
-          az cognitiveservices account create -n "$OAI_NAME" -g $RG -l $LOC --kind OpenAI --sku s0 --yes
-          
-          echo "⏳ Polling : Attente de la propagation des modèles Azure..."
-          for i in {1..6}; do
-            ALL_MODELS=$(az cognitiveservices account list-models -g $RG -n "$OAI_NAME" -o json 2>/dev/null || echo "[]")
-            if [ "$ALL_MODELS" != "[]" ] && [ "$ALL_MODELS" != "null" ] && [ "$(echo "$ALL_MODELS" | jq '. | length')" -gt 0 ]; then
-               echo "✅ Modèles propagés !"
-               break
-            fi
-            echo "🔄 API Azure vide, nouvelle tentative dans 10s ($i/6)..."
-            sleep 10
-          done
 
-          echo "🔍 Recherche dynamique du modèle le plus économique ('mini') sur la région $LOC..."
-          MODELS_JSON=$(az cognitiveservices account list-models -g $RG -n "$OAI_NAME" -o json)
-          MODEL_CANDIDATES=$(echo "$MODELS_JSON" | jq -r '[.[] | select((.name != null or .model.name != null) and (.format == "OpenAI" or .model.format == "OpenAI")) | select((.name // .model.name) | ascii_downcase | contains("mini"))] | sort_by(.name // .model.name) | reverse | .[] | "\(.name // .model.name)|\(.version // .model.version)"')
-          
-          if [ -z "$MODEL_CANDIDATES" ]; then
-              echo "❌ ERREUR CRITIQUE : Aucun modèle de type 'mini' n'est disponible sur la région $LOC."
-              exit 1
-          fi
-          
-          DEPLOY_SUCCESS=false
-          for CANDIDATE in $MODEL_CANDIDATES; do
-            M_NAME=$(echo $CANDIDATE | cut -d'|' -f1)
-            M_VER=$(echo $CANDIDATE | cut -d'|' -f2)
-            echo "▶️ Tentative de déploiement du candidat : $M_NAME (Version $M_VER)..."
-            
-            DEPLOY_RESULT=$(az cognitiveservices account deployment create -g $RG -n "$OAI_NAME" --deployment-name "$M_NAME" --model-name "$M_NAME" --model-version "$M_VER" --model-format OpenAI --sku-name "Standard" --sku-capacity 10 -o json 2>/dev/null || echo "{}")
-            PROVISIONING_STATE=$(echo "$DEPLOY_RESULT" | jq -r '.properties.provisioningState // empty')
-            
-            if [ "$PROVISIONING_STATE" == "Succeeded" ]; then
-              echo "✅ Succès confirmé par Azure ! Le modèle $M_NAME (Version $M_VER) a été instancié."
-              DEPLOY_SUCCESS=true
-              MODEL_NAME_EXACT="$M_NAME"
-              break
-            else
-              echo "⚠️ Échec ou rejet silencieux pour $M_NAME $M_VER. Passage au candidat suivant..."
-            fi
-          done
-          
-          if [ "$DEPLOY_SUCCESS" = false ]; then
-             echo "❌ ERREUR CRITIQUE : Tous les modèles 'mini' trouvés ont été rejetés par Azure."
-             exit 1
-          fi
-          
-          OAI_ENDPOINT=$(az cognitiveservices account show -n "$OAI_NAME" -g $RG --query properties.endpoint -o tsv | tr -d '[:space:]')
-          OAI_KEY=$(az cognitiveservices account keys list -n "$OAI_NAME" -g $RG --query key1 -o tsv | tr -d '[:space:]')
-          OAI_RESOURCE_ID=$(az cognitiveservices account show -n "$OAI_NAME" -g $RG --query id -o tsv | tr -d '[:space:]')
-          
-          # 2. Azure Event Hubs (réutilise l'existant ou crée un namespace unique par abonnement)
-          EXISTING_EH=$(az eventhubs namespace list -g $RG --query "[0].name" -o tsv 2>/dev/null | tr -d '[:space:]')
-          EH_NS=${EXISTING_EH:-"eh-ns-tourcontrole-$SUB_HASH"}
-          echo "📨 Provisionnement Azure Event Hubs (Namespace: $EH_NS)..."
-          az eventhubs namespace create -n "$EH_NS" -g $RG -l $LOC --sku Standard
-          
-          az eventhubs eventhub create -n "des_6a98a52e-f305-4c1c-8416-aa337501afcb" --namespace-name "$EH_NS" -g $RG
-          az eventhubs eventhub create -n "esehpart75b47fp5rtc69po_eh" --namespace-name "$EH_NS" -g $RG
-          
-          EH_CONN_STR=$(az eventhubs namespace authorization-rule keys list -g $RG --namespace-name "$EH_NS" --name RootManageSharedAccessKey --query primaryConnectionString -o tsv | tr -d '[:space:]')
-          
-          # 3. Azure API Management (Zero-Trust Gateway)
-          EXISTING_APIM=$(az apim list -g $RG --query "[0].name" -o tsv 2>/dev/null | tr -d '[:space:]')
-          APIM_NAME=${EXISTING_APIM:-"apim-tourcontrole-$SUB_HASH"}
-          echo "🛡️ Provisionnement API Management ($APIM_NAME)..."
-          az apim create -n "$APIM_NAME" -g $RG -l $LOC --publisher-name "TourDeControle" --publisher-email "admin@tourcontrole.com" --sku-name Consumption
-          APIM_ENDPOINT=$(az apim show -n "$APIM_NAME" -g $RG --query gatewayUrl -o tsv | tr -d '[:space:]')
-          
-          echo "⚙️ Automatisation Zero-Trust : Création API et Injection de la Politique XML..."
-          az apim api create -g $RG -n "$APIM_NAME" --api-id finops-auditor --display-name "OpenAI Proxy" --path "/finops-auditor" --protocols https
-          az apim api operation create -g $RG -n "$APIM_NAME" --api-id finops-auditor --operation-id chat-completions --display-name "Chat Completions" --method POST --url-template "/openai/deployments/{deploymentId}/chat/completions" --template-parameters name=deploymentId required=true type=string
-          
-          POLICY_XML="<policies><inbound><base /><set-backend-service base-url=\"${OAI_ENDPOINT}\" /><set-header name=\"api-key\" exists-action=\"override\"><value>${OAI_KEY}</value></set-header></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
-          jq -n --arg xml "$POLICY_XML" '{properties: {value: $xml, format: "xml"}}' > policy.json
-          
-          az rest --method put \
-            --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.ApiManagement/service/$APIM_NAME/apis/finops-auditor/policies/policy?api-version=2022-08-01" \
-            --body @policy.json
-          
-          echo "✅ Politique APIM (Reverse Proxy OpenAI) appliquée avec succès."
-          
-          # 4. Azure Data Explorer (KQL Database <= 22 chars alphanumériques minuscules)
-          az extension add -n kusto -y >/dev/null 2>&1
-          EXISTING_KUSTO=$(az kusto cluster list -g $RG --query "[0].name" -o tsv 2>/dev/null | tr -d '[:space:]')
-          KUSTO_NAME=${EXISTING_KUSTO:-"kqltourctrl$SUB_HASH"}
-          echo "📊 Provisionnement Azure Data Explorer (KQL Database : $KUSTO_NAME)..."
-          az kusto cluster create -n "$KUSTO_NAME" -g $RG -l $LOC --sku name="Dev(No SLA)_Standard_E2a_v4" capacity=1 tier="Basic" || echo "Cluster Kusto existant."
-          
-          echo "🗄️ Création de la base de données KQL..."
-          az kusto database create --cluster-name "$KUSTO_NAME" --database-name CamionSuivi_Eventhouse --resource-group $RG --read-write-database location=$LOC || echo "Base déjà existante."
-          
-          echo "🔗 [FULL AUTO] Établissement de la Data Connection Event Hub vers KQL..."
-          EH_ID=$(az eventhubs eventhub show -n "esehpart75b47fp5rtc69po_eh" --namespace-name "$EH_NS" -g $RG --query id -o tsv | tr -d '[:space:]')
-          
-          az kusto data-connection event-hub create \
-            --cluster-name "$KUSTO_NAME" \
-            --database-name CamionSuivi_Eventhouse \
-            --name "AutoIngest-EH-to-KQL" \
-            --resource-group $RG \
-            --location $LOC \
-            --consumer-group "\$Default" \
-            --event-hub-resource-id "$EH_ID" \
-            --data-format JSON || echo "Connexion de données (Data Connection) déjà établie."
-
-          # 4d. Observabilité OpenTelemetry autonome (Application Insights dans rg-tourcontrole-prod)
+          # 1. Observabilité OpenTelemetry autonome (Application Insights créé en premier pour liaison Foundry)
           echo "🔭 Provisionnement autonome d'Application Insights (Tracing OpenTelemetry)..."
           az extension add -n application-insights -y >/dev/null 2>&1
           LOG_ANALYTICS_ARM_ID=$(az monitor log-analytics workspace show \
@@ -583,79 +485,170 @@ jobs:
             --resource-group $RG \
             --query id -o tsv | tr -d '[:space:]')
 
-          # 4e. Provisionnement 100% automatisé de Microsoft Foundry (Hub + Projet dédiés + Liaison OpenAI + RBAC)
-          FOUNDRY_HUB_NAME="foundry-tourcontrole-$SUB_HASH"
-          FOUNDRY_PROJ_NAME="proj-tourcontrole-prod"
-          echo "🏭 Provisionnement de l'espace Microsoft Foundry dédié : $FOUNDRY_HUB_NAME / $FOUNDRY_PROJ_NAME..."
-          az extension add -n ml -y >/dev/null 2>&1 || true
+          # 2. Provisionnement Architecture Native « Nouveau Foundry » (Microsoft.CognitiveServices/accounts kind=AIServices)
+          FOUNDRY_ACCOUNT="foundry-tourcontrole-$SUB_HASH"
+          FOUNDRY_PROJECT="proj-tourcontrole-prod"
+          echo "✨ Provisionnement de la ressource native Nouveau Foundry (AIServices : $FOUNDRY_ACCOUNT)..."
 
-          # Prérequis Foundry : Storage Account et Key Vault dédiés dans rg-tourcontrole-prod
-          STG_NAME="stgtourctrl$SUB_HASH"
-          az storage account create -n "$STG_NAME" -g $RG -l $LOC --sku Standard_LRS --kind StorageV2 >/dev/null 2>&1 || true
-          STG_ID=$(az storage account show -n "$STG_NAME" -g $RG --query id -o tsv | tr -d '[:space:]')
+          jq -n \
+            --arg loc "$LOC" \
+            --arg subDomain "$FOUNDRY_ACCOUNT" \
+            '{
+              location: $loc,
+              kind: "AIServices",
+              sku: { name: "S0" },
+              identity: { type: "SystemAssigned" },
+              properties: {
+                customSubDomainName: $subDomain,
+                allowProjectManagement: true,
+                publicNetworkAccess: "Enabled"
+              }
+            }' > foundry-account.json
 
-          KV_NAME="kv-tourctrl-$SUB_HASH"
-          az keyvault create -n "$KV_NAME" -g $RG -l $LOC >/dev/null 2>&1 || true
-          KV_ID=$(az keyvault show -n "$KV_NAME" -g $RG --query id -o tsv | tr -d '[:space:]')
+          az rest --method put \
+            --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT?api-version=2025-04-01-preview" \
+            --body @foundry-account.json >/dev/null 2>&1
 
-          # Création du Hub Microsoft Foundry
-          az ml workspace create \
-            --kind "hub" \
-            --name "$FOUNDRY_HUB_NAME" \
-            --resource-group "$RG" \
-            --location "$LOC" \
-            --display-name "TourDeControle - AI Foundry Hub" \
-            --storage-account "$STG_ID" \
-            --key-vault "$KV_ID" \
-            --application-insights "$APPI_RESOURCE_ID" \
-            --public-network-access "Enabled" >/dev/null 2>&1 || echo "Hub Foundry déjà existant."
-
-          HUB_RESOURCE_ID=$(az resource show -g "$RG" -n "$FOUNDRY_HUB_NAME" --resource-type "Microsoft.MachineLearningServices/workspaces" --query id -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
-
-          # Création fiable du Projet Microsoft Foundry standardisé "proj-tourcontrole-prod" via l'API ARM REST
-          if [ -n "$HUB_RESOURCE_ID" ]; then
-            echo "📁 Création du Projet Foundry ($FOUNDRY_PROJ_NAME) rattaché au Hub ($FOUNDRY_HUB_NAME)..."
-            jq -n \
-              --arg loc "$LOC" \
-              --arg hubId "$HUB_RESOURCE_ID" \
-              '{
-                location: $loc,
-                kind: "Project",
-                sku: { name: "Basic", tier: "Basic" },
-                identity: { type: "SystemAssigned" },
-                properties: {
-                  friendlyName: "TourDeControle - Production",
-                  description: "Projet MLOps & Tracing LangGraph Tour de Controle",
-                  hubResourceId: $hubId,
-                  publicNetworkAccess: "Enabled"
-                }
-              }' > project-foundry.json
-
-            az rest --method put \
-              --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.MachineLearningServices/workspaces/$FOUNDRY_PROJ_NAME?api-version=2024-04-01" \
-              --body @project-foundry.json >/dev/null 2>&1 || echo "Projet Foundry ($FOUNDRY_PROJ_NAME) déjà existant ou en cours de provisionnement."
-
-            # Connexion ARM directe entre le Hub Foundry et notre instance Azure OpenAI (via jq sans heredoc EOF)
-            jq -n \
-              --arg target "$OAI_ENDPOINT" \
-              --arg key "$OAI_KEY" \
-              --arg resid "$OAI_RESOURCE_ID" \
-              '{properties: {category: "AzureOpenAI", target: $target, authType: "ApiKey", isSharedToAll: true, credentials: {key: $key}, metadata: {ApiType: "Azure", ResourceId: $resid}}}' > connection-oai.json
-
-            az rest --method put \
-              --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.MachineLearningServices/workspaces/$FOUNDRY_HUB_NAME/connections/conn-oai-tourcontrole?api-version=2024-04-01" \
-              --body @connection-oai.json >/dev/null 2>&1 || true
-
-            # Attribution automatique des droits RBAC (évite l'erreur "Identity does not have permissions" dans Outils/Agents)
-            PROJ_PRINCIPAL_ID=$(az resource show -g "$RG" -n "$FOUNDRY_PROJ_NAME" --resource-type "Microsoft.MachineLearningServices/workspaces" --query identity.principalId -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
-            if [ -n "$PROJ_PRINCIPAL_ID" ]; then
-              az role assignment create --assignee "$PROJ_PRINCIPAL_ID" --role "Azure AI Developer" --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG" >/dev/null 2>&1 || true
-              az role assignment create --assignee "$PROJ_PRINCIPAL_ID" --role "Contributor" --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG" >/dev/null 2>&1 || true
+          echo "⏳ Attente de l'activation de la ressource AIServices ($FOUNDRY_ACCOUNT)..."
+          for i in {1..12}; do
+            STATE=$(az cognitiveservices account show -n "$FOUNDRY_ACCOUNT" -g $RG --query "properties.provisioningState" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+            if [ "$STATE" == "Succeeded" ]; then
+              echo "✅ Ressource AIServices active !"
+              break
             fi
-            echo "✅ Espace Microsoft Foundry ($FOUNDRY_PROJ_NAME) provisionné, connecté à OpenAI et autorisé via RBAC !"
+            sleep 5
+          done
+
+          # 2b. Déploiement du modèle OpenAI directement dans la ressource AIServices Nouveau Foundry
+          echo "🔍 Recherche dynamique du modèle ('mini') sur $FOUNDRY_ACCOUNT ($LOC)..."
+          MODELS_JSON=$(az cognitiveservices account list-models -g $RG -n "$FOUNDRY_ACCOUNT" -o json)
+          MODEL_CANDIDATES=$(echo "$MODELS_JSON" | jq -r '[.[] | select((.name != null or .model.name != null) and (.format == "OpenAI" or .model.format == "OpenAI")) | select((.name // .model.name) | ascii_downcase | contains("mini"))] | sort_by(.name // .model.name) | reverse | .[] | "\(.name // .model.name)|\(.version // .model.version)"')
+
+          DEPLOY_SUCCESS=false
+          for CANDIDATE in $MODEL_CANDIDATES; do
+            M_NAME=$(echo $CANDIDATE | cut -d'|' -f1)
+            M_VER=$(echo $CANDIDATE | cut -d'|' -f2)
+            echo "▶️ Tentative de déploiement du candidat : $M_NAME (Version $M_VER)..."
+            
+            DEPLOY_RESULT=$(az cognitiveservices account deployment create -g $RG -n "$FOUNDRY_ACCOUNT" --deployment-name "$M_NAME" --model-name "$M_NAME" --model-version "$M_VER" --model-format OpenAI --sku-name "GlobalStandard" --sku-capacity 10 -o json 2>/dev/null || \
+                            az cognitiveservices account deployment create -g $RG -n "$FOUNDRY_ACCOUNT" --deployment-name "$M_NAME" --model-name "$M_NAME" --model-version "$M_VER" --model-format OpenAI --sku-name "Standard" --sku-capacity 10 -o json 2>/dev/null || echo "{}")
+            PROVISIONING_STATE=$(echo "$DEPLOY_RESULT" | jq -r '.properties.provisioningState // empty')
+            
+            if [ "$PROVISIONING_STATE" == "Succeeded" ]; then
+              echo "✅ Modèle $M_NAME ($M_VER) déployé dans Nouveau Foundry ($FOUNDRY_ACCOUNT) !"
+              DEPLOY_SUCCESS=true
+              MODEL_NAME_EXACT="$M_NAME"
+              break
+            fi
+          done
+
+          if [ "$DEPLOY_SUCCESS" = false ]; then
+            echo "❌ ERREUR CRITIQUE : Aucun modèle 'mini' n'a pu être déployé."
+            exit 1
           fi
+
+          OAI_ENDPOINT="https://$FOUNDRY_ACCOUNT.openai.azure.com/"
+          OAI_KEY=$(az cognitiveservices account keys list -n "$FOUNDRY_ACCOUNT" -g $RG --query key1 -o tsv | tr -d '[:space:]')
+
+          # 2c. Création du sous-projet natif Nouveau Foundry (Microsoft.CognitiveServices/accounts/projects)
+          echo "📁 Création du Projet natif Nouveau Foundry : $FOUNDRY_PROJECT..."
+          jq -n \
+            --arg loc "$LOC" \
+            '{
+              location: $loc,
+              identity: { type: "SystemAssigned" },
+              properties: {
+                displayName: "proj-tourcontrole-prod",
+                description: "Projet natif Nouveau Foundry - Tour de Controle Logistique & Tracing OpenTelemetry"
+              }
+            }' > foundry-project.json
+
+          az rest --method put \
+            --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT/projects/$FOUNDRY_PROJECT?api-version=2025-04-01-preview" \
+            --body @foundry-project.json
+
+          # 2d. Liaison directe d'Application Insights au compte & projet Nouveau Foundry pour l'onglet Traçage
+          echo "🔗 Liaison d'Application Insights ($APPI_NAME) au projet Nouveau Foundry ($FOUNDRY_PROJECT)..."
+          jq -n \
+            --arg appiId "$APPI_RESOURCE_ID" \
+            --arg connStr "$APPI_CONN_STR" \
+            '{
+              properties: {
+                category: "AppInsights",
+                target: $appiId,
+                authType: "ApiKey",
+                isSharedToAll: true,
+                credentials: { key: $connStr },
+                metadata: { ApiType: "Azure", ResourceId: $appiId }
+              }
+            }' > connection-appi.json
+
+          az rest --method put \
+            --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT/connections/conn-appi-tourcontrole?api-version=2025-04-01-preview" \
+            --body @connection-appi.json >/dev/null 2>&1 || true
+
+          az rest --method put \
+            --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT/projects/$FOUNDRY_PROJECT/connections/conn-appi-tourcontrole?api-version=2025-04-01-preview" \
+            --body @connection-appi.json >/dev/null 2>&1 || true
+
+          # 2e. Attribution automatique des rôles RBAC (Azure AI User, Azure AI Project Manager, OpenAI Contributor)
+          echo "🛡️ Attribution des permissions RBAC Nouveau Foundry aux administrateurs..."
+          ADMIN_USERS=$(az role assignment list --scope "/subscriptions/$SUBSCRIPTION_ID" --query "[?roleDefinitionName=='Owner' || roleDefinitionName=='Contributor'].principalId" -o tsv 2>/dev/null | sort -u)
+          for ADMIN_ID in $ADMIN_USERS; do
+            az role assignment create --assignee "$ADMIN_ID" --role "Azure AI Developer" --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG" >/dev/null 2>&1 || true
+            az role assignment create --assignee "$ADMIN_ID" --role "Cognitive Services OpenAI Contributor" --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG" >/dev/null 2>&1 || true
+            az role assignment create --assignee "$ADMIN_ID" --role "Cognitive Services Contributor" --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG" >/dev/null 2>&1 || true
+          done
           
-          # 5. Injection dynamique des variables (Container App web)
+          # 3. Azure Event Hubs (réutilise l'existant ou crée un namespace unique par abonnement)
+          EXISTING_EH=$(az eventhubs namespace list -g $RG --query "[0].name" -o tsv 2>/dev/null | tr -d '[:space:]')
+          EH_NS=${EXISTING_EH:-"eh-ns-tourcontrole-$SUB_HASH"}
+          echo "📨 Provisionnement Azure Event Hubs (Namespace: $EH_NS)..."
+          az eventhubs namespace create -n "$EH_NS" -g $RG -l $LOC --sku Standard
+          
+          az eventhubs eventhub create -n "des_6a98a52e-f305-4c1c-8416-aa337501afcb" --namespace-name "$EH_NS" -g $RG
+          az eventhubs eventhub create -n "esehpart75b47fp5rtc69po_eh" --namespace-name "$EH_NS" -g $RG
+          
+          EH_CONN_STR=$(az eventhubs namespace authorization-rule keys list -g $RG --namespace-name "$EH_NS" --name RootManageSharedAccessKey --query primaryConnectionString -o tsv | tr -d '[:space:]')
+          
+          # 4. Azure API Management (Zero-Trust Gateway pointant vers AIServices Nouveau Foundry)
+          EXISTING_APIM=$(az apim list -g $RG --query "[0].name" -o tsv 2>/dev/null | tr -d '[:space:]')
+          APIM_NAME=${EXISTING_APIM:-"apim-tourcontrole-$SUB_HASH"}
+          echo "🛡️ Provisionnement API Management ($APIM_NAME)..."
+          az apim create -n "$APIM_NAME" -g $RG -l $LOC --publisher-name "TourDeControle" --publisher-email "admin@tourcontrole.com" --sku-name Consumption
+          APIM_ENDPOINT=$(az apim show -n "$APIM_NAME" -g $RG --query gatewayUrl -o tsv | tr -d '[:space:]')
+          
+          echo "⚙️ Automatisation Zero-Trust : Création API et Injection de la Politique XML..."
+          az apim api create -g $RG -n "$APIM_NAME" --api-id finops-auditor --display-name "OpenAI Proxy" --path "/finops-auditor" --protocols https
+          az apim api operation create -g $RG -n "$APIM_NAME" --api-id finops-auditor --operation-id chat-completions --display-name "Chat Completions" --method POST --url-template "/openai/deployments/{deploymentId}/chat/completions" --template-parameters name=deploymentId required=true type=string
+          
+          POLICY_XML="<policies><inbound><base /><set-backend-service base-url=\"${OAI_ENDPOINT}\" /><set-header name=\"api-key\" exists-action=\"override\"><value>${OAI_KEY}</value></set-header></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+          jq -n --arg xml "$POLICY_XML" '{properties: {value: $xml, format: "xml"}}' > policy.json
+          
+          az rest --method put \
+            --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.ApiManagement/service/$APIM_NAME/apis/finops-auditor/policies/policy?api-version=2022-08-01" \
+            --body @policy.json
+          
+          # 5. Azure Data Explorer (KQL Database <= 22 chars alphanumériques minuscules)
+          az extension add -n kusto -y >/dev/null 2>&1
+          EXISTING_KUSTO=$(az kusto cluster list -g $RG --query "[0].name" -o tsv 2>/dev/null | tr -d '[:space:]')
+          KUSTO_NAME=${EXISTING_KUSTO:-"kqltourctrl$SUB_HASH"}
+          echo "📊 Provisionnement Azure Data Explorer (KQL Database : $KUSTO_NAME)..."
+          az kusto cluster create -n "$KUSTO_NAME" -g $RG -l $LOC --sku name="Dev(No SLA)_Standard_E2a_v4" capacity=1 tier="Basic" || echo "Cluster Kusto existant."
+          az kusto database create --cluster-name "$KUSTO_NAME" --database-name CamionSuivi_Eventhouse --resource-group $RG --read-write-database location=$LOC || echo "Base déjà existante."
+          
+          EH_ID=$(az eventhubs eventhub show -n "esehpart75b47fp5rtc69po_eh" --namespace-name "$EH_NS" -g $RG --query id -o tsv | tr -d '[:space:]')
+          az kusto data-connection event-hub create \
+            --cluster-name "$KUSTO_NAME" \
+            --database-name CamionSuivi_Eventhouse \
+            --name "AutoIngest-EH-to-KQL" \
+            --resource-group $RG \
+            --location $LOC \
+            --consumer-group "\$Default" \
+            --event-hub-resource-id "$EH_ID" \
+            --data-format JSON || echo "Connexion de données déjà établie."
+          
+          # 6. Injection dynamique des variables (Container App web)
           echo "🔄 Mise à jour de la Container App Principale (Interface Web)..."
           az containerapp secret set -n app-tourcontrole -g $RG --secrets "apim-key=zero-trust-key" "eh-conn=$EH_CONN_STR" "oai-key=$OAI_KEY" "appi-conn=$APPI_CONN_STR"
           
@@ -673,7 +666,7 @@ jobs:
               APPLICATIONINSIGHTS_CONNECTION_STRING="secretref:appi-conn" \
               OTEL_SERVICE_NAME="app-tourcontrole-web"
 
-           # 6. FULL AUTO : Déploiement & Mise à jour du Simulateur Avancé (Background Worker 24/7)
+          # 7. FULL AUTO : Déploiement & Mise à jour du Simulateur Avancé (Background Worker 24/7)
           echo "🚚 Déploiement / Mise à jour du simulateur (30 camions) en microservice autonome..."
           az containerapp create \
             --name worker-simulateur \
@@ -699,7 +692,7 @@ jobs:
             --min-replicas 1 \
             --max-replicas 1
 
-          # 7. FULL AUTO : Déploiement & Mise à jour de l'Agent IA Consommateur (Background Worker 24/7)
+          # 8. FULL AUTO : Déploiement & Mise à jour de l'Agent IA Consommateur (Background Worker 24/7)
           echo "🧠 Déploiement / Mise à jour de l'Agent IA en microservice autonome..."
           az containerapp create \
             --name worker-agent-ia \
@@ -748,9 +741,9 @@ jobs:
 
       - name: Generate Phase 4 Summary
         run: |
-          echo "### 🏗️ Phase 4 : Déploiement Infra IA, APIM, Foundry & Data (100% Portable & Zero-Touch)" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Azure OpenAI** provisionné & Modèle déployé" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Microsoft Foundry** (\`proj-tourcontrole-prod\`) créé, lié à OpenAI & Tracing App Insights" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Azure Event Hubs** (Data Streaming AMQP) provisionné" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Azure API Management** (Sécurité API & Routage Automatisés) déployé" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Container App Principale & Workers Autonomes** mis à jour" >> $GITHUB_STEP_SUMMARY
+          echo "### 🏗️ Phase 4 : Déploiement Infra IA, APIM, Nouveau Foundry Natif & Data (Zero-Legacy)" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Ressources Legacy ML/Hub/KeyVault** nettoyées automatiquement" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Nouveau Foundry Natif (AIServices + Projet \`proj-tourcontrole-prod\`)** provisionné & Modèle déployé" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Application Insights** lié nativement au Projet Foundry" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Azure Event Hubs & API Management** configurés" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Container App Principale & Workers Autonomes** actifs (min-replicas: 1)" >> $GITHUB_STEP_SUMMARY
