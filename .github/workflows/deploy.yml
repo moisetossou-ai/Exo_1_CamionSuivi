@@ -441,17 +441,21 @@ jobs:
           az rest --method put --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT/connections/conn-appi-tourcontrole?api-version=2025-04-01-preview" --body @connection-appi.json >/dev/null 2>&1 || true
           az rest --method put --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT/projects/$FOUNDRY_PROJECT/connections/conn-appi-tourcontrole?api-version=2025-04-01-preview" --body @connection-appi.json >/dev/null 2>&1 || true
 
+          echo "🛡️ Attribution des rôles RBAC Nouveau Foundry (RG, Compte AIServices ET Projet $FOUNDRY_PROJECT)..."
           FOUNDRY_ACCOUNT_ID=$(az cognitiveservices account show -n "$FOUNDRY_ACCOUNT" -g $RG --query id -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+          FOUNDRY_PROJECT_ID="${FOUNDRY_ACCOUNT_ID}/projects/${FOUNDRY_PROJECT}"
           PROJ_PRINCIPAL_ID=$(az rest --method get --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT/projects/$FOUNDRY_PROJECT?api-version=2025-04-01-preview" --query "identity.principalId" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
           ACCOUNT_PRINCIPAL_ID=$(az cognitiveservices account show -n "$FOUNDRY_ACCOUNT" -g $RG --query "identity.principalId" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
-          RBAC_ADMINS=$(az role assignment list --scope "/subscriptions/$SUBSCRIPTION_ID" --query "[?roleDefinitionName=='Owner' || roleDefinitionName=='Contributor'].principalId" -o tsv 2>/dev/null || echo "")
-          TENANT_USERS=$(az ad user list --query "[].id" -o tsv 2>/dev/null || echo "")
-          ALL_PRINCIPALS=$(printf "%s\n%s\n%s\n%s\n" "$RBAC_ADMINS" "$TENANT_USERS" "$PROJ_PRINCIPAL_ID" "$ACCOUNT_PRINCIPAL_ID" | sort -u | grep -v '^$')
+          
+          RBAC_ADMINS=$(az role assignment list --scope "/subscriptions/$SUBSCRIPTION_ID" --include-inherited --query "[?roleDefinitionName=='Owner' || roleDefinitionName=='Contributor' || roleDefinitionName=='User Access Administrator'].principalId" -o tsv 2>/dev/null || echo "")
+          GRAPH_USERS=$(az rest --method get --uri "https://graph.microsoft.com/v1.0/users?\$select=id" --query "value[].id" -o tsv 2>/dev/null || echo "")
+          ALL_PRINCIPALS=$(printf "%s\n%s\n%s\n%s\n" "$RBAC_ADMINS" "$GRAPH_USERS" "$PROJ_PRINCIPAL_ID" "$ACCOUNT_PRINCIPAL_ID" | tr '\r' '\n' | sort -u | grep -v '^$')
 
           for PRINCIPAL_ID in $ALL_PRINCIPALS; do
-            for ROLE_NAME in "Azure AI User" "Azure AI Project Manager" "Azure AI Developer" "Cognitive Services User" "Cognitive Services OpenAI Contributor" "Cognitive Services Contributor"; do
+            for ROLE_NAME in "Azure AI User" "Azure AI Project Manager" "Azure AI Administrator" "Azure AI Developer" "Cognitive Services User" "Cognitive Services OpenAI Contributor" "Cognitive Services Contributor"; do
               az role assignment create --assignee "$PRINCIPAL_ID" --role "$ROLE_NAME" --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG" >/dev/null 2>&1 || true
               [ -n "$FOUNDRY_ACCOUNT_ID" ] && az role assignment create --assignee "$PRINCIPAL_ID" --role "$ROLE_NAME" --scope "$FOUNDRY_ACCOUNT_ID" >/dev/null 2>&1 || true
+              [ -n "$FOUNDRY_ACCOUNT_ID" ] && az role assignment create --assignee "$PRINCIPAL_ID" --role "$ROLE_NAME" --scope "$FOUNDRY_PROJECT_ID" >/dev/null 2>&1 || true
             done
           done
 
@@ -636,6 +640,6 @@ jobs:
           echo "### 🏗️ Phase 4 : Déploiement Infra IA, APIM, Microsoft Foundry Natif & Data" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Microsoft Foundry Natif (AIServices + Projet \`proj-tourcontrole-prod\`)** provisionné & Modèle Chat \`$MODEL_NAME_EXACT\` déployé" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Application Insights** lié nativement au Projet Foundry (Tracing OpenTelemetry)" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Rôles RBAC Nouveau Foundry** attribués sur RG et Compte" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Rôles RBAC Nouveau Foundry** attribués sur RG, Compte et Projet" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Azure Event Hubs, Data Explorer (KQL) & API Management** configurés" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Container App Principale & Workers Autonomes** actifs (min-replicas: 1)" >> $GITHUB_STEP_SUMMARY
