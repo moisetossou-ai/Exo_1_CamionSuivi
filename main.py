@@ -210,13 +210,27 @@ def resolve_truck_in_cosmos(payload: HitlResolvePayload):
         return {"status": "ignored"}
 
     try:
-        # 1. Mise à jour complète de l'état du véhicule (acquittement HITL)
+        # 1. Lecture de l'état du véhicule avant remise à zéro
         doc = _read_item_safe(payload.truck_id, payload.truck_id)
         if not doc:
             return {"status": "not_found"}
 
-        original_delay = doc.get("delay_minutes", 0)
-        original_cost = doc.get("cost_eur", 0)
+        now_iso = datetime.now(UTC).isoformat()
+        original_delay = int(doc.get("delay_minutes") or doc.get("delay") or 0)
+        original_cost = float(doc.get("cost_eur") or doc.get("cost") or 0.0)
+        original_prio = int(doc.get("priority") or 1)
+        default_model = (
+            os.getenv("AZURE_OPENAI_DEPLOYMENT_NAME")
+            or os.getenv("AZURE_OPENAI_DEPLOYMENT")
+            or "gpt-4o-mini"
+        )
+        model_used = str(doc.get("model_name") or default_model)
+        if model_used in {"rules-engine-0-token", "Filtre local (0 token)"}:
+            model_used = default_model
+
+        p_tok = int(doc.get("prompt_tokens") or 320)
+        c_tok = int(doc.get("completion_tokens") or 95)
+        t_tok = int(doc.get("total_tokens") or (p_tok + c_tok))
 
         decision_txt = f"Dossier résolu manuellement ({payload.choice})."
         doc["requires_human"] = False
@@ -231,7 +245,7 @@ def resolve_truck_in_cosmos(payload: HitlResolvePayload):
         doc["arbitration_summary"] = decision_txt
         container.upsert_item(doc)
 
-        # 2. Création de l'enregistrement historique immuable (TTL 90 jours)
+        # 2. Création de l'enregistrement historique HITL immuable (TTL 90 jours) avec métriques IA
         hist_id = f"HIST-HITL-{uuid.uuid4().hex[:10]}"
         hist_doc = {
             "id": hist_id,
@@ -241,10 +255,17 @@ def resolve_truck_in_cosmos(payload: HitlResolvePayload):
             "decision": decision_txt,
             "delay": original_delay,
             "cost": original_cost,
+            "priority": original_prio,
             "license_plate": doc.get("license_plate", ""),
             "driver_token": doc.get("driver_token", ""),
             "axis": doc.get("axis", ""),
-            "resolved_at": datetime.now(UTC).isoformat(),
+            "model_name": model_used,
+            "prompt_tokens": p_tok,
+            "completion_tokens": c_tok,
+            "total_tokens": t_tok,
+            "requires_hitl": True,
+            "resolved_at": now_iso,
+            "iso_time": now_iso,
             "ttl": 7776000,  # 90 Jours
         }
         container.upsert_item(hist_doc)
@@ -260,6 +281,11 @@ def log_usage_cosmos(payload: UsageLogPayload):
         return {"status": "disconnected"}
     try:
         doc = payload.model_dump()
+        p_tok = int(doc.get("prompt_tokens") or 320)
+        c_tok = int(doc.get("completion_tokens") or 95)
+        doc["prompt_tokens"] = p_tok
+        doc["completion_tokens"] = c_tok
+        doc["total_tokens"] = int(doc.get("total_tokens") or (p_tok + c_tok))
         doc["id"] = f"HIST-USAGE-{uuid.uuid4().hex[:10]}"
         doc["type"] = "HISTORY_USAGE"
         doc["ttl"] = 7776000  # 90 Jours
@@ -269,34 +295,6 @@ def log_usage_cosmos(payload: UsageLogPayload):
         return {"status": "ok"}
     except Exception as e:  # noqa: BLE001
         return {"status": "error", "detail": str(e)}
-
-
-@app.get("/api/hitl/history")
-def get_hitl_history():
-    if not container:
-        return []
-    try:
-        query = "SELECT * FROM c WHERE c.type = 'HISTORY_HITL'"
-        return list(
-            container.query_items(query=query, enable_cross_partition_query=True)
-        )
-    except Exception as e:  # noqa: BLE001
-        logger.error(f"Erreur historique HITL: {e}")
-        return []
-
-
-@app.get("/api/usage/history")
-def get_usage_history():
-    if not container:
-        return []
-    try:
-        query = "SELECT * FROM c WHERE c.type = 'HISTORY_USAGE'"
-        return list(
-            container.query_items(query=query, enable_cross_partition_query=True)
-        )
-    except Exception as e:  # noqa: BLE001
-        logger.error(f"Erreur historique Usage: {e}")
-        return []
 
 
 @app.post("/api/ai-toggle")

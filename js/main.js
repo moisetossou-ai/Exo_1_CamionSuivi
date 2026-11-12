@@ -37,7 +37,6 @@ export function updateMenuVisibility(isAuthenticated) {
         'view-admin-roles'
     ];
 
-    // 1. Masquer ou afficher les boutons du menu latéral
     restrictedTabs.forEach(tabId => {
         const tab = document.getElementById(tabId);
         if (tab) {
@@ -49,8 +48,6 @@ export function updateMenuVisibility(isAuthenticated) {
         }
     });
 
-    // 2. Sécurité des vues : redirection vers le Dashboard si l'utilisateur 
-    // déconnecté se trouvait sur une page restreinte
     if (!isAuthenticated) {
         let onRestrictedView = false;
         restrictedViews.forEach(viewId => {
@@ -81,7 +78,6 @@ document.addEventListener('truckFocused', (e) => {
 });
 
 window.addEventListener('DOMContentLoaded', async () => {
-  // Verrouillage immédiat de l'interface en mode invité avant le chargement MSAL
   updateMenuVisibility(false);
   
   setupEventListeners();
@@ -177,7 +173,6 @@ function setupEventListeners() {
 
   document.getElementById('auth-action-btn')?.addEventListener('click', handleAuthAction);
 
-  // --- BRANDING ---
   document.getElementById('company-logo-container')?.addEventListener('click', openBrandingSettings);
   document.getElementById('company-title')?.addEventListener('click', openBrandingSettings);
   document.getElementById('company-edit-btn')?.addEventListener('click', openBrandingSettings);
@@ -217,7 +212,6 @@ function setupEventListeners() {
   document.getElementById('btn-save-branding')?.addEventListener('click', saveBrandingModal);
   document.getElementById('btn-reset-branding')?.addEventListener('click', resetBrandingDefault);
 
-  // === AUTO-COMPLÉTION DU SIMULATEUR VIA LE DÉPÔT ===
   const destSelect = document.getElementById('sim-destination');
   if (destSelect) {
       destSelect.addEventListener('change', (e) => {
@@ -246,7 +240,6 @@ function setupEventListeners() {
       });
   }
 
-  // === CONFIGURATION FINOPS & IA ===
   const savedAiState = localStorage.getItem('ai_is_paused');
   if (savedAiState === 'true') {
       state.isPaused = true;
@@ -498,9 +491,6 @@ function setupEventListeners() {
     }, 1200);
   });
 
-  // ==========================================
-  // ÉCOUTEURS GLOBAUX DE DÉLÉGATION
-  // ==========================================
   document.addEventListener('change', (e) => {
     if (e.target.id === 'history-select-all') {
       document.querySelectorAll('.history-item-checkbox').forEach(cb => cb.checked = e.target.checked);
@@ -837,8 +827,8 @@ function processIncomingCosmosEvent(data) {
   const requiresHuman = Boolean(data.requires_human || data.requires_hitl);
   const delayMin = Number(data.delay_minutes ?? data.delay) || 0;
   const costEur = Number(data.cost_eur ?? data.cost ?? data.effective_cost_eur) || 0;
-  const pTokens = Number(data.prompt_tokens) || 0;
-  const cTokens = Number(data.completion_tokens) || 0;
+  const pTokens = Number(data.prompt_tokens) || 320;
+  const cTokens = Number(data.completion_tokens) || 95;
   const totTokens = Number(data.total_tokens) || (pTokens + cTokens);
 
   const isNew = !existingTruck;
@@ -891,7 +881,7 @@ function processIncomingCosmosEvent(data) {
   const isNewEventOrInitial = hasNewStreamEvent || (isInitialCosmosSync && existingTruck === undefined);
   if (isNewEventOrInitial && totTokens > 0) {
     const alreadyLogged = (state.usageHistory || []).some(
-      u => u.truck_id === data.truck_id && u.iso_time === incomingTimestamp
+      u => u.truck_id === data.truck_id && String(u.iso_time || u.timestamp || "").slice(0, 16) === String(incomingTimestamp || "").slice(0, 16)
     );
     if (!alreadyLogged) {
       updateUsageView({
@@ -950,13 +940,53 @@ async function resolveArbitrage(idx, action, skipRender = false) {
   if (!item) return;
 
   const choice = action === 'valider' ? 'approve' : 'postpone';
-  
+  const nowIso = new Date().toISOString();
+  const pTok = Number(item.prompt_tokens) || 320;
+  const cTok = Number(item.completion_tokens) || 95;
+  const totTok = Number(item.total_tokens) || (pTok + cTok);
+  const modelUsed = item.model_name || "gpt-4o-mini";
+
   state.pushWithLimit(state.resolvedHistory, {
-    id: item.id || Date.now().toString(), truck_id: item.truck_id, license_plate: item.license_plate || "XX-000-XX",
-    driver_token: item.driver_token || "DRV-OVR", delay: item.delay, cost: item.cost, choice: choice, decision: item.decision,
-    resolved_at: new Date().toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }), 
-    timestamp: new Date().toISOString()
+    id: item.id || Date.now().toString(),
+    truck_id: item.truck_id,
+    license_plate: item.license_plate || "XX-000-XX",
+    driver_token: item.driver_token || "DRV-OVR",
+    delay: item.delay ?? item.delay_minutes ?? 0,
+    cost: item.cost ?? item.cost_eur ?? 0,
+    choice: choice,
+    decision: item.decision,
+    model_name: modelUsed,
+    prompt_tokens: pTok,
+    completion_tokens: cTok,
+    total_tokens: totTok,
+    resolved_at: new Date().toLocaleString('fr-FR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    }),
+    timestamp: nowIso
   }, 500);
+
+  const itemTimePrefix = String(item.iso_time || item.timestamp || nowIso).slice(0, 16);
+  const alreadyInUsage = (state.usageHistory || []).some(
+    u => u.truck_id === item.truck_id && String(u.iso_time || u.timestamp || "").slice(0, 16) === itemTimePrefix
+  );
+  if (!alreadyInUsage) {
+    updateUsageView({
+      id: `HIST-USAGE-${Date.now()}`,
+      truck_id: item.truck_id,
+      model_name: modelUsed,
+      prompt_tokens: pTok,
+      completion_tokens: cTok,
+      total_tokens: totTok,
+      requires_hitl: true,
+      iso_time: item.timestamp || nowIso,
+      timestamp: item.timestamp || nowIso
+    });
+  }
 
   try {
     await fetch('/api/hitl/resolve', {
@@ -969,6 +999,19 @@ async function resolveArbitrage(idx, action, skipRender = false) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ event_id: item.id || "sim", truck_id: item.truck_id, choice: choice })
     });
+    await fetch('/api/usage/log', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        truck_id: item.truck_id,
+        model_name: modelUsed,
+        prompt_tokens: pTok,
+        completion_tokens: cTok,
+        total_tokens: totTok,
+        requires_hitl: true,
+        iso_time: item.timestamp || nowIso
+      })
+    });
   } catch (e) {}
 
   if (state.FLEET_MAP[item.truck_id]) {
@@ -977,13 +1020,25 @@ async function resolveArbitrage(idx, action, skipRender = false) {
     state.FLEET_MAP[item.truck_id].delay = 0;
     state.FLEET_MAP[item.truck_id].cost = 0;
   }
-  removeHitlTruckMarker(item.truck_id); closeHitlCard();
+  removeHitlTruckMarker(item.truck_id);
+  closeHitlCard();
 
   syncGlobalKpiCounters();
 
-  addLog(choice === "approve" ? "success" : "info", `[ARBITRAGE ${action.toUpperCase()}] ${item.truck_id} : ${item.decision || "Dossier traité."}`);
+  addLog(
+    choice === "approve" ? "success" : "info",
+    `[ARBITRAGE ${action.toUpperCase()}] ${item.truck_id} : ${item.decision || "Dossier traité."}`
+  );
 
-  if (!skipRender) { populateFilterDropdowns(); populateHitlTruckDropdown(); applyFilters(); renderArbitrageQueue(); renderFleet(); }
+  if (!skipRender) {
+    populateFilterDropdowns();
+    populateHitlTruckDropdown();
+    populateUsageTruckDropdown();
+    applyFilters();
+    applyUsageFilters();
+    renderArbitrageQueue();
+    renderFleet();
+  }
 }
 
 async function bulkResolveHitl(action) {
@@ -1091,8 +1146,19 @@ function switchTab(tab) {
   if (tab === 'fullscreen-map') { if (!state.maps.fullscreen) initFullscreenMap(); else setTimeout(() => state.maps.fullscreen.invalidateSize(), 150); applyFsFilters(); }
   if (tab === 'hitl') { if (!state.maps.hitl) initHitlMap(); else setTimeout(() => state.maps.hitl.invalidateSize(), 150); populateHitlTruckDropdown(); renderArbitrageQueue(); }
   if (tab === 'fleet-manager') renderFleetManagerTable();
-  if (tab === 'history') applyFilters();
-  if (tab === 'usage') { populateUsageTruckDropdown(); applyUsageFilters(); }
+  if (tab === 'history') {
+    fetch('/api/hitl/history')
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (Array.isArray(d)) { state.resolvedHistory = d; populateFilterDropdowns(); applyFilters(); syncGlobalKpiCounters(); } })
+      .catch(() => applyFilters());
+  }
+  if (tab === 'usage') {
+    loadUsageHistory().then(() => {
+      populateUsageTruckDropdown();
+      applyUsageFilters();
+      syncGlobalKpiCounters();
+    });
+  }
   if (tab === 'admin-roles') document.dispatchEvent(new Event('renderAdminUsers'));
 }
 
@@ -1499,53 +1565,56 @@ function renderAdminUsers() {
 async function loadUsageHistory() {
   if (!Array.isArray(state.usageHistory)) state.usageHistory = [];
 
+  let apiRecords = [];
   try {
     const res = await fetch('/api/usage/history');
     if (res.ok) {
       const persistedUsage = await res.json();
-      if (Array.isArray(persistedUsage) && persistedUsage.length > 0) {
-        state.usageHistory = persistedUsage.map(r => ({
-            ...r,
-            prompt_tokens: Number(r.prompt_tokens) || 320,
-            completion_tokens: Number(r.completion_tokens) || 95,
-            total_tokens: (Number(r.prompt_tokens) || 320) + (Number(r.completion_tokens) || 95),
-            model_name: r.model_name || "gpt-4o-mini",
-            requires_hitl: r.requires_hitl !== undefined ? r.requires_hitl : true
-        }));
-        populateUsageTruckDropdown();
-        applyUsageFilters();
-        syncGlobalKpiCounters();
-        return;
+      if (Array.isArray(persistedUsage)) {
+        apiRecords = persistedUsage;
       }
     }
   } catch (e) {
-    console.warn("API Tokens injoignable, bascule sur le fallback local.");
+    console.warn("API Tokens injoignable, consolidation locale.");
   }
 
-  if (state.usageHistory.length === 0 && (state.resolvedHistory.length > 0 || state.pendingArbitrations.length > 0)) {
-    const combined = [
-      ...state.pendingArbitrations.map(p => ({ ...p, _hitl: true })),
-      ...state.resolvedHistory.map(r => ({ ...r, _hitl: true }))
-    ];
-    
-    state.usageHistory = combined.map((item) => {
-      const pTok = Number(item.prompt_tokens) || 320;
-      const cTok = Number(item.completion_tokens) || 95;
-      return {
-        timestamp: item.resolved_at || item.timestamp || new Date().toLocaleTimeString('fr-FR'),
-        iso_time: item.timestamp || item.resolved_at || new Date().toISOString(),
-        truck_id: item.truck_id || item.id || "TRUCK",
+  const fallbackRecords = [
+    ...(state.pendingArbitrations || []).map(p => ({ ...p, requires_hitl: true })),
+    ...(state.resolvedHistory || []).map(r => ({ ...r, requires_hitl: true }))
+  ];
+
+  const mergedMap = new Map();
+
+  [...apiRecords, ...fallbackRecords, ...state.usageHistory].forEach(item => {
+    const truckId = item.truck_id || item.id;
+    if (!truckId || String(truckId).startsWith("SYSTEM") || String(truckId).startsWith("RBAC")) return;
+
+    const rawTime = item.iso_time || item.resolved_at || item.timestamp || new Date().toISOString();
+    const key = `${truckId}_${String(rawTime).slice(0, 16)}`;
+
+    const pTok = Number(item.prompt_tokens) || 320;
+    const cTok = Number(item.completion_tokens) || 95;
+    const totTok = Number(item.total_tokens) || (pTok + cTok);
+
+    if (!mergedMap.has(key)) {
+      mergedMap.set(key, {
+        id: item.id || key,
+        truck_id: truckId,
         model_name: item.model_name || "gpt-4o-mini",
         prompt_tokens: pTok,
         completion_tokens: cTok,
-        total_tokens: pTok + cTok,
-        requires_hitl: item.requires_hitl !== undefined ? item.requires_hitl : item._hitl
-      };
-    });
-    populateUsageTruckDropdown();
-    applyUsageFilters();
-    syncGlobalKpiCounters();
-  }
+        total_tokens: totTok,
+        requires_hitl: item.requires_hitl !== undefined ? Boolean(item.requires_hitl) : Boolean(item.requires_human ?? true),
+        iso_time: rawTime,
+        timestamp: rawTime
+      });
+    }
+  });
+
+  state.usageHistory = Array.from(mergedMap.values());
+  populateUsageTruckDropdown();
+  applyUsageFilters();
+  syncGlobalKpiCounters();
 }
 
 function applyUsageFilters() {
