@@ -6,8 +6,9 @@ import sys
 import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from typing import Any
 
-from azure.cosmos import CosmosClient, exceptions
+from azure.cosmos import CosmosClient, PartitionKey, exceptions
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -34,34 +35,75 @@ CONTAINER_NAME = os.getenv("COSMOS_CONTAINER", "production_state")
 cosmos_client = None
 container = None
 
-if COSMOS_ENDPOINT and COSMOS_KEY:
+
+def _init_cosmos_container():
+    """Initialise ou crée automatiquement la base et le conteneur Cosmos DB avec TTL activé."""
+    global cosmos_client, container
+    if not (COSMOS_ENDPOINT and COSMOS_KEY):
+        return
+
     try:
         cosmos_client = CosmosClient(COSMOS_ENDPOINT, credential=COSMOS_KEY)
-        db = cosmos_client.get_database_client(DB_NAME)
-        container = db.get_container_client(CONTAINER_NAME)
+        db = cosmos_client.create_database_if_not_exists(id=DB_NAME)
+        container = db.create_container_if_not_exists(
+            id=CONTAINER_NAME,
+            partition_key=PartitionKey(path="/id"),
+            default_ttl=-1,
+        )
         logger.info(f"✅ Connecté à Cosmos DB : {DB_NAME}/{CONTAINER_NAME}")
 
-        # --- INFRASTRUCTURE AS CODE (FULL AUTO) ---
-        # Activation automatique du TTL (Time to Live) sur le conteneur
         container_props = db.read_container(CONTAINER_NAME)
         if container_props.get("defaultTtl") != -1:
             container_props["defaultTtl"] = -1
             db.replace_container(CONTAINER_NAME, container_props)
-            logger.info("⚙️ [FULL AUTO] TTL activé automatiquement sur Cosmos DB (defaultTtl = -1).")
-
+            logger.info(
+                "⚙️ [FULL AUTO] TTL activé automatiquement sur Cosmos DB (defaultTtl = -1)."
+            )
     except exceptions.CosmosHttpResponseError as e:
         logger.error(f"❌ Erreur HTTP Cosmos DB : {e}")
-    except Exception as e:  # noqa: BLE001  # noqa: BLE001
+        try:
+            if cosmos_client is not None:
+                db = cosmos_client.get_database_client(DB_NAME)
+                container = db.get_container_client(CONTAINER_NAME)
+        except Exception as inner_e:  # noqa: BLE001
+            logger.error(f"❌ Repli client Cosmos DB échoué : {inner_e}")
+    except Exception as e:  # noqa: BLE001
         logger.error(f"❌ Erreur inattendue Cosmos DB : {e}")
+
+
+_init_cosmos_container()
+
+
+def _read_item_safe(item_id: str, partition_key_val: str) -> dict[str, Any] | None:
+    """Lit un document Cosmos DB en tolérant une clé de partition sur /id ou /truck_id."""
+    if not container:
+        return None
+    try:
+        return container.read_item(item=item_id, partition_key=partition_key_val)
+    except exceptions.CosmosResourceNotFoundError:
+        query = "SELECT * FROM c WHERE c.id = @id OR c.truck_id = @id"
+        items = list(
+            container.query_items(
+                query=query,
+                parameters=[{"name": "@id", "value": item_id}],
+                enable_cross_partition_query=True,
+            )
+        )
+        return items[0] if items else None
+    except Exception:  # noqa: BLE001
+        return None
+
 
 class HitlResolvePayload(BaseModel):
     event_id: str | None = None
     truck_id: str | None = None
     choice: str
 
+
 class AiTogglePayload(BaseModel):
     enabled: bool
     allowed_priorities: list[int] | None = None
+
 
 class UsageLogPayload(BaseModel):
     truck_id: str
@@ -72,10 +114,14 @@ class UsageLogPayload(BaseModel):
     requires_hitl: bool | None = False
     iso_time: str | None = None
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_state_store()
+    if container is None:
+        _init_cosmos_container()
     yield
+
 
 app = FastAPI(
     title="Tour de Contrôle Logistique - Enterprise Edition", lifespan=lifespan
@@ -94,13 +140,17 @@ app.mount("/js", StaticFiles(directory="js"), name="js")
 
 app.include_router(router)
 
+
 @app.get("/")
 def get_dashboard():
     return FileResponse("index.html")
 
+
 @app.get("/health")
 def health():
-    eventhub_name = os.getenv("FABRIC_CONSUMER_EVENTHUB_NAME") or os.getenv("FABRIC_EVENTSTREAM_NAME")
+    eventhub_name = os.getenv("FABRIC_CONSUMER_EVENTHUB_NAME") or os.getenv(
+        "FABRIC_EVENTSTREAM_NAME"
+    )
     consumer_group = os.getenv("FABRIC_CONSUMER_GROUP", "$Default")
     cosmos_status = "connected" if container else "disconnected"
     return {
@@ -110,8 +160,11 @@ def health():
         "cosmos_db": cosmos_status,
     }
 
+
 @app.get("/api/fleet")
 def get_fleet_state():
+    if not container:
+        _init_cosmos_container()
     if not container:
         raise HTTPException(status_code=500, detail="Cosmos DB non connecté.")
 
@@ -119,14 +172,12 @@ def get_fleet_state():
         # 1. Lecture de l'état actuel de l'IA (pour ne pas écraser le bouton Pause ni les priorités)
         ai_status = True
         allowed = [1, 2, 3]
-        try:
-            hb = container.read_item(item="SYSTEM_HEARTBEAT", partition_key="SYSTEM_HEARTBEAT")
-            ai_status = hb.get("ai_enabled", True)
+        hb = _read_item_safe("SYSTEM_HEARTBEAT", "SYSTEM_HEARTBEAT")
+        if hb:
+            ai_status = bool(hb.get("ai_enabled", True))
             allowed = hb.get("allowed_priorities", [1, 2, 3])
-        except exceptions.CosmosResourceNotFoundError:
-            pass
 
-        # 2. Enregistrement du signal de vie AVEC la clé de partition "truck_id"
+        # 2. Enregistrement du signal de vie compatible avec /id et /truck_id
         container.upsert_item(
             {
                 "id": "SYSTEM_HEARTBEAT",
@@ -142,12 +193,16 @@ def get_fleet_state():
             "c.truck_id != 'undefined' "
             "AND NOT STARTSWITH(c.id, 'RBAC') "
             "AND NOT STARTSWITH(c.id, 'SYSTEM') "
+            "AND NOT STARTSWITH(c.id, 'HIST-') "
             "AND (NOT IS_DEFINED(c.type) OR NOT STARTSWITH(c.type, 'HISTORY'))"
         )
-        items = list(container.query_items(query=query, enable_cross_partition_query=True))
+        items = list(
+            container.query_items(query=query, enable_cross_partition_query=True)
+        )
         return {"status": "success", "count": len(items), "trucks": items}
     except exceptions.CosmosHttpResponseError as e:
         raise HTTPException(status_code=500, detail=str(e)) from e
+
 
 @app.post("/api/fleet/resolve-cosmos")
 def resolve_truck_in_cosmos(payload: HitlResolvePayload):
@@ -155,19 +210,27 @@ def resolve_truck_in_cosmos(payload: HitlResolvePayload):
         return {"status": "ignored"}
 
     try:
-        # 1. Mise à jour de l'état du véhicule
-        doc = container.read_item(item=payload.truck_id, partition_key=payload.truck_id)
+        # 1. Mise à jour complète de l'état du véhicule (acquittement HITL)
+        doc = _read_item_safe(payload.truck_id, payload.truck_id)
+        if not doc:
+            return {"status": "not_found"}
+
         original_delay = doc.get("delay_minutes", 0)
         original_cost = doc.get("cost_eur", 0)
-        
+
+        decision_txt = f"Dossier résolu manuellement ({payload.choice})."
         doc["requires_human"] = False
+        doc["requires_hitl"] = False
+        doc["hitl_resolved"] = True
+        doc["status"] = "NOMINAL"
         doc["delay_minutes"] = 0
         doc["cost_eur"] = 0
+        doc["effective_cost_eur"] = 0
         doc["incident_reason"] = "Arbitrage traité par l'exploitant"
-        decision_txt = f"Dossier résolu manuellement ({payload.choice})."
         doc["decision"] = decision_txt
+        doc["arbitration_summary"] = decision_txt
         container.upsert_item(doc)
-        
+
         # 2. Création de l'enregistrement historique immuable (TTL 90 jours)
         hist_id = f"HIST-HITL-{uuid.uuid4().hex[:10]}"
         hist_doc = {
@@ -182,13 +245,14 @@ def resolve_truck_in_cosmos(payload: HitlResolvePayload):
             "driver_token": doc.get("driver_token", ""),
             "axis": doc.get("axis", ""),
             "resolved_at": datetime.now(UTC).isoformat(),
-            "ttl": 7776000  # 90 Jours
+            "ttl": 7776000,  # 90 Jours
         }
         container.upsert_item(hist_doc)
-        
+
         return {"status": "resolved", "truck_id": payload.truck_id}
     except exceptions.CosmosHttpResponseError:
         return {"status": "not_found"}
+
 
 @app.post("/api/usage/log")
 def log_usage_cosmos(payload: UsageLogPayload):
@@ -206,17 +270,20 @@ def log_usage_cosmos(payload: UsageLogPayload):
     except Exception as e:  # noqa: BLE001
         return {"status": "error", "detail": str(e)}
 
+
 @app.get("/api/hitl/history")
 def get_hitl_history():
     if not container:
         return []
     try:
         query = "SELECT * FROM c WHERE c.type = 'HISTORY_HITL'"
-        items = list(container.query_items(query=query, enable_cross_partition_query=True))
-        return items
+        return list(
+            container.query_items(query=query, enable_cross_partition_query=True)
+        )
     except Exception as e:  # noqa: BLE001
         logger.error(f"Erreur historique HITL: {e}")
         return []
+
 
 @app.get("/api/usage/history")
 def get_usage_history():
@@ -224,8 +291,9 @@ def get_usage_history():
         return []
     try:
         query = "SELECT * FROM c WHERE c.type = 'HISTORY_USAGE'"
-        items = list(container.query_items(query=query, enable_cross_partition_query=True))
-        return items
+        return list(
+            container.query_items(query=query, enable_cross_partition_query=True)
+        )
     except Exception as e:  # noqa: BLE001
         logger.error(f"Erreur historique Usage: {e}")
         return []
@@ -237,14 +305,12 @@ def toggle_ai_analysis(payload: AiTogglePayload):
         return {"status": "disconnected"}
 
     try:
-        # Récupération de l'existant pour ne pas écraser les priorités si le bouton Pause est cliqué seul
-        existing_doc = {}
-        try:
-            existing_doc = container.read_item(item="SYSTEM_HEARTBEAT", partition_key="SYSTEM_HEARTBEAT")
-        except exceptions.CosmosResourceNotFoundError:
-            pass
-
-        allowed = payload.allowed_priorities if payload.allowed_priorities is not None else existing_doc.get("allowed_priorities", [1, 2, 3])
+        existing_doc = _read_item_safe("SYSTEM_HEARTBEAT", "SYSTEM_HEARTBEAT") or {}
+        allowed = (
+            payload.allowed_priorities
+            if payload.allowed_priorities is not None
+            else existing_doc.get("allowed_priorities", [1, 2, 3])
+        )
 
         container.upsert_item(
             {
@@ -255,13 +321,20 @@ def toggle_ai_analysis(payload: AiTogglePayload):
                 "allowed_priorities": allowed,
             }
         )
-        return {"status": "ok", "ai_enabled": payload.enabled, "allowed_priorities": allowed}
+        return {
+            "status": "ok",
+            "ai_enabled": payload.enabled,
+            "allowed_priorities": allowed,
+        }
     except exceptions.CosmosHttpResponseError as e:
         raise HTTPException(status_code=500, detail=str(e)) from e
+
 
 @app.get("/api/auth-config")
 def get_auth_config():
     return {
         "clientId": ENTRA_CLIENT_ID,
-        "authority": f"https://login.microsoftonline.com/{ENTRA_TENANT_ID}" if ENTRA_TENANT_ID else None,
+        "authority": f"https://login.microsoftonline.com/{ENTRA_TENANT_ID}"
+        if ENTRA_TENANT_ID
+        else None,
     }

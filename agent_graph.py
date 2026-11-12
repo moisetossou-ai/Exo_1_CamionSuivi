@@ -10,6 +10,7 @@ GRAPHE MULTI-AGENTS D'ARBITRAGE LOGISTIQUE TEMPS RÉEL ALIMENTÉ PAR FABRIC KQL
 import asyncio
 import json
 import os
+import re
 from contextlib import nullcontext
 from datetime import UTC, datetime
 from typing import Any, TypedDict
@@ -68,39 +69,96 @@ def _node_span(name: str):
 DEPLOYMENT_NAME = (
     os.getenv("AZURE_OPENAI_DEPLOYMENT_NAME")
     or os.getenv("AZURE_OPENAI_DEPLOYMENT")
-    or "gpt-5-mini"
+    or "gpt-4o-mini"
 )
 
+CRITICAL_INCIDENT_KEYWORDS = {
+    "accident",
+    "panne",
+    "crevaison",
+    "température",
+    "frigo",
+    "chaine du froid",
+    "chaîne du froid",
+    "barrage",
+    "manifestation",
+    "grève",
+    "refus",
+    "quai",
+    "douane",
+    "blessé",
+    "incendie",
+    "fuite",
+    "vol",
+    "urgence",
+    "bloqué",
+    "critique",
+}
+
+
+def _has_critical_keyword(text: str) -> bool:
+    lowered = text.lower()
+    return any(kw in lowered for kw in CRITICAL_INCIDENT_KEYWORDS)
+
 
 # =============================================================================
-# INITIALISATION RÉSILIENTE DU MODÈLE DE LANGAGE (AZURE OPENAI / APIM)
+# INITIALISATION RÉSILIENTE DU MODÈLE DE LANGAGE (APIM ZERO-TRUST + FALLBACK FOUNDRY)
 # =============================================================================
-def _init_resilient_llm() -> AzureChatOpenAI | None:
-    endpoint = os.getenv("AZURE_OPENAI_ENDPOINT") or os.getenv("AZURE_APIM_ENDPOINT")
-    api_key = os.getenv("AZURE_OPENAI_API_KEY") or os.getenv(
-        "AZURE_APIM_SUBSCRIPTION_KEY"
-    )
-    api_version = os.getenv("AZURE_OPENAI_API_VERSION", "2024-08-01-preview")
-
-    if not endpoint:
-        print("ℹ️ [LLM INIT] Aucun endpoint configuré. Mode arbitrage local actif.")
+def _build_chat_client(
+    endpoint: str | None, api_key: str | None, api_version: str
+) -> AzureChatOpenAI | None:
+    if not endpoint or not api_key:
+        return None
+    try:
+        return AzureChatOpenAI(
+            azure_endpoint=endpoint,
+            api_key=api_key,
+            azure_deployment=DEPLOYMENT_NAME,
+            api_version=api_version,
+            temperature=1.0,
+            max_retries=2,
+            timeout=25.0,
+            default_headers={"Ocp-Apim-Subscription-Key": api_key},
+        )
+    except Exception as e:  # noqa: BLE001
+        print(f"⚠️ [LLM CLIENT INIT] Échec sur {endpoint} : {e}")
         return None
 
-    if api_key:
-        try:
-            return AzureChatOpenAI(
-                azure_endpoint=endpoint,
-                api_key=api_key,
-                azure_deployment=DEPLOYMENT_NAME,
-                api_version=api_version,
-                temperature=1.0,
-                default_headers={"Ocp-Apim-Subscription-Key": api_key},
-            )
-        except Exception as e:  # noqa: BLE001
-            print(f"⚠️ [LLM INIT KEY ERROR] Repli sur simulation : {e}")
-            return None
 
-    if (
+def _init_resilient_llms() -> list[AzureChatOpenAI]:
+    """
+    Construit la liste ordonnée des clients LLM disponibles :
+    1. Passerelle APIM Zero-Trust (si configurée)
+    2. Endpoint direct Microsoft Foundry AIServices / Azure OpenAI (en secours automatique)
+    3. Authentification Entra ID Managed Identity (si aucune clé n'est fournie)
+    """
+    api_version = os.getenv("AZURE_OPENAI_API_VERSION", "2024-08-01-preview")
+    apim_ep = os.getenv("AZURE_APIM_ENDPOINT")
+    apim_key = os.getenv("AZURE_APIM_SUBSCRIPTION_KEY") or os.getenv(
+        "AZURE_OPENAI_API_KEY"
+    )
+    direct_ep = os.getenv("AZURE_OPENAI_ENDPOINT")
+    direct_key = os.getenv("AZURE_OPENAI_API_KEY") or apim_key
+
+    clients: list[AzureChatOpenAI] = []
+
+    # 1. Client APIM Zero-Trust
+    apim_client = _build_chat_client(apim_ep, apim_key, api_version)
+    if apim_client is not None:
+        clients.append(apim_client)
+
+    # 2. Client direct Foundry AIServices (Fallback haute disponibilité)
+    if direct_ep and direct_ep != apim_ep:
+        direct_client = _build_chat_client(direct_ep, direct_key, api_version)
+        if direct_client is not None:
+            clients.append(direct_client)
+
+    if clients:
+        return clients
+
+    # 3. Fallback Managed Identity / DefaultAzureCredential
+    fallback_ep = direct_ep or apim_ep
+    if fallback_ep and (
         os.getenv("AZURE_CLIENT_ID")
         or os.getenv("USE_DEFAULT_AZURE_CREDENTIAL") == "true"
     ):
@@ -110,22 +168,25 @@ def _init_resilient_llm() -> AzureChatOpenAI | None:
             token_provider = get_bearer_token_provider(
                 DefaultAzureCredential(), "https://cognitiveservices.azure.com/.default"
             )
-            return AzureChatOpenAI(
-                azure_endpoint=endpoint,
-                azure_ad_token_provider=token_provider,
-                azure_deployment=DEPLOYMENT_NAME,
-                api_version=api_version,
-                temperature=1.0,
+            clients.append(
+                AzureChatOpenAI(
+                    azure_endpoint=fallback_ep,
+                    azure_ad_token_provider=token_provider,
+                    azure_deployment=DEPLOYMENT_NAME,
+                    api_version=api_version,
+                    temperature=1.0,
+                )
             )
         except Exception as e:  # noqa: BLE001
             print(f"⚠️ [LLM INIT OIDC ERROR] Managed Identity indisponible : {e}")
-            return None
 
-    print("ℹ️ [LLM INIT] Identifiants cloud absents. Repli sur le moteur local.")
-    return None
+    if not clients:
+        print("ℹ️ [LLM INIT] Aucun client cloud actif. Mode déterministe local activé.")
+    return clients
 
 
-llm = _init_resilient_llm()
+llm_clients = _init_resilient_llms()
+llm = llm_clients[0] if llm_clients else None
 
 
 # =============================================================================
@@ -159,10 +220,13 @@ class LogisticsState(TypedDict):
 # =============================================================================
 def monitor_node(state: LogisticsState) -> dict[str, Any]:
     with _node_span("Node_1_Monitor_FinOps") as span:
-        delay = state.get("delay_minutes", 0)
-        voice = state.get("driver_voice_transcript") or ""
+        delay = int(state.get("delay_minutes") or 0)
+        voice = str(state.get("driver_voice_transcript") or "").strip()
+        incident = str(state.get("incident_reason") or "RAS").strip()
         priority = int(state.get("priority") or 1)
         truck_id = str(state.get("truck_id") or "INCONNU")
+        is_sim = "SIM" in truck_id.upper()
+        has_critical_incident = _has_critical_keyword(f"{incident} {voice}")
 
         if span is not None:
             span.set_attribute("langgraph.node", "monitor")
@@ -170,8 +234,15 @@ def monitor_node(state: LogisticsState) -> dict[str, Any]:
             span.set_attribute("logistics.priority", priority)
             span.set_attribute("logistics.delay_minutes", delay)
             span.set_attribute("logistics.has_voice_alert", bool(voice))
+            span.set_attribute("logistics.has_critical_incident", has_critical_incident)
 
-        if priority < 3 and delay < 15 and not voice:
+        if (
+            priority < 3
+            and delay < 15
+            and not voice
+            and not has_critical_incident
+            and not is_sim
+        ):
             if span is not None:
                 span.set_attribute("finops.short_circuit", True)
                 span.set_attribute("logistics.decision", "MAINTAIN_ROUTE")
@@ -234,10 +305,45 @@ async def router_node(state: LogisticsState) -> dict[str, Any]:
 # =============================================================================
 # 5. AGENT 4 : SUPERVISEUR COGNITIF (ARBITRAGE DÉTERMINISTE + SYNTHÈSE LLM)
 # =============================================================================
+def _extract_summary_and_tokens(response: Any) -> tuple[str, int, int]:
+    """Extrait de façon résiliente le résumé JSON (ou texte brut) et l'usage des tokens."""
+    raw_content = str(getattr(response, "content", "") or "").strip()
+    clean_text = raw_content.replace("```json", "").replace("```", "").strip()
+
+    summary_text = ""
+    json_match = re.search(r"\{.*\}", clean_text, flags=re.DOTALL)
+    if json_match:
+        try:
+            parsed = json.loads(json_match.group(0))
+            summary_text = str(parsed.get("arbitration_summary") or "").strip()
+        except Exception:  # noqa: BLE001
+            summary_text = ""
+
+    if not summary_text:
+        summary_text = clean_text or "Arbitrage validé par le Superviseur IA."
+
+    # Support simultané de usage_metadata (LangChain >= 0.3) et response_metadata
+    usage_meta = getattr(response, "usage_metadata", None) or {}
+    resp_meta = getattr(response, "response_metadata", {}).get("token_usage", {})
+
+    p_tokens = int(
+        usage_meta.get("input_tokens")
+        or resp_meta.get("prompt_tokens")
+        or 350
+    )
+    c_tokens = int(
+        usage_meta.get("output_tokens")
+        or resp_meta.get("completion_tokens")
+        or 80
+    )
+    return summary_text, p_tokens, c_tokens
+
+
 async def supervisor_node(state: LogisticsState) -> dict[str, Any]:
     with _node_span("Node_4_Supervisor_Arbitrage") as span:
         priority = int(state.get("priority") or 1)
-        delay = state.get("delay_minutes", 0)
+        delay = int(state.get("delay_minutes") or 0)
+        incident = str(state.get("incident_reason") or "RAS")
         voice_msg = (
             state.get("driver_voice_transcript") or "Aucun message audio transmis."
         )
@@ -264,7 +370,13 @@ async def supervisor_node(state: LogisticsState) -> dict[str, Any]:
             calculated_cost += overnight_fee
             is_refused = True
 
-        needs_hitl = calculated_cost >= hitl_threshold or is_refused
+        has_critical_kw = _has_critical_keyword(f"{incident} {voice_msg}")
+        needs_hitl = (
+            calculated_cost >= hitl_threshold
+            or is_refused
+            or (priority >= 3 and delay >= 15)
+            or (has_critical_kw and delay >= 30)
+        )
 
         # 2. PROMPT LLM POUR L'ANALYSE QUALITATIVE ET LA SYNTHÈSE
         prompt = f"""Tu es le Superviseur IA d'une Tour de Contrôle Fret.
@@ -272,7 +384,7 @@ Ton rôle est de rédiger un compte-rendu d'arbitrage de 2 à 3 phrases claires.
 
 CONTEXTE DE L'INCIDENT :
 - Véhicule : {state["truck_id"]}
-- Priorité : P{priority} | Retard : +{delay} min | Motif : {state["incident_reason"]}
+- Priorité : P{priority} | Retard : +{delay} min | Motif : {incident}
 - Transcription Radio : "{voice_msg}"
 
 DÉCISION FINANCIÈRE (DÉJÀ CALCULÉE PAR LE MOTEUR DE RÈGLES) :
@@ -289,31 +401,31 @@ Format de réponse JSON strict :
 
         used_model = DEPLOYMENT_NAME
         p_tokens, c_tokens, t_tokens = 0, 0, 0
+        summary_text = ""
 
-        if llm is not None:
-            try:
-                response = await llm.ainvoke(prompt)
-                clean_json = (
-                    response.content.strip()
-                    .replace("```json", "")
-                    .replace("```", "")
-                    .strip()
-                )
-                parsed = json.loads(clean_json)
-                summary_text = parsed.get("arbitration_summary", "Arbitrage validé.")
+        if llm_clients:
+            last_err: Exception | None = None
+            for idx, client in enumerate(llm_clients):
+                try:
+                    response = await client.ainvoke(prompt)
+                    summary_text, p_tokens, c_tokens = _extract_summary_and_tokens(
+                        response
+                    )
+                    t_tokens = p_tokens + c_tokens
+                    last_err = None
+                    break
+                except Exception as e:  # noqa: BLE001
+                    last_err = e
+                    print(
+                        f"⚠️ [SUPERVISOR LLM #{idx + 1}] Échec d'appel ({e}), bascule sur client suivant..."
+                    )
 
-                resp_meta = getattr(response, "response_metadata", {}).get(
-                    "token_usage", {}
-                )
-                p_tokens = int(resp_meta.get("prompt_tokens", 350))
-                c_tokens = int(resp_meta.get("completion_tokens", 80))
-                t_tokens = p_tokens + c_tokens
-
-            except Exception as e:  # noqa: BLE001
-                print(f"⚠️ [SUPERVISOR FALLBACK] Inférence échouée ({e}).")
+            if last_err is not None and not summary_text:
+                print(f"⚠️ [SUPERVISOR FALLBACK] Tous les endpoints LLM ont échoué ({last_err}).")
                 summary_text = (
-                    f"[Secours local] Coût estimé : {calculated_cost}€. "
-                    f"Escalade requise : {needs_hitl}."
+                    f"[Secours local] Incident {incident} (+{delay} min, P{priority}). "
+                    f"Pénalité SLA calculée : {calculated_cost}€. "
+                    f"Validation superviseur HITL : {'Requise' if needs_hitl else 'Non requise'}."
                 )
                 used_model = "Moteur déterministe (Fallback)"
         else:
@@ -337,8 +449,8 @@ Format de réponse JSON strict :
             auditer_decision_agent,
             truck_id=state["truck_id"],
             driver_name=state["driver_token"],
-            delay_minutes=state["delay_minutes"],
-            incident_reason=f"[P{priority}] {state['incident_reason']}",
+            delay_minutes=delay,
+            incident_reason=f"[P{priority}] {incident}",
             prompt_tokens=p_tokens,
             completion_tokens=c_tokens,
             decision_agent=decision,

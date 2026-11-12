@@ -156,10 +156,8 @@ def is_ai_enabled() -> bool:
         hb = container_client.read_item(
             item="SYSTEM_HEARTBEAT", partition_key="SYSTEM_HEARTBEAT"
         )
-        # Actif par défaut sauf si ai_enabled est explicitement False
         _PAUSE_STATE["ai_enabled"] = bool(hb.get("ai_enabled", True))
     except Exception:  # noqa: BLE001
-        # Si SYSTEM_HEARTBEAT n'existe pas encore (404), l'IA reste active !
         _PAUSE_STATE["ai_enabled"] = True
 
     return bool(_PAUSE_STATE["ai_enabled"])
@@ -477,7 +475,7 @@ async def on_event(partition_context, event):
             or "RAS",
             "requires_human": requires_human_val,
             "requires_hitl": requires_human_val,
-            "hitl_resolved": False if requires_human_val else True,
+            "hitl_resolved": not requires_human_val,
             "status": "PENDING_HITL"
             if requires_human_val
             else ("AUTO_RESOLVED" if ai_res else "NOMINAL"),

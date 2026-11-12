@@ -118,6 +118,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   
   await loadRbacUsersFromApi();
   await loadUsageHistory();
+  syncGlobalKpiCounters();
   await initAuth();
 });
 
@@ -245,10 +246,7 @@ function setupEventListeners() {
       });
   }
 
-  
-  
   // === CONFIGURATION FINOPS & IA ===
-  // Restaurer l'état au chargement de la page
   const savedAiState = localStorage.getItem('ai_is_paused');
   if (savedAiState === 'true') {
       state.isPaused = true;
@@ -581,7 +579,6 @@ function setupEventListeners() {
         showNotification(`Simulation de l'interface pour : ${targetId}`, "info");
         switchTab('dashboard'); 
     }
-    
     else if (action === 'stop-simulation') {
         state.userRoles = [...(state.originalRoles || [])];
         state.isSimulating = false;
@@ -751,6 +748,29 @@ function matchDateFilterLocal(dateString, periodVal, customStart, customEnd) {
 // ==========================================
 let isInitialCosmosSync = true;
 
+function syncGlobalKpiCounters() {
+  const navBadge = document.getElementById('nav-hitl-badge');
+  if (navBadge) navBadge.innerText = state.pendingArbitrations.length;
+
+  const humCount = document.getElementById('human-arbitrage-count');
+  if (humCount) humCount.innerText = state.pendingArbitrations.length;
+
+  const autoCount = document.getElementById('auto-resolved-count');
+  if (autoCount) {
+    const autoFromFleet = Object.values(state.FLEET_MAP).filter(
+      t => !t.requires_human && (t.delay > 0 || t.total_tokens > 0)
+    ).length;
+    autoCount.innerText = Math.max(state.resolvedHistory.length, autoFromFleet);
+  }
+
+  const totalTokensSum = (state.usageHistory || []).reduce(
+    (acc, item) => acc + (Number(item.total_tokens) || 0),
+    0
+  );
+  const kpiTot = document.getElementById('kpi-total-tokens');
+  if (kpiTot) kpiTot.innerText = totalTokensSum.toLocaleString('fr-FR');
+}
+
 function connectWebSocket() {
   const st = document.getElementById('ws-status');
   if (st) { 
@@ -763,6 +783,7 @@ function connectWebSocket() {
     fetchFleetData();
   }, 3000);
 }
+
 async function fetchFleetData() {
   if (state.isPaused) return;
   
@@ -782,11 +803,11 @@ async function fetchFleetData() {
         processIncomingCosmosEvent(truckData);
       });
       
-      // Le premier chargement de l'état Cosmos DB est terminé
       isInitialCosmosSync = false;
       
       const totEl = document.getElementById('total-events-count');
       if (totEl) totEl.innerText = data.count;
+      syncGlobalKpiCounters();
     }
   } catch (error) {
     console.error("❌ Erreur de synchronisation Cosmos DB :", error);
@@ -796,7 +817,7 @@ async function fetchFleetData() {
 }
 
 function processIncomingCosmosEvent(data) {
-  if (!data || !data.truck_id || data.truck_id === "undefined" || String(data.truck_id).startsWith("RBAC") || String(data.truck_id).startsWith("SYSTEM")) {
+  if (!data || !data.truck_id || data.truck_id === "undefined" || String(data.truck_id).startsWith("RBAC") || String(data.truck_id).startsWith("SYSTEM") || String(data.id || "").startsWith("HIST-")) {
     return;
   }
 
@@ -813,86 +834,115 @@ function processIncomingCosmosEvent(data) {
     updateThroughputUI(currentRate);
   }
 
+  const requiresHuman = Boolean(data.requires_human || data.requires_hitl);
+  const delayMin = Number(data.delay_minutes ?? data.delay) || 0;
+  const costEur = Number(data.cost_eur ?? data.cost ?? data.effective_cost_eur) || 0;
+  const pTokens = Number(data.prompt_tokens) || 0;
+  const cTokens = Number(data.completion_tokens) || 0;
+  const totTokens = Number(data.total_tokens) || (pTokens + cTokens);
+
   const isNew = !existingTruck;
   const truck = existingTruck || { 
-    id: data.truck_id, license_plate: data.license_plate || "XX-000-XX",
-    driver_token: data.driver_token || "--", axis: data.axis || "Axe inconnu", priority: data.priority || 1, 
-    cargo: data.cargo || "Fret", lat: 49.80, lng: 2.70, status: "ok", origin: "COSMOS_DB" 
+    id: data.truck_id,
+    license_plate: data.license_plate || "XX-000-XX",
+    driver_token: data.driver_token || "--",
+    axis: data.axis || "Axe inconnu",
+    priority: Number(data.priority) || 1, 
+    cargo: data.cargo || data.cargo_type || "Fret",
+    lat: 49.80,
+    lng: 2.70,
+    status: "ok",
+    origin: "FABRIC_STREAM"
   };
   
   if (truck.status === "maintenance") return;
 
   truck.last_event_ts = incomingTimestamp;
   truck.priority = Number(data.priority) || 1; 
-  truck.delay = Number(data.delay_minutes) || 0; 
-  truck.cost = Number(data.cost_eur) || 0;
+  truck.delay = delayMin; 
+  truck.cost = costEur;
+  truck.requires_human = requiresHuman;
+  truck.total_tokens = totTokens;
   truck.license_plate = data.license_plate || truck.license_plate;
   truck.last_update = Date.now();
-  truck.cargo = data.cargo || truck.cargo;
+  truck.cargo = data.cargo || data.cargo_type || truck.cargo;
   truck.axis = data.axis || truck.axis;
+  truck.comment = data.incident_reason || data.incident || truck.comment || "";
+  truck.decision = data.decision || data.arbitration_summary || truck.decision || "";
+  if (!truck.origin || truck.origin === "COSMOS_DB") truck.origin = "FABRIC_STREAM";
   
-  if (data.requires_human) truck.status = "critical";
-  else truck.status = "ok";
+  truck.status = requiresHuman ? "critical" : "ok";
 
   if (data.latitude && data.longitude) {
-    truck.lat = Number(data.latitude); truck.lng = Number(data.longitude);
+    truck.lat = Number(data.latitude);
+    truck.lng = Number(data.longitude);
   } else if (isNew) {
     const baseCenter = state.CORRIDOR_CENTERS[truck.axis] || [49.80, 2.70];
-    truck.lat = baseCenter[0] + (Math.random() - 0.5) * 0.6; truck.lng = baseCenter[1] + (Math.random() - 0.5) * 0.6;
+    truck.lat = baseCenter[0] + (Math.random() - 0.5) * 0.6;
+    truck.lng = baseCenter[1] + (Math.random() - 0.5) * 0.6;
   }
 
   state.FLEET_MAP[data.truck_id] = truck;
   if (isNew) { populateCargoFilterDropdown(); populateFullscreenSelect(); }
 
-  updateTruckMarker(truck); updateFullscreenTruckMarker(truck); 
+  updateTruckMarker(truck);
+  updateFullscreenTruckMarker(truck); 
   
-  // NOUVEAU : Historisation native des requêtes IA LangGraph sans écraser le tableau
   const isNewEventOrInitial = hasNewStreamEvent || (isInitialCosmosSync && existingTruck === undefined);
-  if (isNewEventOrInitial && (data.prompt_tokens > 0 || data.completion_tokens > 0)) {
+  if (isNewEventOrInitial && totTokens > 0) {
+    const alreadyLogged = (state.usageHistory || []).some(
+      u => u.truck_id === data.truck_id && u.iso_time === incomingTimestamp
+    );
+    if (!alreadyLogged) {
       updateUsageView({
-          iso_time: incomingTimestamp || new Date().toISOString(),
-          timestamp: incomingTimestamp || new Date().toISOString(),
-          truck_id: data.truck_id,
-          model_name: data.model_name || "gpt-4o-mini",
-          prompt_tokens: Number(data.prompt_tokens) || 0,
-          completion_tokens: Number(data.completion_tokens) || 0,
-          total_tokens: (Number(data.prompt_tokens) || 0) + (Number(data.completion_tokens) || 0),
-          requires_hitl: data.requires_human
+        iso_time: incomingTimestamp || new Date().toISOString(),
+        timestamp: incomingTimestamp || new Date().toISOString(),
+        truck_id: data.truck_id,
+        model_name: data.model_name || "gpt-4o-mini",
+        prompt_tokens: pTokens,
+        completion_tokens: cTokens,
+        total_tokens: totTokens,
+        requires_hitl: requiresHuman
       });
+    }
   }
   
   const activeView = document.querySelector('.nav-tab-btn.bg-cyan-600')?.dataset.target;
   if (activeView === 'dashboard') renderFleet();
   if (activeView === 'fleet-manager') renderFleetManagerTable();
   
-  if (data.requires_human) {
+  if (requiresHuman) {
     if (!data.timestamp) data.timestamp = new Date().toISOString();
-    
-    data.delay = data.delay_minutes;
-    data.cost = data.cost_eur;
-    data.incident = data.incident_reason;
+    data.delay = delayMin;
+    data.delay_minutes = delayMin;
+    data.cost = costEur;
+    data.cost_eur = costEur;
+    data.incident = data.incident_reason || data.incident || "Incident critique";
+    data.decision = data.decision || data.arbitration_summary || "Escalade HITL requise.";
     
     const existingIdx = state.pendingArbitrations.findIndex(p => p.truck_id === data.truck_id);
     if (existingIdx !== -1) {
-        state.pendingArbitrations[existingIdx] = data;
+      state.pendingArbitrations[existingIdx] = data;
     } else {
-        state.pushWithLimit(state.pendingArbitrations, data, 500); 
-        addLog("warn", `[ESCALADE] ${truck.id} [${truck.license_plate}] (P${truck.priority}) : ${data.decision || "Intervention requise."}`);
+      state.pushWithLimit(state.pendingArbitrations, data, 500); 
+      addLog("warn", `[ESCALADE HITL] ${truck.id} [${truck.license_plate}] (P${truck.priority}, +${delayMin}m) : ${data.decision}`);
+      renderActiveEventCard(data);
     }
     
     populateHitlTruckDropdown(); 
-    if (activeView === 'hitl') renderArbitrageQueue(); 
+    renderArbitrageQueue(); 
     updateHitlTruckMarker(data);
   } else {
-    // Si l'IA a résolu le problème ou qu'il ne requiert plus d'humain, on le retire de la file dynamiquement
     const existingIdx = state.pendingArbitrations.findIndex(p => p.truck_id === data.truck_id);
     if (existingIdx !== -1) {
-        state.pendingArbitrations.splice(existingIdx, 1);
-        populateHitlTruckDropdown();
-        if (activeView === 'hitl') renderArbitrageQueue();
-        removeHitlTruckMarker(truck.id);
+      state.pendingArbitrations.splice(existingIdx, 1);
+      populateHitlTruckDropdown();
+      renderArbitrageQueue();
+      removeHitlTruckMarker(truck.id);
     }
   }
+
+  syncGlobalKpiCounters();
 }
 
 async function resolveArbitrage(idx, action, skipRender = false) {
@@ -921,11 +971,15 @@ async function resolveArbitrage(idx, action, skipRender = false) {
     });
   } catch (e) {}
 
-  if (state.FLEET_MAP[item.truck_id]) state.FLEET_MAP[item.truck_id].status = "ok";
+  if (state.FLEET_MAP[item.truck_id]) {
+    state.FLEET_MAP[item.truck_id].status = "ok";
+    state.FLEET_MAP[item.truck_id].requires_human = false;
+    state.FLEET_MAP[item.truck_id].delay = 0;
+    state.FLEET_MAP[item.truck_id].cost = 0;
+  }
   removeHitlTruckMarker(item.truck_id); closeHitlCard();
 
-  const elHitl = document.getElementById('human-arbitrage-count'); if (elHitl) elHitl.innerText = state.pendingArbitrations.length;
-  const elAuto = document.getElementById('auto-resolved-count'); if (elAuto) elAuto.innerText = parseInt(elAuto.innerText, 10) + 1;
+  syncGlobalKpiCounters();
 
   addLog(choice === "approve" ? "success" : "info", `[ARBITRAGE ${action.toUpperCase()}] ${item.truck_id} : ${item.decision || "Dossier traité."}`);
 
@@ -966,7 +1020,7 @@ function rebuildFleetFromHistory() {
         id: item.truck_id, license_plate: item.license_plate || "XX-HIST-XX", driver_token: item.driver_token || "DRV-STREAM",
         axis: item.axis || "Axe inconnu", priority: Number(item.priority) || 3, cargo: item.cargo_type || "Fret",
         lat: item.latitude, lng: item.longitude, delay: Number(item.delay) || 0, cost: Number(item.cost) || 0,
-        status: "critical", origin: "FABRIC_STREAM", comment: item.incident || "", last_update: Date.now()
+        status: "critical", requires_human: true, origin: "FABRIC_STREAM", comment: item.incident || "", last_update: Date.now()
       };
     }
     const timeStr = formatDisplayDateTime(item.timestamp).split(' ')[1];
@@ -982,7 +1036,7 @@ function rebuildFleetFromHistory() {
       state.FLEET_MAP[item.truck_id] = {
         id: item.truck_id, license_plate: item.license_plate || "XX-HIST-XX", driver_token: item.driver_token || "DRV-HIST",
         axis: item.axis || "Axe historique", priority: Number(item.priority) || 1, cargo: item.cargo_type || "Fret Historique",
-        lat: lat, lng: lng, delay: Number(item.delay) || 0, cost: 0, status: "ok", origin: "FABRIC_STREAM",
+        lat: lat, lng: lng, delay: Number(item.delay) || 0, cost: 0, status: "ok", requires_human: false, origin: "FABRIC_STREAM",
         comment: "", last_update: parseEventDate(item.timestamp || item.resolved_at).getTime() || (Date.now() - 100000)
       };
     }
@@ -1000,17 +1054,13 @@ function rebuildFleetFromHistory() {
   });
   
   renderFleet(); renderFleetManagerTable(); renderArbitrageQueue(); applyFilters();
-
-  state.stats.total = state.pendingArbitrations.length + state.resolvedHistory.length;
-  const elTotal = document.getElementById('total-events-count'); if (elTotal) elTotal.innerText = state.stats.total;
-  const elAuto = document.getElementById('auto-resolved-count'); if (elAuto) elAuto.innerText = state.resolvedHistory.length;
+  syncGlobalKpiCounters();
 }
 
 // ==========================================
 // 6. GESTION DES VUES ET FILTRES (Moteur de rendu UI)
 // ==========================================
 function switchTab(tab) {
-  // Vérification de sécurité des vues (URL directe ou manipulation DOM)
   const restrictedTabsList = ['hitl', 'history', 'fleet-manager', 'rules', 'usage', 'admin-roles'];
   if (!state.isAuthenticated && restrictedTabsList.includes(tab)) {
       return showNotification("Accès refusé : Veuillez vous connecter avec Entra ID.", "error");
@@ -1152,10 +1202,7 @@ function renderArbitrageQueue() {
   const costEl = document.getElementById('hitl-total-cost');
   const countEl = document.getElementById('hitl-filtered-count');
   
-  const navBadge = document.getElementById('nav-hitl-badge');
-  if (navBadge) navBadge.innerText = state.pendingArbitrations.length;
-  const humCount = document.getElementById('human-arbitrage-count');
-  if (humCount) humCount.innerText = state.pendingArbitrations.length;
+  syncGlobalKpiCounters();
   if (!container) return;
 
   if (state.pendingArbitrations.length === 0) {
@@ -1173,8 +1220,6 @@ function renderArbitrageQueue() {
   const fStart = document.getElementById('hitl-filter-date-start')?.value || "";
   const fEnd = document.getElementById('hitl-filter-date-end')?.value || "";
   const fTime = document.getElementById('hitl-filter-time')?.value || "ALL";
-  const fTimeStart = document.getElementById('hitl-filter-time-start')?.value || "";
-  const fTimeEnd = document.getElementById('hitl-filter-time-end')?.value || "";
 
   const matchedEntries = [];
 
@@ -1209,7 +1254,7 @@ function renderArbitrageQueue() {
     const a = entryA.item; const b = entryB.item; let valA, valB;
     if (state.sortParams.hitl.col === 'date') { valA = parseEventDate(a.timestamp || a.created_at || a.iso_time).getTime() || (state.pendingArbitrations.length - entryA.originalIdx); valB = parseEventDate(b.timestamp || b.created_at || b.iso_time).getTime() || (state.pendingArbitrations.length - entryB.originalIdx); } 
     else if (state.sortParams.hitl.col === 'delay') { valA = Number(a.delay || a.delay_minutes) || 0; valB = Number(b.delay || b.delay_minutes) || 0; } 
-    else if (state.sortParams.hitl.col === 'cost') { valA = Number(a.cost) || 0; valB = Number(b.cost) || 0; }
+    else if (state.sortParams.hitl.col === 'cost') { valA = Number(a.cost || a.cost_eur) || 0; valB = Number(b.cost || b.cost_eur) || 0; }
     else if (state.sortParams.hitl.col === 'priority') { valA = Number(a.priority) || 0; valB = Number(b.priority) || 0; }
     else if (state.sortParams.hitl.col === 'truck') { valA = (a.truck_id || "").toLowerCase(); valB = (b.truck_id || "").toLowerCase(); }
     
@@ -1220,7 +1265,8 @@ function renderArbitrageQueue() {
 
   let totalCost = 0;
   const htmlOutput = matchedEntries.map(({ item, originalIdx }) => {
-    totalCost += Number(item.cost) || 0;
+    const itemCost = Number(item.cost ?? item.cost_eur) || 0;
+    totalCost += itemCost;
     let prioLabel = item.priority == 3 ? '<span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold">P3</span>' : (item.priority == 2 ? '<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-bold">P2</span>' : '<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 font-bold">P1</span>');
     const displayDate = formatDisplayDateTime(item.timestamp || item.created_at || item.iso_time);
     const delayMin = Number(item.delay || item.delay_minutes) || 0;
@@ -1235,7 +1281,7 @@ function renderArbitrageQueue() {
             ${delayMin > 0 ? `<span class="mono text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-bold">+${delayMin} min</span>` : ''}
           </div>
           <div class="text-right shrink-0">
-            <span class="text-rose-600 font-mono font-bold text-sm block">${item.cost || 0} €</span>
+            <span class="text-rose-600 font-mono font-bold text-sm block">${itemCost} €</span>
             <span class="text-[10px] font-mono text-slate-400 block"><i class="fa-regular fa-clock mr-1"></i>${displayDate}</span>
           </div>
         </div>
@@ -1262,8 +1308,6 @@ function applyFilters() {
   const fEnd = document.getElementById('filter-date-end')?.value || "";
   const fSearch = (document.getElementById('filter-search-text')?.value || "").toLowerCase().trim();
   const fTime = document.getElementById('filter-time')?.value || "ALL";
-  const fTimeStart = document.getElementById('filter-time-start')?.value || "";
-  const fTimeEnd = document.getElementById('filter-time-end')?.value || "";
   const limitVal = document.getElementById('history-limit-filter')?.value || "100";
 
   let filtered = state.resolvedHistory.filter(r => {
@@ -1325,11 +1369,11 @@ function applyFilters() {
     delayText = `${h}h ${m > 0 ? m + 'm' : ''}`.trim();
   }
 
-  document.getElementById('kpi-total-delay').innerText = delayText;
-  document.getElementById('kpi-total-cost-approved').innerText = totalCostApproved.toLocaleString('fr-FR') + " €";
-  document.getElementById('kpi-total-cost-saved').innerText = totalCostSaved.toLocaleString('fr-FR') + " €";
-  document.getElementById('kpi-filtered-count').innerText = filtered.length + " / " + state.resolvedHistory.length;
-  document.getElementById('nav-history-badge').innerText = state.resolvedHistory.length;
+  const elDelayTot = document.getElementById('kpi-total-delay'); if (elDelayTot) elDelayTot.innerText = delayText;
+  const elCostApp = document.getElementById('kpi-total-cost-approved'); if (elCostApp) elCostApp.innerText = totalCostApproved.toLocaleString('fr-FR') + " €";
+  const elCostSav = document.getElementById('kpi-total-cost-saved'); if (elCostSav) elCostSav.innerText = totalCostSaved.toLocaleString('fr-FR') + " €";
+  const elFiltCnt = document.getElementById('kpi-filtered-count'); if (elFiltCnt) elFiltCnt.innerText = filtered.length + " / " + state.resolvedHistory.length;
+  const elNavHist = document.getElementById('nav-history-badge'); if (elNavHist) elNavHist.innerText = state.resolvedHistory.length;
 
   const tbody = document.getElementById('history-table-body');
   if (!tbody) return;
@@ -1465,11 +1509,12 @@ async function loadUsageHistory() {
             prompt_tokens: Number(r.prompt_tokens) || 320,
             completion_tokens: Number(r.completion_tokens) || 95,
             total_tokens: (Number(r.prompt_tokens) || 320) + (Number(r.completion_tokens) || 95),
-            model_name: r.model_name || "gpt-5-mini",
+            model_name: r.model_name || "gpt-4o-mini",
             requires_hitl: r.requires_hitl !== undefined ? r.requires_hitl : true
         }));
         populateUsageTruckDropdown();
         applyUsageFilters();
+        syncGlobalKpiCounters();
         return;
       }
     }
@@ -1483,14 +1528,14 @@ async function loadUsageHistory() {
       ...state.resolvedHistory.map(r => ({ ...r, _hitl: true }))
     ];
     
-    state.usageHistory = combined.map((item, index) => {
+    state.usageHistory = combined.map((item) => {
       const pTok = Number(item.prompt_tokens) || 320;
       const cTok = Number(item.completion_tokens) || 95;
       return {
         timestamp: item.resolved_at || item.timestamp || new Date().toLocaleTimeString('fr-FR'),
         iso_time: item.timestamp || item.resolved_at || new Date().toISOString(),
         truck_id: item.truck_id || item.id || "TRUCK",
-        model_name: item.model_name || "gpt-5-mini",
+        model_name: item.model_name || "gpt-4o-mini",
         prompt_tokens: pTok,
         completion_tokens: cTok,
         total_tokens: pTok + cTok,
@@ -1499,6 +1544,7 @@ async function loadUsageHistory() {
     });
     populateUsageTruckDropdown();
     applyUsageFilters();
+    syncGlobalKpiCounters();
   }
 }
 
@@ -1507,8 +1553,6 @@ function applyUsageFilters() {
   const fStart = document.getElementById('usage-filter-date-start')?.value || "";
   const fEnd = document.getElementById('usage-filter-date-end')?.value || "";
   const fTime = document.getElementById('usage-filter-time')?.value || "ALL";
-  const fTimeStart = document.getElementById('usage-filter-time-start')?.value || "";
-  const fTimeEnd = document.getElementById('usage-filter-time-end')?.value || "";
   const fTruck = document.getElementById('usage-filter-truck')?.value || "ALL";
   const fStatus = document.getElementById('usage-filter-status')?.value || "ALL";
   const fSearch = (document.getElementById('usage-filter-search')?.value || "").toLowerCase().trim();
@@ -1593,11 +1637,8 @@ function updateUsageView(entry) {
     
     state.pushWithLimit(state.usageHistory, entry, 500);
     populateUsageTruckDropdown();
-    
-    const activeView = document.querySelector('.nav-tab-btn.bg-cyan-600')?.dataset.target;
-    if (activeView === 'usage') {
-        applyUsageFilters();
-    }
+    applyUsageFilters();
+    syncGlobalKpiCounters();
   }
 }
 
@@ -1718,7 +1759,7 @@ function initSpeechRecognition() {
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SpeechRecognition) return;
   state.recognition = new SpeechRecognition(); state.recognition.lang = 'fr-FR'; state.recognition.continuous = true; state.recognition.interimResults = true;
   state.recognition.onresult = function(event) { let transcript = ""; for (let i = event.resultIndex; i < event.results.length; ++i) { transcript += event.results[i][0].transcript; } const voiceInput = document.getElementById('sim-voice-text'); if (voiceInput) voiceInput.value = transcript; };
-  state.recognition.onerror = function(event) { stopRecording(); };
+  state.recognition.onerror = function() { stopRecording(); };
   state.recognition.onend = function() { if (state.isRecording) stopRecording(); };
 }
 
@@ -1747,6 +1788,7 @@ function stopRecording() {
   if (text) text.innerText = "Activer le micro et parler";
   if (status) { status.innerText = "Micro en veille"; status.className = "mono text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200"; }
 }
+
 async function sendCustomTruckEvent(event) {
   if (event && event.preventDefault) event.preventDefault();
   const btn = document.getElementById('sim-send-btn');
@@ -1757,6 +1799,9 @@ async function sendCustomTruckEvent(event) {
 
   const incidentText = document.getElementById('sim-incident')?.value || "Incident";
   const voiceText = document.getElementById('sim-voice-text')?.value || incidentText;
+  const rawCoords = (document.getElementById('sim-gps-coords')?.value || "48.8566,2.3522").split(',');
+  const latVal = parseFloat(rawCoords[0]) || 48.8566;
+  const lngVal = parseFloat(rawCoords[1]) || 2.3522;
 
   const payload = {
     truck_id: document.getElementById('sim-truck-id')?.value || "MON-CAMION",
@@ -1771,7 +1816,9 @@ async function sendCustomTruckEvent(event) {
     incident_reason: incidentText,
     driver_voice_transcript: voiceText,
     warehouse_text_note: document.getElementById('sim-warehouse-note')?.value || "",
-    current_gps_coords: document.getElementById('sim-gps-coords')?.value || "48.8566,2.3522",
+    current_gps_coords: `${latVal},${lngVal}`,
+    latitude: latVal,
+    longitude: lngVal,
   };
 
   try {
@@ -1812,8 +1859,23 @@ async function sendCustomTruckEvent(event) {
     });
 
     if (res.ok) {
+      const respData = await res.json();
       addLog("info", `[SIMULATION] Signal certifié émis pour ${payload.truck_id}`);
+      if (respData.arbitration) {
+        processIncomingCosmosEvent({
+          ...payload,
+          ...respData.arbitration,
+          requires_human: respData.arbitration.requires_hitl || respData.arbitration.requires_human,
+          cost_eur: respData.arbitration.cost || respData.arbitration.cost_eur || 0,
+        });
+        renderActiveEventCard({
+          ...payload,
+          ...respData.arbitration,
+        });
+      }
+      await fetchFleetData();
       switchTab('dashboard');
+      showNotification(`Arbitrage IA terminé pour ${payload.truck_id}`, "success");
     } else {
       const errorJson = await res.json().catch(() => ({}));
       alert(`Rejet de sécurité (${res.status}) : ${errorJson.detail || "Action non autorisée"}`);
@@ -1903,8 +1965,8 @@ function populateFleetAxisDropdown() {
 }
 
 function getPriorityBadge(p) {
-  if (p === 3) return '<span class="mono text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700">P3 SENSIBLE</span>';
-  if (p === 2) return '<span class="mono text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-700">P2 PRIORITAIRE</span>';
+  if (Number(p) === 3) return '<span class="mono text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700">P3 SENSIBLE</span>';
+  if (Number(p) === 2) return '<span class="mono text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-700">P2 PRIORITAIRE</span>';
   return '<span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600">P1 STANDARD</span>';
 }
 
@@ -1913,17 +1975,17 @@ function renderActiveEventCard(data) {
   if (!cardContainer) return;
   const truckId = data.truck_id || data.id;
   const truck = state.FLEET_MAP[truckId] || {};
-  const isCritical = data.requires_hitl || truck.status === "critical";
-  const priority = data.priority || truck.priority || 1;
-  const delay = data.delay || truck.delay || 0;
-  const cost = data.cost || truck.cost || 0;
+  const isCritical = Boolean(data.requires_hitl || data.requires_human || truck.status === "critical");
+  const priority = Number(data.priority || truck.priority) || 1;
+  const delay = Number(data.delay ?? data.delay_minutes ?? truck.delay) || 0;
+  const cost = Number(data.cost ?? data.cost_eur ?? truck.cost) || 0;
   const licensePlate = data.license_plate || truck.license_plate || "XX-000-XX";
   const driverToken = data.driver_token || truck.driver_token || "--";
   const incident = data.incident || data.incident_reason || truck.comment || "Trafic suivi manuellement";
   const axis = data.axis || truck.axis || "--";
-  const cargo = data.cargo_type || truck.cargo || "--";
+  const cargo = data.cargo_type || data.cargo || truck.cargo || "--";
   const eta = data.eta_calculated || data.delayed_eta || "--:--";
-  const decision = data.decision || (isCritical ? "Arbitrage requis par l'exploitant." : null);
+  const decision = data.decision || data.arbitration_summary || truck.decision || (isCritical ? "Arbitrage requis par l'exploitant." : null);
 
   const badge = delay > 0 ? `<span class="mono px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold">+${delay} min de retard</span>` : `<span class="mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">Trafic nominal</span>`;
   cardContainer.className = isCritical ? "p-4 rounded-xl border text-xs text-slate-800 transition-all border-amber-400 bg-amber-50/85 shadow-md ring-2 ring-amber-300" : "p-4 rounded-xl border text-xs text-slate-700 transition-all border-slate-200 bg-white shadow-sm";
@@ -1968,14 +2030,12 @@ function exportTableToCSV(tbodyId, filename) {
     if (cols.length === 1 && cols[0].colSpan > 1) continue; 
     const limit = tbodyId === 'fleet-manager-table-body' ? cols.length - 1 : cols.length;
     for (let j = 0; j < limit; j++) {
-      // CORRECTION ICI : Ajout strict des anti-slash \r et \n
       let data = cols[j].innerText.replace(/(\r\n|\n|\r)/gm, " ").replace(/"/g, '""');
       row.push('"' + data.trim() + '"');
     }
     csv.push(row.join(";"));
   }
   
-  // CORRECTION ICI : Ajout strict des anti-slash devant uFEFF et n
   const csvFile = new Blob(["\uFEFF" + csv.join("\n")], {type: "text/csv;charset=utf-8;"});
   const downloadLink = document.createElement("a"); 
   downloadLink.download = filename; 
@@ -1992,18 +2052,19 @@ function syncFleetCounters() {
   if (navFleet) navFleet.innerText = active.length;
   const badgeStatic = document.getElementById('badge-count-static');
   if (badgeStatic) badgeStatic.innerText = `Statique : ${active.filter(t => t.origin === "STATIC").length}`;
+  const streamCount = active.filter(t => t.origin === "FABRIC_STREAM" || t.origin === "COSMOS_DB").length;
   const badgeFabric = document.getElementById('badge-count-fabric');
-  if (badgeFabric) badgeFabric.innerText = `Fabric : ${active.filter(t => t.origin === "FABRIC_STREAM").length}`;
+  if (badgeFabric) badgeFabric.innerText = `Fabric : ${streamCount}`;
   const kpiP3 = document.getElementById('kpi-p3-count');
-  if (kpiP3) kpiP3.innerText = `${active.filter(t => t.priority === 3).length} P3`;
+  if (kpiP3) kpiP3.innerText = `${active.filter(t => Number(t.priority) === 3).length} P3`;
   const kpiStream = document.getElementById('kpi-stream-count');
-  if (kpiStream) kpiStream.innerText = `${active.filter(t => t.origin === "FABRIC_STREAM").length} Stream`;
+  if (kpiStream) kpiStream.innerText = `${streamCount} Stream`;
 }
 
 function addLog(type, msg, customTime = null) {
   const el = document.getElementById('logs-container'); if (!el) return;
   const time = customTime || new Date().toLocaleTimeString('fr-FR');
-  const safeMsg = msg.replace(/'/g, "\'").replace(/"/g, '&quot;');
+  const safeMsg = msg.replace(/'/g, "\\'").replace(/"/g, '&quot;');
   const logDiv = document.createElement('div'); logDiv.className = "p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] space-y-1 transition-all";
   logDiv.innerHTML = `<div class="flex justify-between items-center font-mono text-[9px] text-slate-400"><span>${time}</span><button data-action="speak-text" data-text="${safeMsg}" class="text-slate-400 hover:text-cyan-600 cursor-pointer p-1"><i class="fa-solid fa-volume-high text-xs pointer-events-none"></i></button></div><div class="text-slate-700 leading-relaxed">${msg}</div>`;
   el.prepend(logDiv);
@@ -2094,7 +2155,7 @@ function exportSelectedToCSV(mode) {
     
     const date = formatDisplayDateTime(item.timestamp || item.resolved_at || item.iso_time);
     const delay = item.delay || item.delay_minutes || 0;
-    const cost = item.cost || 0;
+    const cost = item.cost || item.cost_eur || 0;
     const decision = (item.decision || "N/A").replace(/"/g, '""'); 
     
     csv += `"${item.id || item.truck_id}";"${date}";"${item.truck_id}";"${item.driver_token}";"${item.priority}";"${delay}";"${cost}";"${decision}"\n`;
@@ -2111,5 +2172,4 @@ function exportSelectedToCSV(mode) {
   URL.revokeObjectURL(url);
   
   showNotification(`Export généré : ${checkboxes.length} dossier(s)`, "success");
-  
 }
