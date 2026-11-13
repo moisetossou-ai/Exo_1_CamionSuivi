@@ -965,23 +965,42 @@ function processIncomingCosmosEvent(data) {
   syncGlobalKpiCounters();
 }
 
+function computeEstimatedArrivalIso(item, baseIso, delayMinutes) {
+  if (item.projected_eta) return item.projected_eta;
+  const baseDt = parseEventDate(baseIso);
+  const validBase = !isNaN(baseDt.getTime()) ? baseDt : new Date();
+  const computedDt = new Date(validBase.getTime() + (120 + (Number(delayMinutes) || 0)) * 60000);
+  const rawEta = item.eta_calculated || item.delayed_eta || item.eta;
+  if (rawEta && /^\d{1,2}[:h]\d{2}$/.test(String(rawEta).trim())) {
+    const [hh, mm] = String(rawEta).trim().replace('h', ':').split(':').map(Number);
+    computedDt.setHours(hh, mm, 0, 0);
+    if (computedDt.getTime() < validBase.getTime()) computedDt.setDate(computedDt.getDate() + 1);
+  }
+  return computedDt.toISOString();
+}
+
 async function resolveArbitrage(idx, action, skipRender = false) {
   const item = state.pendingArbitrations.splice(idx, 1)[0];
   if (!item) return;
 
   const choice = action === 'valider' ? 'approve' : 'postpone';
   const nowIso = new Date().toISOString();
+  const alertIso = item.alert_timestamp || item.timestamp || item.created_at || item.iso_time || nowIso;
+  const delayVal = Number(item.delay ?? item.delay_minutes ?? 0);
   const pTok = Number(item.prompt_tokens) || 320;
   const cTok = Number(item.completion_tokens) || 95;
   const totTok = Number(item.total_tokens) || (pTok + cTok);
   const modelUsed = item.model_name || "gpt-4o-mini";
+
+  const rawEtaStr = item.eta_calculated || item.delayed_eta || item.eta || (item.projected_eta ? item.projected_eta.slice(11, 16) : "");
+  const estimatedArrivalIso = computeEstimatedArrivalIso(item, alertIso, delayVal);
 
   state.pushWithLimit(state.resolvedHistory, {
     id: item.id || Date.now().toString(),
     truck_id: item.truck_id,
     license_plate: item.license_plate || "XX-000-XX",
     driver_token: item.driver_token || "DRV-OVR",
-    delay: item.delay ?? item.delay_minutes ?? 0,
+    delay: delayVal,
     cost: item.cost ?? item.cost_eur ?? 0,
     choice: choice,
     decision: item.decision,
@@ -989,6 +1008,9 @@ async function resolveArbitrage(idx, action, skipRender = false) {
     prompt_tokens: pTok,
     completion_tokens: cTok,
     total_tokens: totTok,
+    alert_timestamp: alertIso,
+    eta_calculated: rawEtaStr,
+    projected_eta: estimatedArrivalIso,
     resolved_at: new Date().toLocaleString('fr-FR', {
       day: '2-digit',
       month: '2-digit',
@@ -1000,7 +1022,7 @@ async function resolveArbitrage(idx, action, skipRender = false) {
     timestamp: nowIso
   }, 500);
 
-  const itemTimePrefix = String(item.iso_time || item.timestamp || nowIso).slice(0, 16);
+  const itemTimePrefix = String(alertIso).slice(0, 16);
   const alreadyInUsage = (state.usageHistory || []).some(
     u => u.truck_id === item.truck_id && String(u.iso_time || u.timestamp || "").slice(0, 16) === itemTimePrefix
   );
@@ -1013,8 +1035,8 @@ async function resolveArbitrage(idx, action, skipRender = false) {
       completion_tokens: cTok,
       total_tokens: totTok,
       requires_hitl: true,
-      iso_time: item.timestamp || nowIso,
-      timestamp: item.timestamp || nowIso
+      iso_time: alertIso,
+      timestamp: alertIso
     });
   }
 
@@ -1039,7 +1061,7 @@ async function resolveArbitrage(idx, action, skipRender = false) {
         completion_tokens: cTok,
         total_tokens: totTok,
         requires_hitl: true,
-        iso_time: item.timestamp || nowIso
+        iso_time: alertIso
       })
     });
   } catch (e) {}
@@ -1588,7 +1610,7 @@ function applyFilters() {
   const tbody = document.getElementById('history-table-body');
   if (!tbody) return;
 
-  if (filtered.length === 0) { tbody.innerHTML = '<tr><td colspan="8" class="py-6 text-center text-slate-400 italic">Aucun arbitrage résolu ne correspond aux filtres.</td></tr>'; return; }
+  if (filtered.length === 0) { tbody.innerHTML = '<tr><td colspan="10" class="py-6 text-center text-slate-400 italic">Aucun arbitrage résolu ne correspond aux filtres.</td></tr>'; return; }
 
   tbody.innerHTML = filtered.map(row => {
     const isApprove = row.choice === 'approve';
@@ -1596,11 +1618,20 @@ function applyFilters() {
     const displayDate = formatDisplayDateTime(row.timestamp || row.resolved_at);
     const formattedCost = isApprove ? Number(row.cost).toLocaleString('fr-FR') : "0";
 
+    const rawAlertTs = row.alert_timestamp || row.created_at || row.iso_time || row.timestamp || row.resolved_at;
+    const alertEmissionDisplay = formatDisplayDateTime(rawAlertTs);
+
+    const delayMin = Number(row.delay) || 0;
+    const etaIso = computeEstimatedArrivalIso(row, rawAlertTs, delayMin);
+    const etaFullDisplay = formatDisplayDateTime(etaIso);
+
     return `<tr class="hover:bg-slate-50 align-top">
       <td class="py-3 px-3 text-center"><input type="checkbox" value="${row.id}" class="history-item-checkbox w-4 h-4 rounded border-slate-300 text-cyan-600 cursor-pointer"></td>
       <td class="py-3 px-4 text-slate-500 font-bold whitespace-nowrap">${displayDate}</td>
       <td class="py-3 px-4 font-bold whitespace-nowrap">${row.truck_id} <br><span class="text-slate-500 text-[9px] font-mono border border-slate-200 px-0.5 rounded bg-slate-100">${row.license_plate || 'XX-000-XX'}</span> <span class="text-cyan-700 text-[9px] font-mono">(${row.driver_token})</span></td>
-      <td class="py-3 px-4 font-bold text-amber-700 whitespace-nowrap">+${row.delay}m</td>
+      <td class="py-3 px-4 font-bold text-amber-700 whitespace-nowrap">+${delayMin}m</td>
+      <td class="py-3 px-4 text-slate-600 font-mono text-xs whitespace-nowrap">${alertEmissionDisplay}</td>
+      <td class="py-3 px-4 whitespace-nowrap"><span class="mono text-xs px-2 py-0.5 rounded bg-cyan-50 text-cyan-800 border border-cyan-200 font-bold"><i class="fa-regular fa-clock mr-1"></i>${etaFullDisplay}</span></td>
       <td class="py-3 px-4 text-right font-bold whitespace-nowrap ${isApprove ? 'text-rose-600' : 'text-emerald-700'}">${formattedCost} €</td>
       <td class="py-3 px-4 text-center whitespace-nowrap">${badge}</td>
       <td class="py-3 px-4 whitespace-normal break-words min-w-[340px] max-w-2xl text-slate-700 font-sans text-xs leading-relaxed">${row.decision || '-'}</td>
@@ -2364,7 +2395,7 @@ function exportSelectedToCSV(mode) {
   const checkboxes = document.querySelectorAll(`.${mode}-item-checkbox:checked`);
   if (checkboxes.length === 0) return showNotification("Sélectionnez au moins un dossier à exporter.", "error");
   
-  let csv = "ID_Evenement;Date;Vehicule;Chauffeur;Priorite;Retard_Minutes;Cout_Euros;Decision\n";
+  let csv = "ID_Evenement;Horodatage;Vehicule;Chauffeur;Priorite;Retard_Minutes;Emission_Alerte;Arrivee_Estimee_ETA;Cout_Euros;Decision\n";
   
   checkboxes.forEach(cb => {
     let item;
@@ -2377,11 +2408,14 @@ function exportSelectedToCSV(mode) {
     if (!item) return;
     
     const date = formatDisplayDateTime(item.timestamp || item.resolved_at || item.iso_time);
-    const delay = item.delay || item.delay_minutes || 0;
+    const rawAlertTs = item.alert_timestamp || item.created_at || item.iso_time || item.timestamp || item.resolved_at;
+    const alertEmission = formatDisplayDateTime(rawAlertTs);
+    const delay = Number(item.delay || item.delay_minutes) || 0;
+    const etaEstimated = formatDisplayDateTime(computeEstimatedArrivalIso(item, rawAlertTs, delay));
     const cost = item.cost || item.cost_eur || 0;
     const decision = (item.decision || "N/A").replace(/"/g, '""'); 
     
-    csv += `"${item.id || item.truck_id}";"${date}";"${item.truck_id}";"${item.driver_token}";"${item.priority}";"${delay}";"${cost}";"${decision}"\n`;
+    csv += `"${item.id || item.truck_id}";"${date}";"${item.truck_id}";"${item.driver_token}";"${item.priority}";"${delay}";"${alertEmission}";"${etaEstimated}";"${cost}";"${decision}"\n`;
   });
 
   const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });

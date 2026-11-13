@@ -492,7 +492,7 @@
         </div>
       </div>
 
-      <!-- BARRE D'ACTION HISTORIQUE -->
+		<!-- BARRE D'ACTION HISTORIQUE -->
       <div class="flex items-center justify-between mt-2 pt-2 border-t border-slate-200">
          <label class="flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer select-none text-xs ml-1">
            <input type="checkbox" id="history-select-all" class="w-4 h-4 rounded border-slate-300 text-cyan-600 cursor-pointer outline-none">
@@ -508,17 +508,19 @@
           <thead class="bg-slate-50 font-mono text-[11px] border-b border-slate-200 sticky top-0 z-10">
             <tr>
               <th class="py-2.5 px-4 text-center w-12"><i class="fa-solid fa-check-square text-slate-400"></i></th>
-              <th class="history-sortable py-2.5 px-4 cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="date">Horodatage <i id="sort-icon-date" class="fa-solid fa-sort-down ml-1 text-cyan-600"></i></th>
-              <th class="history-sortable py-2.5 px-4 cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="truck">Véhicule <i id="sort-icon-truck" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i></th>
-              <th class="history-sortable py-2.5 px-4 cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="delay">Retard <i id="sort-icon-delay" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i></th>
-              <th class="history-sortable py-2.5 px-4 text-right cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="cost">Surcoût <i id="sort-icon-cost" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i></th>
-              <th class="py-2.5 px-4 text-center">Décision</th>
+              <th class="history-sortable py-2.5 px-4 cursor-pointer hover:bg-slate-200 transition-colors group select-none whitespace-nowrap" data-col="date">Horodatage <i id="sort-icon-date" class="fa-solid fa-sort-down ml-1 text-cyan-600"></i></th>
+              <th class="history-sortable py-2.5 px-4 cursor-pointer hover:bg-slate-200 transition-colors group select-none whitespace-nowrap" data-col="truck">Véhicule <i id="sort-icon-truck" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i></th>
+              <th class="history-sortable py-2.5 px-4 cursor-pointer hover:bg-slate-200 transition-colors group select-none whitespace-nowrap" data-col="delay">Retard <i id="sort-icon-delay" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i></th>
+              <th class="py-2.5 px-4 whitespace-nowrap">Émission Alerte</th>
+              <th class="py-2.5 px-4 whitespace-nowrap">Arrivée Estimée (ETA)</th>
+              <th class="history-sortable py-2.5 px-4 text-right cursor-pointer hover:bg-slate-200 transition-colors group select-none whitespace-nowrap" data-col="cost">Surcoût <i id="sort-icon-cost" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i></th>
+              <th class="py-2.5 px-4 text-center whitespace-nowrap">Décision</th>
               <th class="py-2.5 px-4">Synthèse Complète</th>
               <th class="py-2.5 px-4 text-center">Audit</th>
             </tr>
           </thead>
           <tbody id="history-table-body" class="divide-y divide-slate-100 font-mono text-[11px]">
-            <tr><td colspan="8" class="py-6 text-center text-slate-400 italic">Aucun arbitrage résolu.</td></tr>
+            <tr><td colspan="10" class="py-6 text-center text-slate-400 italic">Aucun arbitrage résolu.</td></tr>
           </tbody>
         </table>
       </section>
