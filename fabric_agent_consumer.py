@@ -54,12 +54,26 @@ from azure.eventhub.aio import EventHubConsumerClient
 
 from agent_graph import logistics_agent_graph
 
+FOUNDRY_AGENT_ID = "tourcontrole-langgraph-supervisor"
+FOUNDRY_AGENT_NAME = "TourDeControle-Supervisor"
+
 
 def start_span(name: str):
     """Ouvre un span OpenTelemetry si le tracer est actif, sinon un contexte neutre."""
     if tracer is not None:
         return tracer.start_as_current_span(name)
     return nullcontext()
+
+
+def _apply_foundry_agent_attributes(span: Any, operation_name: str = "invoke_agent") -> None:
+    """Renseigne les attributs sémantiques GenAI exigés par l'onglet Traces du Nouveau Foundry."""
+    if span is None:
+        return
+    span.set_attribute("gen_ai.system", "az.ai.openai")
+    span.set_attribute("gen_ai.provider.name", "azure.ai.openai")
+    span.set_attribute("gen_ai.operation.name", operation_name)
+    span.set_attribute("gen_ai.agent.id", FOUNDRY_AGENT_ID)
+    span.set_attribute("gen_ai.agent.name", FOUNDRY_AGENT_NAME)
 
 
 # =============================================================================
@@ -296,10 +310,10 @@ async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, 
         "total_tokens": 0,
     }
 
-    with start_span(f"Arbitrage_LangGraph_{truck_id}") as span:
+    with start_span(f"invoke_agent {FOUNDRY_AGENT_NAME}") as span:
         if span is not None:
-            span.set_attribute("gen_ai.system", "az.ai.openai")
-            span.set_attribute("gen_ai.operation.name", "chat")
+            _apply_foundry_agent_attributes(span, operation_name="invoke_agent")
+            span.set_attribute("gen_ai.conversation.id", truck_id)
             span.set_attribute("logistics.truck_id", truck_id)
             span.set_attribute("logistics.priority", priority)
             span.set_attribute("logistics.delay_minutes", delay_minutes)
@@ -356,6 +370,10 @@ async def on_event(partition_context, event):
     is_sim = "SIM" in truck_id.upper() or bool(data.get("is_simulation"))
 
     with start_span(f"EventHub_Telemetry_{truck_id}") as root_span:
+        if root_span is not None:
+            _apply_foundry_agent_attributes(root_span, operation_name="invoke_agent")
+            root_span.set_attribute("gen_ai.conversation.id", truck_id)
+
         # 1. Filtrage FinOps : Vérifier si l'événement justifie de consommer des tokens IA
         trigger_ai, filter_reason, rule_cost = should_trigger_llm(data)
 
@@ -509,6 +527,11 @@ async def on_event(partition_context, event):
             root_span.set_attribute(
                 "gen_ai.request.model", str(document["model_name"])
             )
+            root_span.set_attribute(
+                "gen_ai.response.model", str(document["model_name"])
+            )
+            root_span.set_attribute("gen_ai.usage.input_tokens", prompt_tok_val)
+            root_span.set_attribute("gen_ai.usage.output_tokens", comp_tok_val)
 
         # 4. Persistance dans Cosmos DB
         if container_client:

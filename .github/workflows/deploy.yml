@@ -408,6 +408,7 @@ jobs:
           FOUNDRY_PROJECT="proj-tourcontrole-prod"
           FOUNDRY_ACCOUNT_ID="/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$FOUNDRY_ACCOUNT"
           FOUNDRY_PROJECT_ID="$FOUNDRY_ACCOUNT_ID/projects/$FOUNDRY_PROJECT"
+          FOUNDRY_PROJECT_ENDPOINT="https://$FOUNDRY_ACCOUNT.services.ai.azure.com/api/projects/$FOUNDRY_PROJECT"
 
           wait_foundry_ready() {
             for i in {1..60}; do
@@ -544,6 +545,8 @@ jobs:
           ROLE_AI_ADMIN="b78c5d69-af96-48a3-bf8d-a8b4d589de94"           # Azure AI Administrator
           ROLE_OAI_CONTRIBUTOR="a001fd3d-188f-4b5d-821b-7da978bf7442"    # Cognitive Services OpenAI Contributor
           ROLE_COG_USER="a97b65f3-24c7-4388-baec-2e87135dc908"           # Cognitive Services User
+          ROLE_MON_READER="43d0d8ad-25c7-4714-9337-8ba259a7fe05"         # Monitoring Reader (Lecture métriques & traces)
+          ROLE_LA_READER="73c42c96-874c-492b-b04d-ab87d138a893"          # Log Analytics Reader (Requêtes KQL Foundry)
 
           RBAC_WRITE_ALLOWED="true"
           assign_rbac_guid() {
@@ -587,10 +590,10 @@ jobs:
               --scope "$scope" >/dev/null 2>&1 || true
           }
 
-          # 1. Attribution prioritaire aux Identités Managées du Projet et du Compte sur les 4 niveaux (supprime le bandeau orange Foundry)
+          # 1. Attribution prioritaire aux Identités Managées du Projet et du Compte sur les 4 niveaux
           for SP_ID in $PROJ_PRINCIPAL_ID $ACCOUNT_PRINCIPAL_ID; do
             [ -z "$SP_ID" ] && continue
-            for R_GUID in "$ROLE_AI_USER" "$ROLE_AI_PROJECT_MGR" "$ROLE_AI_ADMIN" "$ROLE_OAI_CONTRIBUTOR" "$ROLE_COG_USER"; do
+            for R_GUID in "$ROLE_AI_USER" "$ROLE_AI_PROJECT_MGR" "$ROLE_AI_ADMIN" "$ROLE_OAI_CONTRIBUTOR" "$ROLE_COG_USER" "$ROLE_MON_READER" "$ROLE_LA_READER"; do
               assign_rbac_guid "$SP_ID" "ServicePrincipal" "$R_GUID" "/subscriptions/$SUBSCRIPTION_ID"
               assign_rbac_guid "$SP_ID" "ServicePrincipal" "$R_GUID" "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG"
               assign_rbac_guid "$SP_ID" "ServicePrincipal" "$R_GUID" "$FOUNDRY_ACCOUNT_ID"
@@ -603,7 +606,7 @@ jobs:
           HUMAN_USERS=$(printf "%s\n%s\n%s\n" "$ARM_USERS" "$ADMIN_OBJ_VAR" "$ADMIN_OBJ_INPUT" | tr '\r' '\n' | sort -u | grep -v '^$' || echo "")
 
           for USER_ID in $HUMAN_USERS; do
-            for R_GUID in "$ROLE_AI_USER" "$ROLE_AI_PROJECT_MGR" "$ROLE_AI_ADMIN" "$ROLE_OAI_CONTRIBUTOR"; do
+            for R_GUID in "$ROLE_AI_USER" "$ROLE_AI_PROJECT_MGR" "$ROLE_AI_ADMIN" "$ROLE_OAI_CONTRIBUTOR" "$ROLE_MON_READER" "$ROLE_LA_READER"; do
               assign_rbac_guid "$USER_ID" "User" "$R_GUID" "/subscriptions/$SUBSCRIPTION_ID"
               assign_rbac_guid "$USER_ID" "User" "$R_GUID" "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG"
               assign_rbac_guid "$USER_ID" "User" "$R_GUID" "$FOUNDRY_ACCOUNT_ID"
@@ -614,7 +617,7 @@ jobs:
           if [ "$RBAC_WRITE_ALLOWED" == "false" ]; then
             echo "::warning title=Droits RBAC du Service Principal incomplets::Le Service Principal GitHub Actions ($SPN_CLIENT_ID) n'a pas le rôle 'User Access Administrator' sur l'abonnement. Consultez le Summary du workflow pour la commande en 1 clic."
           else
-            echo "✅ Rôles RBAC Foundry (Azure AI User & Admin) appliqués automatiquement sur l'identité managée du projet ($PROJ_PRINCIPAL_ID) et les administrateurs !"
+            echo "✅ Rôles RBAC Foundry (Azure AI User, Admin & Monitoring Reader) appliqués automatiquement sur l'identité managée du projet ($PROJ_PRINCIPAL_ID) et les administrateurs !"
           fi
 
           [ -n "$OAI_KEY" ] && echo "::add-mask::$OAI_KEY"
@@ -624,6 +627,7 @@ jobs:
           echo "APPI_CONN_STR=$APPI_CONN_STR" >> $GITHUB_ENV
           echo "FOUNDRY_ACCOUNT=$FOUNDRY_ACCOUNT" >> $GITHUB_ENV
           echo "FOUNDRY_PROJECT=$FOUNDRY_PROJECT" >> $GITHUB_ENV
+          echo "FOUNDRY_PROJECT_ENDPOINT=$FOUNDRY_PROJECT_ENDPOINT" >> $GITHUB_ENV
           echo "PROJ_PRINCIPAL_ID=$PROJ_PRINCIPAL_ID" >> $GITHUB_ENV
           echo "RBAC_WRITE_ALLOWED=$RBAC_WRITE_ALLOWED" >> $GITHUB_ENV
           echo "SUBSCRIPTION_ID=$SUBSCRIPTION_ID" >> $GITHUB_ENV
@@ -643,6 +647,9 @@ jobs:
           SUB_HASH=$(echo -n "$SUBSCRIPTION_ID" | sha256sum | cut -c1-6)
 
           FOUNDRY_ACCOUNT="foundry-tourcontrole-$SUB_HASH"
+          FOUNDRY_PROJECT="proj-tourcontrole-prod"
+          FOUNDRY_PROJECT_ENDPOINT="${FOUNDRY_PROJECT_ENDPOINT:-https://$FOUNDRY_ACCOUNT.services.ai.azure.com/api/projects/$FOUNDRY_PROJECT}"
+
           if [ -z "$OAI_KEY" ] || [ "$OAI_KEY" == "dummy-foundry-key" ]; then
             LIVE_KEY=$(az cognitiveservices account keys list -n "$FOUNDRY_ACCOUNT" -g $RG --query key1 -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
             OAI_KEY="${LIVE_KEY:-dummy-foundry-key}"
@@ -728,6 +735,7 @@ jobs:
               AZURE_OPENAI_DEPLOYMENT_NAME="$MODEL_NAME_EXACT" \
               AZURE_OPENAI_DEPLOYMENT="$MODEL_NAME_EXACT" \
               AZURE_OPENAI_API_KEY="secretref:oai-key" \
+              AZURE_AI_PROJECT_ENDPOINT="$FOUNDRY_PROJECT_ENDPOINT" \
               AZURE_APIM_ENDPOINT="$APIM_ENDPOINT/finops-auditor" \
               AZURE_APIM_SUBSCRIPTION_KEY="secretref:apim-key" \
               FABRIC_CONSUMER_CONNECTION_STRING="secretref:eh-conn" \
@@ -779,6 +787,7 @@ jobs:
               AZURE_OPENAI_API_KEY="secretref:oai-key" \
               AZURE_OPENAI_DEPLOYMENT="$MODEL_NAME_EXACT" \
               AZURE_OPENAI_DEPLOYMENT_NAME="$MODEL_NAME_EXACT" \
+              AZURE_AI_PROJECT_ENDPOINT="$FOUNDRY_PROJECT_ENDPOINT" \
               COSMOS_ENDPOINT="$DYN_COSMOS_ENDPOINT" \
               COSMOS_KEY="secretref:cosmos-key" \
               COSMOS_DATABASE="TourDeControleDB" \
@@ -803,6 +812,7 @@ jobs:
               AZURE_OPENAI_API_KEY="secretref:oai-key" \
               AZURE_OPENAI_DEPLOYMENT="$MODEL_NAME_EXACT" \
               AZURE_OPENAI_DEPLOYMENT_NAME="$MODEL_NAME_EXACT" \
+              AZURE_AI_PROJECT_ENDPOINT="$FOUNDRY_PROJECT_ENDPOINT" \
               COSMOS_ENDPOINT="$DYN_COSMOS_ENDPOINT" \
               COSMOS_KEY="secretref:cosmos-key" \
               COSMOS_DATABASE="TourDeControleDB" \
