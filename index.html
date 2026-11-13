@@ -24,6 +24,23 @@
     .stream-pulse-active {
       animation: pulse-emerald 1.6s infinite ease-in-out;
     }
+    @keyframes flow-dash {
+      to {
+        stroke-dashoffset: -24;
+      }
+    }
+    .arch-flow-line {
+      stroke-dasharray: 6 6;
+      animation: flow-dash 0.9s linear infinite;
+    }
+    .arch-flow-line-slow {
+      stroke-dasharray: 5 7;
+      animation: flow-dash 1.6s linear infinite;
+    }
+    .arch-node-active {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 25px -5px rgba(8, 145, 178, 0.28), 0 0 0 2px #06b6d4;
+    }
   </style>
 </head>
 <body class="text-slate-800 min-h-screen flex selection:bg-cyan-100 selection:text-cyan-900 overflow-x-hidden">
@@ -892,214 +909,410 @@
       </div>
     </main>
 
-
-
-        
-
-    <!-- VUE : RÈGLES ET PARAMÈTRES DE COÛT (PRO MODE) -->
+    <!-- VUE : RÈGLES, PARAMÈTRES DE COÛT & ARCHITECTURE TEMPS RÉEL (PRO MODE) -->
     <main id="view-rules" class="p-6 flex-1 w-full space-y-6 hidden flex-col h-full bg-slate-50/50 overflow-y-auto">
       <div class="max-w-6xl mx-auto w-full space-y-6">
         
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 class="text-2xl font-black text-slate-800 tracking-tight">Moteur de Règles &amp; SLA</h2>
-            <p class="text-slate-500 text-sm mt-1">Configuration de la matrice de pénalités contractuelles et des seuils d'orchestration IA.</p>
+            <h2 class="text-2xl font-black text-slate-800 tracking-tight">Moteur de Règles, SLA &amp; Architecture</h2>
+            <p class="text-slate-500 text-sm mt-1">Configuration des pénalités contractuelles et supervision animée des flux temps réel.</p>
           </div>
-          <button id="btn-save-rules" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-xs transition shadow-sm cursor-pointer flex items-center justify-center gap-2 shrink-0">
-            <i class="fa-solid fa-satellite-dish"></i> Déployer les règles
-          </button>
-        </div>
-        
-        <div class="p-0 rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
-          <div class="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center gap-3">
-            <div class="w-8 h-8 rounded-lg bg-indigo-100 flex items-center justify-center text-indigo-700"><i class="fa-solid fa-file-contract"></i></div>
-            <h3 class="font-bold text-slate-800">Matrice de Pénalités (Service Level Agreement)</h3>
-          </div>
-          
-          <div class="overflow-x-auto">
-            <table class="w-full text-left text-sm whitespace-nowrap">
-              <thead class="bg-slate-50 text-[11px] uppercase font-bold text-slate-500 border-b border-slate-200">
-                <tr>
-                  <th class="px-6 py-4">Niveau d'Urgence</th>
-                  <th class="px-6 py-4">Franchise / Tolérance</th>
-                  <th class="px-6 py-4">Pénalité par minute</th>
-                  <th class="px-6 py-4">Forfait de réacheminement</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-slate-100 font-medium text-slate-700">
-                <!-- P3 -->
-                <tr class="hover:bg-slate-50 transition-colors">
-                  <td class="px-6 py-4">
-                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-indigo-50 text-indigo-700 font-bold border border-indigo-200 text-xs"><i class="fa-solid fa-truck-medical"></i> P3 - Sensible</span>
-                    <div class="text-[10px] text-slate-400 font-normal mt-1.5 ml-1">Ex: Flux tendu, Médical, Aéronautique</div>
-                  </td>
-                  <td class="px-6 py-4">
-                    <div class="relative w-28"><input type="number" id="rule-tol-p3" value="0" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">min</span></div>
-                  </td>
-                  <td class="px-6 py-4">
-                    <div class="relative w-32"><input type="number" step="0.5" id="rule-min-p3" value="15.00" class="w-full border border-rose-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-rose-700 font-bold bg-rose-50/50 shadow-sm"><span class="absolute right-3 top-2 text-rose-400 font-bold text-xs">€</span></div>
-                  </td>
-                  <td class="px-6 py-4">
-                    <div class="relative w-36"><input type="number" step="10" id="rule-fix-p3" value="500.00" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-rose-600 font-bold bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">€</span></div>
-                  </td>
-                </tr>
-                <!-- P2 -->
-                <tr class="hover:bg-slate-50 transition-colors">
-                  <td class="px-6 py-4">
-                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-50 text-amber-700 font-bold border border-amber-200 text-xs"><i class="fa-solid fa-truck-fast"></i> P2 - Prioritaire</span>
-                    <div class="text-[10px] text-slate-400 font-normal mt-1.5 ml-1">Ex: Périssable, Retail, Grande Distri.</div>
-                  </td>
-                  <td class="px-6 py-4">
-                    <div class="relative w-28"><input type="number" id="rule-tol-p2" value="30" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">min</span></div>
-                  </td>
-                  <td class="px-6 py-4">
-                    <div class="relative w-32"><input type="number" step="0.5" id="rule-min-p2" value="5.00" class="w-full border border-amber-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-amber-700 font-bold bg-amber-50/50 shadow-sm"><span class="absolute right-3 top-2 text-amber-500 font-bold text-xs">€</span></div>
-                  </td>
-                  <td class="px-6 py-4">
-                    <div class="relative w-36"><input type="number" step="10" id="rule-fix-p2" value="150.00" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-amber-600 font-bold bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">€</span></div>
-                  </td>
-                </tr>
-                <!-- P1 -->
-                <tr class="hover:bg-slate-50 transition-colors">
-                  <td class="px-6 py-4">
-                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-100 text-slate-700 font-bold border border-slate-200 text-xs"><i class="fa-solid fa-truck"></i> P1 - Standard</span>
-                    <div class="text-[10px] text-slate-400 font-normal mt-1.5 ml-1">Ex: Matériaux, Messagerie classique</div>
-                  </td>
-                  <td class="px-6 py-4">
-                    <div class="relative w-28"><input type="number" id="rule-tol-p1" value="120" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">min</span></div>
-                  </td>
-                  <td class="px-6 py-4">
-                    <div class="relative w-32"><input type="number" step="0.5" id="rule-min-p1" value="1.50" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-700 font-bold bg-slate-50 shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">€</span></div>
-                  </td>
-                  <td class="px-6 py-4">
-                    <div class="relative w-36"><input type="number" step="10" id="rule-fix-p1" value="50.00" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-700 font-bold bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">€</span></div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
 
-        <!-- NOUVEAU : RÉFÉRENTIEL DES DÉPÔTS (DESTINATIONS) -->
-        <div class="p-0 rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
-          <div class="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
-            <div class="flex items-center gap-3">
-              <div class="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center text-emerald-700"><i class="fa-solid fa-warehouse"></i></div>
-              <h3 class="font-bold text-slate-800">Référentiel des Dépôts & Contrats SLA</h3>
+          <div class="flex flex-wrap items-center gap-2">
+            <!-- Sélecteur de sous-onglets -->
+            <div class="inline-flex bg-slate-200/80 p-1 rounded-xl border border-slate-300/70 text-xs font-bold shadow-inner">
+              <button type="button" id="btn-rules-tab-sla" class="px-3.5 py-1.5 rounded-lg bg-white text-indigo-700 shadow-sm transition cursor-pointer flex items-center gap-1.5">
+                <i class="fa-solid fa-scale-balanced"></i> Matrice SLA &amp; Dépôts
+              </button>
+              <button type="button" id="btn-rules-tab-arch" class="px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer flex items-center gap-1.5">
+                <i class="fa-solid fa-diagram-project text-cyan-600"></i> Architecture &amp; Flux Live
+                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+              </button>
             </div>
-            <button type="button" id="btn-add-depot" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer">
-              <i class="fa-solid fa-plus pointer-events-none"></i> Ajouter un Dépôt
+
+            <button id="btn-save-rules" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-xs transition shadow-sm cursor-pointer flex items-center justify-center gap-2 shrink-0">
+              <i class="fa-solid fa-satellite-dish"></i> Déployer les règles
             </button>
           </div>
-          
-          <div class="overflow-x-auto">
-            <table class="w-full text-left text-sm whitespace-nowrap">
-              <thead class="bg-slate-50 text-[11px] uppercase font-bold text-slate-500 border-b border-slate-200">
-                <tr>
-                  <th class="px-6 py-4">ID Dépôt</th>
-                  <th class="px-6 py-4">Nom du Site</th>
-                  <th class="px-6 py-4">Priorité Défaut</th>
-                  <th class="px-6 py-4">Tolérance</th>
-                  <th class="px-6 py-4">Pénalité/min</th>
-                  <th class="px-6 py-4 text-center">Action</th>
-                </tr>
-              </thead>
-              <tbody id="depot-table-body" class="divide-y divide-slate-100 font-medium text-slate-700 text-xs">
-                <tr class="hover:bg-slate-50 transition-colors">
-                  <td class="px-6 py-3"><input type="text" value="JIT_FACTORY" class="w-32 border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-700 bg-slate-50 outline-none focus:border-emerald-500"></td>
-                  <td class="px-6 py-3"><input type="text" value="Usine d'Assemblage (JIT)" class="w-48 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none focus:border-emerald-500"></td>
-                  <td class="px-6 py-3">
-                    <select class="border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold text-indigo-700 bg-indigo-50 outline-none focus:border-emerald-500">
-                      <option value="3" selected>P3 - Sensible</option>
-                      <option value="2">P2 - Prioritaire</option>
-                      <option value="1">P1 - Standard</option>
-                    </select>
-                  </td>
-                  <td class="px-6 py-3"><div class="relative w-24"><input type="number" value="0" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">min</span></div></td>
-                  <td class="px-6 py-3"><div class="relative w-28"><input type="number" step="0.5" value="50.00" class="w-full border border-rose-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-rose-700 font-bold bg-rose-50 shadow-sm"><span class="absolute right-2.5 top-2 text-rose-400 font-bold text-[10px]">€</span></div></td>
-                  <td class="px-6 py-3 text-center"><button type="button" data-action="delete-depot" class="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"><i class="fa-solid fa-trash pointer-events-none"></i></button></td>
-                </tr>
-                <tr class="hover:bg-slate-50 transition-colors">
-                  <td class="px-6 py-3"><input type="text" value="PORT_EXPORT" class="w-32 border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-700 bg-slate-50 outline-none focus:border-emerald-500"></td>
-                  <td class="px-6 py-3"><input type="text" value="Terminal Portuaire Export" class="w-48 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none focus:border-emerald-500"></td>
-                  <td class="px-6 py-3">
-                    <select class="border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold text-indigo-700 bg-indigo-50 outline-none focus:border-emerald-500">
-                      <option value="3" selected>P3 - Sensible</option>
-                      <option value="2">P2 - Prioritaire</option>
-                      <option value="1">P1 - Standard</option>
-                    </select>
-                  </td>
-                  <td class="px-6 py-3"><div class="relative w-24"><input type="number" value="15" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">min</span></div></td>
-                  <td class="px-6 py-3"><div class="relative w-28"><input type="number" step="0.5" value="25.00" class="w-full border border-rose-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-rose-700 font-bold bg-rose-50 shadow-sm"><span class="absolute right-2.5 top-2 text-rose-400 font-bold text-[10px]">€</span></div></td>
-                  <td class="px-6 py-3 text-center"><button type="button" data-action="delete-depot" class="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"><i class="fa-solid fa-trash pointer-events-none"></i></button></td>
-                </tr>
-                <tr class="hover:bg-slate-50 transition-colors">
-                  <td class="px-6 py-3"><input type="text" value="ECOMMERCE_HUB" class="w-32 border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-700 bg-slate-50 outline-none focus:border-emerald-500"></td>
-                  <td class="px-6 py-3"><input type="text" value="Hub Logistique E-commerce" class="w-48 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none focus:border-emerald-500"></td>
-                  <td class="px-6 py-3">
-                    <select class="border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold text-amber-700 bg-amber-50 outline-none focus:border-emerald-500">
-                      <option value="3">P3 - Sensible</option>
-                      <option value="2" selected>P2 - Prioritaire</option>
-                      <option value="1">P1 - Standard</option>
-                    </select>
-                  </td>
-                  <td class="px-6 py-3"><div class="relative w-24"><input type="number" value="30" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">min</span></div></td>
-                  <td class="px-6 py-3"><div class="relative w-28"><input type="number" step="0.5" value="5.00" class="w-full border border-amber-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-amber-700 font-bold bg-amber-50 shadow-sm"><span class="absolute right-2.5 top-2 text-amber-500 font-bold text-[10px]">€</span></div></td>
-                  <td class="px-6 py-3 text-center"><button type="button" data-action="delete-depot" class="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"><i class="fa-solid fa-trash pointer-events-none"></i></button></td>
-                </tr>
-                <tr class="hover:bg-slate-50 transition-colors">
-                  <td class="px-6 py-3"><input type="text" value="STANDARD_WH" class="w-32 border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-700 bg-slate-50 outline-none focus:border-emerald-500"></td>
-                  <td class="px-6 py-3"><input type="text" value="Entrepôt Régional (B2B)" class="w-48 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none focus:border-emerald-500"></td>
-                  <td class="px-6 py-3">
-                    <select class="border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold text-slate-700 bg-slate-100 outline-none focus:border-emerald-500">
-                      <option value="3">P3 - Sensible</option>
-                      <option value="2">P2 - Prioritaire</option>
-                      <option value="1" selected>P1 - Standard</option>
-                    </select>
-                  </td>
-                  <td class="px-6 py-3"><div class="relative w-24"><input type="number" value="120" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">min</span></div></td>
-                  <td class="px-6 py-3"><div class="relative w-28"><input type="number" step="0.5" value="1.50" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-700 font-bold bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">€</span></div></td>
-                  <td class="px-6 py-3 text-center"><button type="button" data-action="delete-depot" class="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"><i class="fa-solid fa-trash pointer-events-none"></i></button></td>
-                </tr>
-              </tbody>
-            </table>
+        </div>
+
+        <!-- SOUS-ONGLET A : MATRICE SLA & DÉPÔTS -->
+        <div id="rules-subview-sla" class="space-y-6">
+          <div class="p-0 rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
+            <div class="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center gap-3">
+              <div class="w-8 h-8 rounded-lg bg-indigo-100 flex items-center justify-center text-indigo-700"><i class="fa-solid fa-file-contract"></i></div>
+              <h3 class="font-bold text-slate-800">Matrice de Pénalités (Service Level Agreement)</h3>
+            </div>
+            
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-sm whitespace-nowrap">
+                <thead class="bg-slate-50 text-[11px] uppercase font-bold text-slate-500 border-b border-slate-200">
+                  <tr>
+                    <th class="px-6 py-4">Niveau d'Urgence</th>
+                    <th class="px-6 py-4">Franchise / Tolérance</th>
+                    <th class="px-6 py-4">Pénalité par minute</th>
+                    <th class="px-6 py-4">Forfait de réacheminement</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 font-medium text-slate-700">
+                  <!-- P3 -->
+                  <tr class="hover:bg-slate-50 transition-colors">
+                    <td class="px-6 py-4">
+                      <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-indigo-50 text-indigo-700 font-bold border border-indigo-200 text-xs"><i class="fa-solid fa-truck-medical"></i> P3 - Sensible</span>
+                      <div class="text-[10px] text-slate-400 font-normal mt-1.5 ml-1">Ex: Flux tendu, Médical, Aéronautique</div>
+                    </td>
+                    <td class="px-6 py-4">
+                      <div class="relative w-28"><input type="number" id="rule-tol-p3" value="0" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">min</span></div>
+                    </td>
+                    <td class="px-6 py-4">
+                      <div class="relative w-32"><input type="number" step="0.5" id="rule-min-p3" value="15.00" class="w-full border border-rose-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-rose-700 font-bold bg-rose-50/50 shadow-sm"><span class="absolute right-3 top-2 text-rose-400 font-bold text-xs">€</span></div>
+                    </td>
+                    <td class="px-6 py-4">
+                      <div class="relative w-36"><input type="number" step="10" id="rule-fix-p3" value="500.00" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-rose-600 font-bold bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">€</span></div>
+                    </td>
+                  </tr>
+                  <!-- P2 -->
+                  <tr class="hover:bg-slate-50 transition-colors">
+                    <td class="px-6 py-4">
+                      <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-50 text-amber-700 font-bold border border-amber-200 text-xs"><i class="fa-solid fa-truck-fast"></i> P2 - Prioritaire</span>
+                      <div class="text-[10px] text-slate-400 font-normal mt-1.5 ml-1">Ex: Périssable, Retail, Grande Distri.</div>
+                    </td>
+                    <td class="px-6 py-4">
+                      <div class="relative w-28"><input type="number" id="rule-tol-p2" value="30" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">min</span></div>
+                    </td>
+                    <td class="px-6 py-4">
+                      <div class="relative w-32"><input type="number" step="0.5" id="rule-min-p2" value="5.00" class="w-full border border-amber-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-amber-700 font-bold bg-amber-50/50 shadow-sm"><span class="absolute right-3 top-2 text-amber-500 font-bold text-xs">€</span></div>
+                    </td>
+                    <td class="px-6 py-4">
+                      <div class="relative w-36"><input type="number" step="10" id="rule-fix-p2" value="150.00" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-amber-600 font-bold bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">€</span></div>
+                    </td>
+                  </tr>
+                  <!-- P1 -->
+                  <tr class="hover:bg-slate-50 transition-colors">
+                    <td class="px-6 py-4">
+                      <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-100 text-slate-700 font-bold border border-slate-200 text-xs"><i class="fa-solid fa-truck"></i> P1 - Standard</span>
+                      <div class="text-[10px] text-slate-400 font-normal mt-1.5 ml-1">Ex: Matériaux, Messagerie classique</div>
+                    </td>
+                    <td class="px-6 py-4">
+                      <div class="relative w-28"><input type="number" id="rule-tol-p1" value="120" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">min</span></div>
+                    </td>
+                    <td class="px-6 py-4">
+                      <div class="relative w-32"><input type="number" step="0.5" id="rule-min-p1" value="1.50" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-700 font-bold bg-slate-50 shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">€</span></div>
+                    </td>
+                    <td class="px-6 py-4">
+                      <div class="relative w-36"><input type="number" step="10" id="rule-fix-p1" value="50.00" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-700 font-bold bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">€</span></div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- RÉFÉRENTIEL DES DÉPÔTS (DESTINATIONS) -->
+          <div class="p-0 rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
+            <div class="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
+              <div class="flex items-center gap-3">
+                <div class="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center text-emerald-700"><i class="fa-solid fa-warehouse"></i></div>
+                <h3 class="font-bold text-slate-800">Référentiel des Dépôts & Contrats SLA</h3>
+              </div>
+              <button type="button" id="btn-add-depot" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer">
+                <i class="fa-solid fa-plus pointer-events-none"></i> Ajouter un Dépôt
+              </button>
+            </div>
+            
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-sm whitespace-nowrap">
+                <thead class="bg-slate-50 text-[11px] uppercase font-bold text-slate-500 border-b border-slate-200">
+                  <tr>
+                    <th class="px-6 py-4">ID Dépôt</th>
+                    <th class="px-6 py-4">Nom du Site</th>
+                    <th class="px-6 py-4">Priorité Défaut</th>
+                    <th class="px-6 py-4">Tolérance</th>
+                    <th class="px-6 py-4">Pénalité/min</th>
+                    <th class="px-6 py-4 text-center">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="depot-table-body" class="divide-y divide-slate-100 font-medium text-slate-700 text-xs">
+                  <tr class="hover:bg-slate-50 transition-colors">
+                    <td class="px-6 py-3"><input type="text" value="JIT_FACTORY" class="w-32 border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-700 bg-slate-50 outline-none focus:border-emerald-500"></td>
+                    <td class="px-6 py-3"><input type="text" value="Usine d'Assemblage (JIT)" class="w-48 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none focus:border-emerald-500"></td>
+                    <td class="px-6 py-3">
+                      <select class="border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold text-indigo-700 bg-indigo-50 outline-none focus:border-emerald-500">
+                        <option value="3" selected>P3 - Sensible</option>
+                        <option value="2">P2 - Prioritaire</option>
+                        <option value="1">P1 - Standard</option>
+                      </select>
+                    </td>
+                    <td class="px-6 py-3"><div class="relative w-24"><input type="number" value="0" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">min</span></div></td>
+                    <td class="px-6 py-3"><div class="relative w-28"><input type="number" step="0.5" value="50.00" class="w-full border border-rose-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-rose-700 font-bold bg-rose-50 shadow-sm"><span class="absolute right-2.5 top-2 text-rose-400 font-bold text-[10px]">€</span></div></td>
+                    <td class="px-6 py-3 text-center"><button type="button" data-action="delete-depot" class="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"><i class="fa-solid fa-trash pointer-events-none"></i></button></td>
+                  </tr>
+                  <tr class="hover:bg-slate-50 transition-colors">
+                    <td class="px-6 py-3"><input type="text" value="PORT_EXPORT" class="w-32 border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-700 bg-slate-50 outline-none focus:border-emerald-500"></td>
+                    <td class="px-6 py-3"><input type="text" value="Terminal Portuaire Export" class="w-48 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none focus:border-emerald-500"></td>
+                    <td class="px-6 py-3">
+                      <select class="border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold text-indigo-700 bg-indigo-50 outline-none focus:border-emerald-500">
+                        <option value="3" selected>P3 - Sensible</option>
+                        <option value="2">P2 - Prioritaire</option>
+                        <option value="1">P1 - Standard</option>
+                      </select>
+                    </td>
+                    <td class="px-6 py-3"><div class="relative w-24"><input type="number" value="15" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">min</span></div></td>
+                    <td class="px-6 py-3"><div class="relative w-28"><input type="number" step="0.5" value="25.00" class="w-full border border-rose-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-rose-700 font-bold bg-rose-50 shadow-sm"><span class="absolute right-2.5 top-2 text-rose-400 font-bold text-[10px]">€</span></div></td>
+                    <td class="px-6 py-3 text-center"><button type="button" data-action="delete-depot" class="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"><i class="fa-solid fa-trash pointer-events-none"></i></button></td>
+                  </tr>
+                  <tr class="hover:bg-slate-50 transition-colors">
+                    <td class="px-6 py-3"><input type="text" value="ECOMMERCE_HUB" class="w-32 border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-700 bg-slate-50 outline-none focus:border-emerald-500"></td>
+                    <td class="px-6 py-3"><input type="text" value="Hub Logistique E-commerce" class="w-48 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none focus:border-emerald-500"></td>
+                    <td class="px-6 py-3">
+                      <select class="border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold text-amber-700 bg-amber-50 outline-none focus:border-emerald-500">
+                        <option value="3">P3 - Sensible</option>
+                        <option value="2" selected>P2 - Prioritaire</option>
+                        <option value="1">P1 - Standard</option>
+                      </select>
+                    </td>
+                    <td class="px-6 py-3"><div class="relative w-24"><input type="number" value="30" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">min</span></div></td>
+                    <td class="px-6 py-3"><div class="relative w-28"><input type="number" step="0.5" value="5.00" class="w-full border border-amber-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-amber-700 font-bold bg-amber-50 shadow-sm"><span class="absolute right-2.5 top-2 text-amber-500 font-bold text-[10px]">€</span></div></td>
+                    <td class="px-6 py-3 text-center"><button type="button" data-action="delete-depot" class="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"><i class="fa-solid fa-trash pointer-events-none"></i></button></td>
+                  </tr>
+                  <tr class="hover:bg-slate-50 transition-colors">
+                    <td class="px-6 py-3"><input type="text" value="STANDARD_WH" class="w-32 border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-700 bg-slate-50 outline-none focus:border-emerald-500"></td>
+                    <td class="px-6 py-3"><input type="text" value="Entrepôt Régional (B2B)" class="w-48 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none focus:border-emerald-500"></td>
+                    <td class="px-6 py-3">
+                      <select class="border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold text-slate-700 bg-slate-100 outline-none focus:border-emerald-500">
+                        <option value="3">P3 - Sensible</option>
+                        <option value="2">P2 - Prioritaire</option>
+                        <option value="1" selected>P1 - Standard</option>
+                      </select>
+                    </td>
+                    <td class="px-6 py-3"><div class="relative w-24"><input type="number" value="120" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">min</span></div></td>
+                    <td class="px-6 py-3"><div class="relative w-28"><input type="number" step="0.5" value="1.50" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-700 font-bold bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">€</span></div></td>
+                    <td class="px-6 py-3 text-center"><button type="button" data-action="delete-depot" class="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"><i class="fa-solid fa-trash pointer-events-none"></i></button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+                  <div class="flex items-center gap-2 border-b border-slate-100 pb-2">
+                      <i class="fa-solid fa-server text-cyan-600"></i>
+                      <h3 class="font-bold text-slate-800 text-sm">Gouvernance de l'Agent IA</h3>
+                  </div>
+                  <div class="text-xs text-slate-600 space-y-3 leading-relaxed">
+                      <p>Ces variables matricielles sont injectées dynamiquement dans le contexte de l'agent <strong>LangGraph</strong> pour évaluer financièrement l'impact d'un incident de parcours et décider de l'itinéraire de délestage.</p>
+                      <div class="flex items-center gap-2 p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-medium mt-2">
+                          <i class="fa-solid fa-check-circle"></i> Pipeline de données Microsoft Fabric connecté
+                      </div>
+                  </div>
+              </div>
+              
+              <div class="p-5 rounded-2xl bg-rose-50/30 border border-rose-100 shadow-sm space-y-4">
+                  <div class="flex items-center gap-2 border-b border-rose-100 pb-2">
+                      <i class="fa-solid fa-user-shield text-rose-600"></i>
+                      <h3 class="font-bold text-rose-900 text-sm">Seuil de Débrayage Humain (HITL)</h3>
+                  </div>
+                  <div class="space-y-3">
+                      <label class="block text-xs font-bold text-rose-800">Montant d'enjeu imposant l'arbitrage humain :</label>
+                      <div class="relative w-full max-w-[200px]">
+                          <input type="number" step="50" id="rule-hitl-threshold" value="300.00" class="w-full border border-rose-300 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-rose-500 text-rose-700 font-black bg-white shadow-sm">
+                          <span class="absolute right-3 top-2 text-rose-400 font-bold text-xs">€</span>
+                      </div>
+                      <p class="text-[10px] text-rose-600/80 leading-relaxed font-medium">Si le surcoût de la solution proposée par l'IA dépasse ce montant brut, l'autonomie est suspendue et le dossier est bloqué dans la file <strong>"Arbitrages & Suivi"</strong>.</p>
+                  </div>
+              </div>
           </div>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
-                <div class="flex items-center gap-2 border-b border-slate-100 pb-2">
-                    <i class="fa-solid fa-server text-cyan-600"></i>
-                    <h3 class="font-bold text-slate-800 text-sm">Gouvernance de l'Agent IA</h3>
-                </div>
-                <div class="text-xs text-slate-600 space-y-3 leading-relaxed">
-                    <p>Ces variables matricielles sont injectées dynamiquement dans le contexte de l'agent <strong>LangGraph</strong> pour évaluer financièrement l'impact d'un incident de parcours et décider de l'itinéraire de délestage.</p>
-                    <div class="flex items-center gap-2 p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-medium mt-2">
-                        <i class="fa-solid fa-check-circle"></i> Pipeline de données Microsoft Fabric connecté
-                    </div>
-                </div>
+        <!-- SOUS-ONGLET B : ARCHITECTURE & FLUX TEMPS RÉEL ANIMÉS -->
+        <div id="rules-subview-arch" class="space-y-5 hidden">
+
+          <!-- Barre de contrôle de simulation pour architectes -->
+          <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-xl bg-cyan-50 border border-cyan-200 text-cyan-700 flex items-center justify-center text-lg shrink-0">
+                <i class="fa-solid fa-network-wired"></i>
+              </div>
+              <div>
+                <h3 class="text-sm font-black text-slate-900">Cinématique des Flux End-to-End (Fabric &rarr; FinOps &rarr; LangGraph &rarr; Cosmos DB)</h3>
+                <p class="text-xs text-slate-500">Cliquez sur un scénario pour animer le parcours d'une trame ou cliquez sur un nœud pour inspecter son code.</p>
+              </div>
             </div>
+
+            <div class="flex flex-wrap items-center gap-2 text-xs shrink-0">
+              <button type="button" id="btn-arch-sim-fast" class="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold transition cursor-pointer flex items-center gap-1.5">
+                <i class="fa-solid fa-bolt text-emerald-600"></i> Flux Nominal (0 Token)
+              </button>
+              <button type="button" id="btn-arch-sim-ai" class="px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold transition cursor-pointer flex items-center gap-1.5">
+                <i class="fa-solid fa-brain text-indigo-600"></i> Anomalie P3 + HITL
+              </button>
+              <button type="button" id="btn-arch-sim-live" class="px-3 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold transition cursor-pointer shadow-sm flex items-center gap-1.5">
+                <i class="fa-solid fa-wave-square"></i> Mode Flux Live
+              </button>
+            </div>
+          </div>
+
+          <!-- Bandeau d'état de l'étape active pendant une animation -->
+          <div id="arch-step-banner" class="p-3.5 rounded-xl bg-slate-900 text-slate-100 border border-slate-700 flex items-center justify-between gap-4 text-xs font-mono">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span id="arch-step-dot" class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping shrink-0"></span>
+              <span id="arch-step-text" class="truncate">Flux temps réel actif : ingestion Eventstream &rarr; filtrage FinOps &rarr; persistance Cosmos DB.</span>
+            </div>
+            <span id="arch-step-badge" class="px-2.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 shrink-0">LIVE TELEMETRY</span>
+          </div>
+
+          <!-- Canevas d'architecture animé -->
+          <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-6 relative overflow-hidden">
             
-            <div class="p-5 rounded-2xl bg-rose-50/30 border border-rose-100 shadow-sm space-y-4">
-                <div class="flex items-center gap-2 border-b border-rose-100 pb-2">
-                    <i class="fa-solid fa-user-shield text-rose-600"></i>
-                    <h3 class="font-bold text-rose-900 text-sm">Seuil de Débrayage Humain (HITL)</h3>
+            <!-- Ligne 1 : Pipeline Principal (Ingestion -> Edge FinOps -> LangGraph -> Double Persistance) -->
+            <div class="grid grid-cols-1 lg:grid-cols-11 gap-3 items-center">
+              
+              <!-- NŒUD 1 : INGESTION -->
+              <div data-arch-node="ingestion" class="arch-node lg:col-span-2 p-4 rounded-2xl bg-cyan-50/70 border-2 border-cyan-200 cursor-pointer transition-all duration-300 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-cyan-600 text-white">1. INGESTION</span>
+                  <i class="fa-solid fa-satellite-dish text-cyan-600"></i>
                 </div>
-                <div class="space-y-3">
-                    <label class="block text-xs font-bold text-rose-800">Montant d'enjeu imposant l'arbitrage humain :</label>
-                    <div class="relative w-full max-w-[200px]">
-                        <input type="number" step="50" id="rule-hitl-threshold" value="300.00" class="w-full border border-rose-300 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-rose-500 text-rose-700 font-black bg-white shadow-sm">
-                        <span class="absolute right-3 top-2 text-rose-400 font-bold text-xs">€</span>
-                    </div>
-                    <p class="text-[10px] text-rose-600/80 leading-relaxed font-medium">Si le surcoût de la solution proposée par l'IA dépasse ce montant brut, l'autonomie est suspendue et le dossier est bloqué dans la file <strong>"Arbitrages & Suivi"</strong>.</p>
+                <div class="font-black text-slate-900 text-xs">Fabric Eventstream &amp; TMS</div>
+                <p class="text-[11px] text-slate-600 leading-snug">Trames GPS + Radio STT (Event Hubs P0..P3)</p>
+                <div class="pt-1 border-t border-cyan-200/70 flex justify-between text-[10px] font-mono text-cyan-800 font-bold">
+                  <span>Débit :</span>
+                  <span id="arch-live-rate">0 tr/min</span>
                 </div>
+              </div>
+
+              <!-- CONNECTEUR SVG 1 -> 2 -->
+              <div class="hidden lg:flex lg:col-span-1 items-center justify-center">
+                <svg class="w-full h-10" viewBox="0 0 80 40">
+                  <line x1="2" y1="20" x2="68" y2="20" stroke="#06b6d4" stroke-width="3" class="arch-flow-line" />
+                  <polygon points="68,14 78,20 68,26" fill="#06b6d4" />
+                  <circle r="4" fill="#0891b2">
+                    <animateMotion dur="1.4s" repeatCount="indefinite" path="M 2,20 L 72,20" />
+                  </circle>
+                </svg>
+              </div>
+
+              <!-- NŒUD 2 : EDGE GATING FINOPS -->
+              <div data-arch-node="finops" class="arch-node lg:col-span-2 p-4 rounded-2xl bg-emerald-50/70 border-2 border-emerald-200 cursor-pointer transition-all duration-300 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-600 text-white">2. FINOPS GATE</span>
+                  <i class="fa-solid fa-filter-circle-dollar text-emerald-600"></i>
+                </div>
+                <div class="font-black text-slate-900 text-xs">Edge Gating Déterministe</div>
+                <p class="text-[11px] text-slate-600 leading-snug">Filtre SLA &amp; mots-clés avant tout appel LLM.</p>
+                <div class="pt-1 border-t border-emerald-200/70 flex justify-between text-[10px] font-mono text-emerald-800 font-bold">
+                  <span>0-Token :</span>
+                  <span id="arch-live-auto">0 résolus</span>
+                </div>
+              </div>
+
+              <!-- CONNECTEUR SVG 2 -> 3 -->
+              <div class="hidden lg:flex lg:col-span-1 items-center justify-center">
+                <svg class="w-full h-16" viewBox="0 0 80 60">
+                  <line id="svg-edge-llm" x1="2" y1="30" x2="68" y2="30" stroke="#6366f1" stroke-width="3" class="arch-flow-line" />
+                  <polygon points="68,24 78,30 68,36" fill="#6366f1" />
+                  <circle id="svg-dot-llm" r="4" fill="#4f46e5">
+                    <animateMotion dur="1.6s" repeatCount="indefinite" path="M 2,30 L 72,30" />
+                  </circle>
+                </svg>
+              </div>
+
+              <!-- NŒUD 3 : ORCHESTRATEUR MULTI-AGENTS LANGGRAPH -->
+              <div data-arch-node="langgraph" class="arch-node lg:col-span-3 p-4 rounded-2xl bg-indigo-50/80 border-2 border-indigo-200 cursor-pointer transition-all duration-300 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-indigo-600 text-white">3. LANGGRAPH + GPT-5</span>
+                  <i class="fa-solid fa-diagram-next text-indigo-600"></i>
+                </div>
+                <div class="font-black text-slate-900 text-xs">Superviseur Multi-Agents (APIM Zero-Trust)</div>
+                <div class="grid grid-cols-3 gap-1.5 pt-1 text-[10px] font-mono">
+                  <div id="subnode-rgpd" class="p-1.5 rounded-lg bg-white border border-indigo-200 text-center font-bold text-slate-700">1. RGPD</div>
+                  <div id="subnode-rse" class="p-1.5 rounded-lg bg-white border border-indigo-200 text-center font-bold text-slate-700">2. RSE KQL</div>
+                  <div id="subnode-wms" class="p-1.5 rounded-lg bg-white border border-indigo-200 text-center font-bold text-slate-700">3. ETA/Quai</div>
+                </div>
+                <div class="pt-1 border-t border-indigo-200/70 flex justify-between text-[10px] font-mono text-indigo-800 font-bold">
+                  <span>Tokens cumulés :</span>
+                  <span id="arch-live-tokens">0</span>
+                </div>
+              </div>
+
+              <!-- CONNECTEUR SVG 3 -> 4 -->
+              <div class="hidden lg:flex lg:col-span-1 items-center justify-center">
+                <svg class="w-full h-10" viewBox="0 0 80 40">
+                  <line x1="2" y1="20" x2="68" y2="20" stroke="#f59e0b" stroke-width="3" class="arch-flow-line" />
+                  <polygon points="68,14 78,20 68,26" fill="#f59e0b" />
+                  <circle r="4" fill="#d97706">
+                    <animateMotion dur="1.3s" repeatCount="indefinite" path="M 2,20 L 72,20" />
+                  </circle>
+                </svg>
+              </div>
+
+              <!-- NŒUD 4 : COSMOS DB + HITL -->
+              <div data-arch-node="cosmos_hitl" class="arch-node lg:col-span-1 p-3.5 rounded-2xl bg-amber-50/80 border-2 border-amber-300 cursor-pointer transition-all duration-300 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-600 text-white">4. ÉTAT</span>
+                  <i class="fa-solid fa-database text-amber-600 text-xs"></i>
+                </div>
+                <div class="font-black text-slate-900 text-[11px] leading-tight">Cosmos DB &amp; HITL</div>
+                <div class="text-[10px] font-mono text-rose-700 font-bold" id="arch-live-hitl">0 HITL</div>
+              </div>
+
             </div>
+
+            <!-- Ligne 2 : Couche Observabilité, KQL & Sécurité Entra ID -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3 pt-4 border-t border-slate-100 text-xs">
+              <div data-arch-node="kql" class="arch-node p-3.5 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer transition-all flex items-center gap-3">
+                <div class="w-9 h-9 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center shrink-0"><i class="fa-solid fa-table-columns"></i></div>
+                <div class="min-w-0">
+                  <div class="font-bold text-slate-800">Fabric Eventhouse (KQL)</div>
+                  <div class="text-[11px] text-slate-500 truncate">Functions CheckDriverRSE &amp; Audit immuable</div>
+                </div>
+              </div>
+
+              <div data-arch-node="foundry" class="arch-node p-3.5 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer transition-all flex items-center gap-3">
+                <div class="w-9 h-9 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center shrink-0"><i class="fa-solid fa-chart-line"></i></div>
+                <div class="min-w-0">
+                  <div class="font-bold text-slate-800">Foundry &amp; App Insights</div>
+                  <div class="text-[11px] text-slate-500 truncate">Spans OpenTelemetry gen_ai.agent.* &amp; Évals</div>
+                </div>
+              </div>
+
+              <div data-arch-node="security" class="arch-node p-3.5 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer transition-all flex items-center gap-3">
+                <div class="w-9 h-9 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center shrink-0"><i class="fa-solid fa-shield-halved"></i></div>
+                <div class="min-w-0">
+                  <div class="font-bold text-slate-800">Entra ID Zero-Trust &amp; RBAC</div>
+                  <div class="text-[11px] text-slate-500 truncate">MSAL PKCE, PyJWKClient &amp; contrôle 4-Yeux</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Panneau Inspecteur d'Architecture -->
+            <div id="arch-inspector-panel" class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+              <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+                <span class="font-black text-slate-800 uppercase flex items-center gap-2">
+                  <i class="fa-solid fa-microscope text-cyan-600"></i>
+                  <span id="arch-insp-title">Inspecteur d'Architecture — Sélectionnez une brique</span>
+                </span>
+                <span id="arch-insp-file" class="mono text-[11px] px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-bold">fabric_agent_consumer.py</span>
+              </div>
+              <p id="arch-insp-desc" class="text-slate-600 leading-relaxed">
+                Cliquez sur n'importe quel bloc ci-dessus pour afficher le détail des traitements, les règles FinOps, les appels KQL/LLM et les garanties Zero-Trust associées.
+              </p>
+              <div id="arch-insp-specs" class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 font-mono text-[11px]">
+                <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">PROTOCOLE</span><strong>AMQP / Event Hubs TLS</strong></div>
+                <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">LATENCE CIBLE</span><strong>&lt; 150 ms (0-Token) / ~1.8 s (LLM)</strong></div>
+                <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">RÉSILIENCE</span><strong>Fallback HITL &amp; Anti-écrasement</strong></div>
+              </div>
+            </div>
+
+          </div>
         </div>
 
       </div>
     </main>
 
-<!-- VUE 8 : DROITS ET ADMINISTRATION -->
+    <!-- VUE 8 : DROITS ET ADMINISTRATION -->
     <main id="view-admin-roles" class="p-6 flex-1 w-full space-y-6 hidden">
       <div class="p-5 rounded-2xl bg-gradient-to-r from-rose-50 via-white to-white border border-rose-200 shadow-sm flex items-center justify-between">
         <div class="flex items-center gap-3">

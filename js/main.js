@@ -83,6 +83,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   setupEventListeners();
   loadCompanyBranding();
   initRules();
+  initArchitectureFlowView();
   
   if (document.getElementById('fleet-map')) initMap();
   
@@ -151,6 +152,8 @@ function updateThroughputUI(eventsPerMin) {
       dotEl.className = "w-2 h-2 rounded-full bg-slate-400";
     }
   }
+
+  updateArchitectureLiveMetrics();
 }
 
 function initThroughputMonitor() {
@@ -767,6 +770,8 @@ function syncGlobalKpiCounters() {
   );
   const kpiTot = document.getElementById('kpi-total-tokens');
   if (kpiTot) kpiTot.innerText = totalTokensSum.toLocaleString('fr-FR');
+
+  updateArchitectureLiveMetrics();
 }
 
 function connectWebSocket() {
@@ -1237,6 +1242,7 @@ function switchTab(tab) {
   if (tab === 'fullscreen-map') { if (!state.maps.fullscreen) initFullscreenMap(); else setTimeout(() => state.maps.fullscreen.invalidateSize(), 150); applyFsFilters(); }
   if (tab === 'hitl') { if (!state.maps.hitl) initHitlMap(); else setTimeout(() => state.maps.hitl.invalidateSize(), 150); populateHitlTruckDropdown(); renderArbitrageQueue(); }
   if (tab === 'fleet-manager') renderFleetManagerTable();
+  if (tab === 'rules') updateArchitectureLiveMetrics();
   if (tab === 'history') {
     fetch('/api/hitl/history')
       .then(r => r.ok ? r.json() : null)
@@ -2374,4 +2380,197 @@ function exportSelectedToCSV(mode) {
   URL.revokeObjectURL(url);
   
   showNotification(`Export généré : ${checkboxes.length} dossier(s)`, "success");
+}
+
+// ==========================================
+// 7. VUE ANIMÉE ARCHITECTURE & FLUX TEMPS RÉEL
+// ==========================================
+const ARCH_NODE_DETAILS = {
+  ingestion: {
+    title: "1. Ingestion Télémétrique & Simulation Certifiée",
+    file: "fabric_producer.py / api/routes.py",
+    desc: "Les capteurs IoT de la flotte (31 véhicules) publient en continu dans Microsoft Fabric Eventstream (Event Hubs). Le simulateur TMS (/api/simulate/custom-truck) injecte des scénarios signés par jeton Entra ID avec transcription vocale Web Speech API.",
+    proto: "Event Hubs (AMQP) & REST POST",
+    latency: "Streaming continu (tr/min)",
+    resilience: "Checkpointing partitionné EventHubConsumerClient"
+  },
+  finops: {
+    title: "2. Edge Gating FinOps (Filtrage 0-Token)",
+    file: "fabric_agent_consumer.py :: should_trigger_llm()",
+    desc: "Avant d'invoquer un LLM, un moteur déterministe évalue la priorité (P1-P3), le retard (<=15m nominal, >30m P2, >60m P1) et les mots-clés critiques (accident, frigo, crevaison, douane). Environ 80 % des trames nominales sont résolues à 0 token.",
+    proto: "Rules Engine Python in-memory",
+    latency: "< 2 ms (0 € coût LLM)",
+    resilience: "Respect du bouton Pause IA (SYSTEM_HEARTBEAT)"
+  },
+  langgraph: {
+    title: "3. Orchestration Multi-Agents LangGraph",
+    file: "agent_graph.py :: logistics_agent_graph",
+    desc: "Graphe d'états exécutant séquentiellement : (1) Pseudonymisation RGPD (DriverToken), (2) Interrogation KQL du temps de conduite légal (RSE), (3) Calcul de l'ETA projeté (projected_eta), ouverture de quai WMS et pénalités contractuelles SLA.",
+    proto: "Azure API Management (APIM) -> Azure OpenAI",
+    latency: "~1.2 s à 2.4 s par arbitrage",
+    resilience: "Fallback déterministe sécurisé si quota/timeout LLM"
+  },
+  cosmos_hitl: {
+    title: "4. Persistance Cosmos DB & Boucle Humaine (HITL)",
+    file: "fabric_agent_consumer.py / main.py / js/main.js",
+    desc: "Upsert temps réel dans TourDeControleDB/production_state avec protection anti-écrasement tant qu'un dossier HITL n'est pas tranché. Si le surcoût dépasse le seuil configuré ou en cas d'alerte critique P3, l'exploitant valide ou reporte l'opération.",
+    proto: "Azure Cosmos DB SDK + Polling REST 3s",
+    latency: "< 40 ms lecture/écriture",
+    resilience: "Archivage audit HISTORY_USAGE (TTL 90 jours)"
+  },
+  kql: {
+    title: "Observabilité & Fonctions KQL Fabric Eventhouse",
+    file: "fabric_kql_service.py",
+    desc: "Exécution de fonctions KQL paramétrées (CheckDriverRSE) pour vérifier les heures de conduite restantes et journalisation immuable de chaque arbitrage IA ou humain (auditer_decision_agent).",
+    proto: "Azure Kusto Data SDK (KQL)",
+    latency: "~180 ms par requête KQL",
+    resilience: "Mode dégradé local si Eventhouse inaccessible"
+  },
+  foundry: {
+    title: "LLMOps, Tracing OpenTelemetry & Évaluations",
+    file: "fabric_agent_consumer.py / evals/run_evaluations.py",
+    desc: "FoundryAgentSpanProcessor injecte les attributs sémantiques gen_ai.agent.id, tokens entrants/sortants et décisions métier vers Application Insights et Microsoft Foundry. Le pipeline CI/CD exécute des évaluations automatisées avant déploiement.",
+    proto: "OpenTelemetry OTLP -> Azure Monitor",
+    latency: "Export asynchrone non-bloquant",
+    resilience: "NullContext automatique si clé AppInsights absente"
+  },
+  security: {
+    title: "Architecture Zero-Trust & Contrôle d'Accès RBAC",
+    file: "core/security.py / js/auth.js",
+    desc: "Authentification MSAL PKCE côté navigateur, validation cryptographique des JWT Entra ID via PyJWKClient côté FastAPI, et matrice RBAC dynamique stockée dans Cosmos DB (Admin.All, Operations.Manager, Dispatcher.Approver, FinOps.Auditor).",
+    proto: "OAuth 2.0 / OIDC Bearer JWT",
+    latency: "Cache JWKS en mémoire",
+    resilience: "Auto-bootstrap Admin.All sur base vierge"
+  }
+};
+
+function updateArchitectureLiveMetrics() {
+  const rateEl = document.getElementById('arch-live-rate');
+  const mainRateEl = document.getElementById('events-per-minute');
+  if (rateEl && mainRateEl) rateEl.innerText = `${mainRateEl.innerText} tr/min`;
+
+  const autoEl = document.getElementById('arch-live-auto');
+  const mainAutoEl = document.getElementById('auto-resolved-count');
+  if (autoEl && mainAutoEl) autoEl.innerText = `${mainAutoEl.innerText} résolus`;
+
+  const tokEl = document.getElementById('arch-live-tokens');
+  const mainTokEl = document.getElementById('kpi-total-tokens');
+  if (tokEl && mainTokEl) tokEl.innerText = mainTokEl.innerText;
+
+  const hitlEl = document.getElementById('arch-live-hitl');
+  if (hitlEl) hitlEl.innerText = `${state.pendingArbitrations.length} en attente`;
+}
+
+function initArchitectureFlowView() {
+  const btnSla = document.getElementById('btn-rules-tab-sla');
+  const btnArch = document.getElementById('btn-rules-tab-arch');
+  const viewSla = document.getElementById('rules-subview-sla');
+  const viewArch = document.getElementById('rules-subview-arch');
+
+  if (btnSla && btnArch && viewSla && viewArch) {
+    btnSla.addEventListener('click', () => {
+      viewSla.classList.remove('hidden');
+      viewArch.classList.add('hidden');
+      btnSla.className = "px-3.5 py-1.5 rounded-lg bg-white text-indigo-700 shadow-sm transition cursor-pointer flex items-center gap-1.5";
+      btnArch.className = "px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer flex items-center gap-1.5";
+    });
+
+    btnArch.addEventListener('click', () => {
+      viewArch.classList.remove('hidden');
+      viewSla.classList.add('hidden');
+      btnArch.className = "px-3.5 py-1.5 rounded-lg bg-white text-cyan-700 shadow-sm transition cursor-pointer flex items-center gap-1.5";
+      btnSla.className = "px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer flex items-center gap-1.5";
+      updateArchitectureLiveMetrics();
+    });
+  }
+
+  document.querySelectorAll('[data-arch-node]').forEach(card => {
+    card.addEventListener('click', () => {
+      document.querySelectorAll('[data-arch-node]').forEach(c => c.classList.remove('arch-node-active'));
+      card.classList.add('arch-node-active');
+      const key = card.dataset.archNode;
+      const info = ARCH_NODE_DETAILS[key];
+      if (!info) return;
+
+      const titleEl = document.getElementById('arch-insp-title');
+      const fileEl = document.getElementById('arch-insp-file');
+      const descEl = document.getElementById('arch-insp-desc');
+      const specsEl = document.getElementById('arch-insp-specs');
+
+      if (titleEl) titleEl.innerText = info.title;
+      if (fileEl) fileEl.innerText = info.file;
+      if (descEl) descEl.innerText = info.desc;
+      if (specsEl) {
+        specsEl.innerHTML = `
+          <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">PROTOCOLE</span><strong>${info.proto}</strong></div>
+          <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">PERFORMANCE</span><strong>${info.latency}</strong></div>
+          <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">RÉSILIENCE</span><strong>${info.resilience}</strong></div>
+        `;
+      }
+    });
+  });
+
+  let simTimer = null;
+  const runStepAnimation = (steps, badgeLabel) => {
+    if (simTimer) clearInterval(simTimer);
+    const bannerText = document.getElementById('arch-step-text');
+    const bannerBadge = document.getElementById('arch-step-badge');
+    if (bannerBadge) bannerBadge.innerText = badgeLabel;
+
+    let idx = 0;
+    const applyStep = () => {
+      document.querySelectorAll('[data-arch-node]').forEach(c => c.classList.remove('arch-node-active'));
+      ['subnode-rgpd', 'subnode-rse', 'subnode-wms'].forEach(id => {
+        document.getElementById(id)?.classList.remove('bg-indigo-600', 'text-white');
+      });
+
+      const current = steps[idx];
+      if (!current) {
+        clearInterval(simTimer);
+        return;
+      }
+      const targetCard = document.querySelector(`[data-arch-node="${current.node}"]`);
+      if (targetCard) targetCard.classList.add('arch-node-active');
+      if (current.subnode) {
+        document.getElementById(current.subnode)?.classList.add('bg-indigo-600', 'text-white');
+      }
+      if (bannerText) bannerText.innerText = current.msg;
+      idx++;
+    };
+
+    applyStep();
+    simTimer = setInterval(applyStep, 1400);
+  };
+
+  document.getElementById('btn-arch-sim-fast')?.addEventListener('click', () => {
+    runStepAnimation([
+      { node: 'ingestion', msg: "Étape 1/3 : Trame GPS reçue sur Eventstream (TRUCK-07, retard +10 min, fret P1)." },
+      { node: 'finops', msg: "Étape 2/3 : Edge Gating FinOps -> Retard <= 15 min sans mot-clé critique. Bypass LLM (0 token consommé)." },
+      { node: 'cosmos_hitl', msg: "Étape 3/3 : Upsert direct dans Cosmos DB (status: NOMINAL, ETA recalculé) et mise à jour carte." }
+    ], "SIMULATION 0-TOKEN");
+  });
+
+  document.getElementById('btn-arch-sim-ai')?.addEventListener('click', () => {
+    runStepAnimation([
+      { node: 'ingestion', msg: "Étape 1/6 : Alerte P3 reçue (TRUCK-SIM-01, +90 min, 'Crevaison sur A1')." },
+      { node: 'finops', msg: "Étape 2/6 : Edge Gating FinOps -> Seuil P3 dépassé + mot-clé 'crevaison'. Escalade vers LangGraph." },
+      { node: 'langgraph', subnode: 'subnode-rgpd', msg: "Étape 3/6 : Node 1 RGPD -> Pseudonymisation du conducteur (DRV-TEST-999) avant appel GPT-5." },
+      { node: 'langgraph', subnode: 'subnode-rse', msg: "Étape 4/6 : Node 2 RSE KQL -> Vérification temps de conduite légal dans Fabric Eventhouse." },
+      { node: 'langgraph', subnode: 'subnode-wms', msg: "Étape 5/6 : Node 3 Router WMS -> Recalcul ETA (19h21) et pénalités SLA (1 850 € > seuil HITL)." },
+      { node: 'cosmos_hitl', msg: "Étape 6/6 : Persistance Cosmos DB (PENDING_HITL) + Trace OpenTelemetry Foundry + File Arbitrage." }
+    ], "SIMULATION LANGGRAPH + HITL");
+  });
+
+  document.getElementById('btn-arch-sim-live')?.addEventListener('click', () => {
+    if (simTimer) clearInterval(simTimer);
+    document.querySelectorAll('[data-arch-node]').forEach(c => c.classList.remove('arch-node-active'));
+    ['subnode-rgpd', 'subnode-rse', 'subnode-wms'].forEach(id => {
+      document.getElementById(id)?.classList.remove('bg-indigo-600', 'text-white');
+    });
+    const bannerText = document.getElementById('arch-step-text');
+    const bannerBadge = document.getElementById('arch-step-badge');
+    if (bannerBadge) bannerBadge.innerText = "LIVE TELEMETRY";
+    if (bannerText) bannerText.innerText = "Flux temps réel actif : ingestion Eventstream -> filtrage FinOps -> persistance Cosmos DB.";
+    updateArchitectureLiveMetrics();
+  });
 }
