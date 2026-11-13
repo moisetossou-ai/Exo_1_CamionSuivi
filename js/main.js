@@ -498,6 +498,13 @@ function setupEventListeners() {
     if (e.target.id === 'hitl-select-all') {
       document.querySelectorAll('.hitl-item-checkbox').forEach(cb => cb.checked = e.target.checked);
     }
+    if (e.target.classList.contains('hitl-item-checkbox')) {
+      const selectAllCb = document.getElementById('hitl-select-all');
+      if (selectAllCb) {
+        const allCbs = Array.from(document.querySelectorAll('.hitl-item-checkbox'));
+        selectAllCb.checked = allCbs.length > 0 && allCbs.every(cb => cb.checked);
+      }
+    }
   });
 
   document.addEventListener('click', (e) => {
@@ -737,6 +744,7 @@ function matchDateFilterLocal(dateString, periodVal, customStart, customEnd) {
 // 3. LOGIQUE RÉSEAU & SYNCHRONISATION COSMOS DB
 // ==========================================
 let isInitialCosmosSync = true;
+let isBulkProcessingHitl = false;
 
 function syncGlobalKpiCounters() {
   const navBadge = document.getElementById('nav-hitl-badge');
@@ -775,7 +783,7 @@ function connectWebSocket() {
 }
 
 async function fetchFleetData() {
-  if (state.isPaused) return;
+  if (state.isPaused || isBulkProcessingHitl) return;
   
   try {
     const response = await fetch('/api/fleet');
@@ -1045,17 +1053,98 @@ async function resolveArbitrage(idx, action, skipRender = false) {
 
 async function bulkResolveHitl(action) {
   const checkboxes = document.querySelectorAll('.hitl-item-checkbox:checked');
-  if (checkboxes.length === 0) return addLog("warn", "Action annulée : Sélectionnez au moins un dossier HITL.");
-  
-  const activeBtn = action === 'valider' ? document.getElementById('btn-bulk-valider') : document.getElementById('btn-bulk-reporter');
-  const originalHtml = activeBtn ? activeBtn.innerHTML : '';
-  if (activeBtn) { activeBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> En cours...'; activeBtn.classList.add('opacity-75', 'cursor-not-allowed'); }
+  if (checkboxes.length === 0) {
+    showNotification("Sélectionnez au moins un dossier HITL.", "warn");
+    return addLog("warn", "Action annulée : Sélectionnez au moins un dossier HITL.");
+  }
 
-  const indices = Array.from(checkboxes).map(cb => parseInt(cb.value, 10)).sort((a, b) => b - a);
-  for (const idx of indices) await resolveArbitrage(idx, action, true); 
-  
-  populateFilterDropdowns(); populateHitlTruckDropdown(); applyFilters(); renderArbitrageQueue(); renderFleet();
-  if (activeBtn) { activeBtn.innerHTML = originalHtml; activeBtn.classList.remove('opacity-75', 'cursor-not-allowed'); }
+  const truckIds = Array.from(checkboxes)
+    .map(cb => cb.dataset.truckId)
+    .filter(Boolean);
+  const total = truckIds.length;
+  if (total === 0) return;
+
+  isBulkProcessingHitl = true;
+
+  const btnValider = document.getElementById('btn-bulk-valider');
+  const btnReporter = document.getElementById('btn-bulk-reporter');
+  const selectAllCb = document.getElementById('hitl-select-all');
+  const activeBtn = action === 'valider' ? btnValider : btnReporter;
+  const originalHtml = activeBtn ? activeBtn.innerHTML : '';
+
+  if (btnValider) { btnValider.disabled = true; btnValider.classList.add('opacity-60', 'cursor-not-allowed'); }
+  if (btnReporter) { btnReporter.disabled = true; btnReporter.classList.add('opacity-60', 'cursor-not-allowed'); }
+  if (selectAllCb) selectAllCb.disabled = true;
+
+  const queueContainer = document.getElementById('arbitrage-queue-container');
+  let progressBox = document.getElementById('hitl-bulk-progress');
+  if (!progressBox && queueContainer && queueContainer.parentElement) {
+    progressBox = document.createElement('div');
+    progressBox.id = 'hitl-bulk-progress';
+    queueContainer.parentElement.insertBefore(progressBox, queueContainer);
+  }
+
+  const isApprove = action === 'valider';
+  const actionLabel = isApprove ? "Validation des arbitrages en cours" : "Report des tournées en cours";
+  const barColor = isApprove ? "bg-emerald-600" : "bg-slate-600";
+  const boxStyle = isApprove
+    ? "p-3.5 mb-3 rounded-2xl bg-emerald-50 border border-emerald-200 shadow-sm space-y-2 text-xs"
+    : "p-3.5 mb-3 rounded-2xl bg-slate-100 border border-slate-300 shadow-sm space-y-2 text-xs";
+
+  const updateProgressUI = (done, currentTruckId) => {
+    const pct = Math.round((done / total) * 100);
+    if (activeBtn) {
+      activeBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${done}/${total} (${pct}%)`;
+    }
+    if (progressBox) {
+      progressBox.className = boxStyle;
+      progressBox.innerHTML = `
+        <div class="flex items-center justify-between font-bold ${isApprove ? 'text-emerald-900' : 'text-slate-800'}">
+          <span class="flex items-center gap-2">
+            <i class="fa-solid fa-spinner fa-spin"></i>
+            <span>${actionLabel}${currentTruckId ? ` — ${currentTruckId}` : ''}</span>
+          </span>
+          <span class="mono">${done} / ${total} (${pct}%)</span>
+        </div>
+        <div class="w-full h-2.5 rounded-full bg-white/90 border border-slate-200 overflow-hidden">
+          <div class="h-full ${barColor} transition-all duration-200 rounded-full" style="width: ${pct}%;"></div>
+        </div>
+      `;
+    }
+  };
+
+  try {
+    updateProgressUI(0, truckIds[0]);
+
+    for (let i = 0; i < total; i++) {
+      const tId = truckIds[i];
+      updateProgressUI(i, tId);
+      const currentIdx = state.pendingArbitrations.findIndex(p => p.truck_id === tId);
+      if (currentIdx !== -1) {
+        await resolveArbitrage(currentIdx, action, true);
+      }
+      updateProgressUI(i + 1, tId);
+    }
+
+    if (selectAllCb) selectAllCb.checked = false;
+    document.querySelectorAll('.hitl-item-checkbox').forEach(cb => { cb.checked = false; });
+
+    populateFilterDropdowns();
+    populateHitlTruckDropdown();
+    applyFilters();
+    renderArbitrageQueue();
+    renderFleet();
+    syncGlobalKpiCounters();
+
+    showNotification(`${total} dossier(s) ${isApprove ? 'validé(s)' : 'reporté(s)'} avec succès.`, "success");
+  } finally {
+    isBulkProcessingHitl = false;
+    if (progressBox) progressBox.remove();
+    if (btnValider) { btnValider.disabled = false; btnValider.classList.remove('opacity-60', 'cursor-not-allowed'); }
+    if (btnReporter) { btnReporter.disabled = false; btnReporter.classList.remove('opacity-60', 'cursor-not-allowed'); }
+    if (selectAllCb) { selectAllCb.disabled = false; selectAllCb.checked = false; }
+    if (activeBtn) activeBtn.innerHTML = originalHtml;
+  }
 }
 
 // ==========================================
@@ -1269,11 +1358,13 @@ function renderArbitrageQueue() {
   const container = document.getElementById('arbitrage-queue-container');
   const costEl = document.getElementById('hitl-total-cost');
   const countEl = document.getElementById('hitl-filtered-count');
+  const selectAllCb = document.getElementById('hitl-select-all');
   
   syncGlobalKpiCounters();
   if (!container) return;
 
   if (state.pendingArbitrations.length === 0) {
+    if (selectAllCb) selectAllCb.checked = false;
     if (costEl) costEl.innerText = "0 €";
     if (countEl) countEl.innerText = "0 / 0";
     closeHitlCard();
@@ -1333,28 +1424,57 @@ function renderArbitrageQueue() {
 
   let totalCost = 0;
   const htmlOutput = matchedEntries.map(({ item, originalIdx }) => {
-    const itemCost = Number(item.cost ?? item.cost_eur) || 0;
+    const truck = state.FLEET_MAP[item.truck_id] || {};
+    const itemCost = Number(item.cost ?? item.cost_eur ?? truck.cost) || 0;
     totalCost += itemCost;
-    let prioLabel = item.priority == 3 ? '<span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold">P3</span>' : (item.priority == 2 ? '<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-bold">P2</span>' : '<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 font-bold">P1</span>');
-    const displayDate = formatDisplayDateTime(item.timestamp || item.created_at || item.iso_time);
-    const delayMin = Number(item.delay || item.delay_minutes) || 0;
+    const prioLabel = item.priority == 3 ? '<span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold">P3</span>' : (item.priority == 2 ? '<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-bold">P2</span>' : '<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 font-bold">P1</span>');
+    const rawTs = item.timestamp || item.created_at || item.iso_time;
+    const displayDate = formatDisplayDateTime(rawTs);
+    const delayMin = Number(item.delay ?? item.delay_minutes ?? truck.delay) || 0;
+
+    const driverToken = item.driver_token || truck.driver_token || "--";
+    const axis = item.axis || truck.axis || "Axe non spécifié";
+    const cargo = item.cargo_type || item.cargo || truck.cargo || "Fret standard";
+    const incident = item.incident_reason || item.incident || truck.comment || "Anomalie détectée";
+    const voiceTranscript = item.driver_voice_transcript || "";
+    const warehouseNote = item.warehouse_text_note || "";
+
+    const rawEta = item.eta_calculated || item.delayed_eta || item.eta || truck.eta_calculated || (item.projected_eta ? item.projected_eta.slice(11, 16) : null);
+    const etaBase = rawEta || (() => {
+      const parsedBase = rawTs ? parseEventDate(rawTs) : new Date();
+      const baseMs = !isNaN(parsedBase.getTime()) ? parsedBase.getTime() : Date.now();
+      const d = new Date(baseMs + (120 + delayMin) * 60000);
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    })();
+    const etaDisplay = String(etaBase).replace(':', 'h');
 
     return `
-      <div data-action="focus-hitl" data-id="${item.truck_id}" class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2 hover:border-cyan-400 hover:ring-2 hover:ring-cyan-100 transition-all cursor-pointer">
+      <div data-action="focus-hitl" data-id="${item.truck_id}" class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2.5 hover:border-cyan-400 hover:ring-2 hover:ring-cyan-100 transition-all cursor-pointer">
         <div class="flex justify-between items-start gap-2">
           <div class="flex items-center gap-2 flex-wrap">
-            <input type="checkbox" value="${originalIdx}" class="hitl-item-checkbox w-4 h-4 rounded border-slate-300 text-cyan-600 cursor-pointer">
-            <span class="font-bold text-sm text-slate-900">${item.truck_id} <span class="text-slate-500 text-[10px] font-mono border border-slate-200 px-1 rounded bg-slate-50">${item.license_plate || 'XX-000-XX'}</span></span>
+            <input type="checkbox" value="${originalIdx}" data-truck-id="${item.truck_id}" onclick="event.stopPropagation()" class="hitl-item-checkbox w-4 h-4 rounded border-slate-300 text-cyan-600 cursor-pointer">
+            <span class="font-bold text-sm text-slate-900">${item.truck_id} <span class="text-slate-500 text-[10px] font-mono border border-slate-200 px-1 rounded bg-slate-50">${item.license_plate || 'XX-000-XX'}</span> <span class="text-cyan-700 text-[10px] font-mono font-bold">(${driverToken})</span></span>
             ${prioLabel}
             ${delayMin > 0 ? `<span class="mono text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-bold">+${delayMin} min</span>` : ''}
+            <span class="mono text-[10px] px-2 py-0.5 rounded bg-cyan-50 text-cyan-800 border border-cyan-200 font-bold"><i class="fa-regular fa-clock mr-1"></i>ETA : ${etaDisplay}</span>
           </div>
           <div class="text-right shrink-0">
             <span class="text-rose-600 font-mono font-bold text-sm block">${itemCost} €</span>
-            <span class="text-[10px] font-mono text-slate-400 block"><i class="fa-regular fa-clock mr-1"></i>${displayDate}</span>
+            <span class="text-[10px] font-mono text-slate-400 block">${displayDate}</span>
           </div>
         </div>
-        <p class="text-xs text-slate-600 leading-relaxed">${item.decision || "Escalade requise"}</p>
-        <div class="flex gap-2 pt-2">
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-100 text-[11px] text-slate-600">
+          <div class="truncate" title="${axis}"><i class="fa-solid fa-route text-slate-400 mr-1"></i><strong class="text-slate-700">Axe :</strong> ${axis}</div>
+          <div class="truncate" title="${cargo}"><i class="fa-solid fa-box-open text-indigo-400 mr-1"></i><strong class="text-slate-700">Fret :</strong> ${cargo}</div>
+          <div class="truncate" title="${incident}"><i class="fa-solid fa-triangle-exclamation text-amber-500 mr-1"></i><strong class="text-slate-700">Motif :</strong> ${incident}</div>
+        </div>
+
+        ${voiceTranscript ? `<div class="px-3 py-1.5 rounded-lg bg-indigo-50/60 border border-indigo-100 text-[11px] text-indigo-900 italic"><i class="fa-solid fa-headset mr-1.5 text-indigo-600"></i>« ${voiceTranscript} »</div>` : ''}
+        ${warehouseNote ? `<div class="px-3 py-1.5 rounded-lg bg-amber-50/70 border border-amber-100 text-[11px] text-amber-900"><i class="fa-solid fa-warehouse mr-1.5 text-amber-600"></i><strong>Quai :</strong> ${warehouseNote}</div>` : ''}
+
+        <p class="text-xs text-slate-700 leading-relaxed">${item.decision || "Escalade requise"}</p>
+        <div class="flex gap-2 pt-1">
           <button data-action="resolve-valider" data-idx="${originalIdx}" class="flex-1 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer transition">Valider</button>
           <button data-action="resolve-reporter" data-idx="${originalIdx}" class="flex-1 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold border cursor-pointer transition">Reporter</button>
         </div>
@@ -1362,6 +1482,7 @@ function renderArbitrageQueue() {
     `;
   });
 
+  if (selectAllCb) selectAllCb.checked = false;
   if (costEl) costEl.innerText = totalCost + " €";
   if (countEl) countEl.innerText = `${matchedEntries.length} / ${state.pendingArbitrations.length}`;
   container.innerHTML = htmlOutput.length === 0 ? '<div class="p-8 rounded-2xl bg-white text-slate-500 text-center italic border border-slate-200 shadow-sm">Aucun dossier trouvé.</div>' : htmlOutput.join('');
@@ -2061,10 +2182,11 @@ function renderActiveEventCard(data) {
   const axis = data.axis || truck.axis || "--";
   const cargo = data.cargo_type || data.cargo || truck.cargo || "--";
   const rawEta = data.eta_calculated || data.delayed_eta || data.eta || truck.eta_calculated || (data.projected_eta ? data.projected_eta.slice(11, 16) : null);
-  const eta = rawEta || (() => {
+  const etaBase = rawEta || (() => {
     const d = new Date(Date.now() + (120 + delay) * 60000);
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   })();
+  const eta = String(etaBase).replace(':', 'h');
   const decision = data.decision || data.arbitration_summary || truck.decision || (isCritical ? "Arbitrage requis par l'exploitant." : null);
 
   const badge = delay > 0 ? `<span class="mono px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold">+${delay} min de retard</span>` : `<span class="mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">Trafic nominal</span>`;
