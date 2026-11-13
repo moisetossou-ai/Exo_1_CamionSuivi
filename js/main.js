@@ -859,6 +859,7 @@ function processIncomingCosmosEvent(data) {
   truck.axis = data.axis || truck.axis;
   truck.comment = data.incident_reason || data.incident || truck.comment || "";
   truck.decision = data.decision || data.arbitration_summary || truck.decision || "";
+  truck.eta_calculated = data.eta_calculated || data.delayed_eta || data.eta || (data.projected_eta ? data.projected_eta.slice(11, 16) : null) || truck.eta_calculated || "";
   if (!truck.origin || truck.origin === "COSMOS_DB") truck.origin = "FABRIC_STREAM";
   
   truck.status = requiresHuman ? "critical" : "ok";
@@ -907,6 +908,7 @@ function processIncomingCosmosEvent(data) {
     data.delay_minutes = delayMin;
     data.cost = costEur;
     data.cost_eur = costEur;
+    data.eta_calculated = truck.eta_calculated;
     data.incident = data.incident_reason || data.incident || "Incident critique";
     data.decision = data.decision || data.arbitration_summary || "Escalade HITL requise.";
     
@@ -1198,7 +1200,7 @@ function applyDashboardFilters() {
     if (!state.markers[t.id] && state.maps.main) updateTruckMarker(t);
     if (state.markers[t.id] && state.maps.main) {
       if (ok && !state.maps.main.hasLayer(state.markers[t.id])) state.markers[t.id].addTo(state.maps.main);
-      if (!ok && state.maps.main.hasLayer(state.markers[t.id])) state.maps.main.removeLayer(state.markers[t.id]);
+      if (!ok && state.maps.main.hasLayer(state.markers[t.id])) state.markers[t.id].removeLayer(state.markers[t.id]);
     }
     if (ok) visible.push(t);
   });
@@ -1871,6 +1873,9 @@ async function sendCustomTruckEvent(event) {
   const rawCoords = (document.getElementById('sim-gps-coords')?.value || "48.8566,2.3522").split(',');
   const latVal = parseFloat(rawCoords[0]) || 48.8566;
   const lngVal = parseFloat(rawCoords[1]) || 2.3522;
+  const delayVal = parseInt(document.getElementById('sim-delay')?.value, 10) || 45;
+  const estEtaDate = new Date(Date.now() + (120 + delayVal) * 60000);
+  const computedSimEta = `${String(estEtaDate.getHours()).padStart(2, '0')}:${String(estEtaDate.getMinutes()).padStart(2, '0')}`;
 
   const payload = {
     truck_id: document.getElementById('sim-truck-id')?.value || "MON-CAMION",
@@ -1881,7 +1886,9 @@ async function sendCustomTruckEvent(event) {
     warehouse_id: document.getElementById('sim-destination')?.value || "STANDARD_WH",
     priority: parseInt(document.getElementById('sim-priority')?.value, 10) || 3,
     cargo_type: document.getElementById('sim-cargo')?.value || "Fret",
-    delay_minutes: parseInt(document.getElementById('sim-delay')?.value, 10) || 45,
+    delay_minutes: delayVal,
+    delayed_eta: computedSimEta,
+    eta_calculated: computedSimEta,
     incident_reason: incidentText,
     driver_voice_transcript: voiceText,
     warehouse_text_note: document.getElementById('sim-warehouse-note')?.value || "",
@@ -2053,7 +2060,11 @@ function renderActiveEventCard(data) {
   const incident = data.incident || data.incident_reason || truck.comment || "Trafic suivi manuellement";
   const axis = data.axis || truck.axis || "--";
   const cargo = data.cargo_type || data.cargo || truck.cargo || "--";
-  const eta = data.eta_calculated || data.delayed_eta || data.eta || (data.projected_eta ? data.projected_eta.slice(11, 16) : null) || "--:--";
+  const rawEta = data.eta_calculated || data.delayed_eta || data.eta || truck.eta_calculated || (data.projected_eta ? data.projected_eta.slice(11, 16) : null);
+  const eta = rawEta || (() => {
+    const d = new Date(Date.now() + (120 + delay) * 60000);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  })();
   const decision = data.decision || data.arbitration_summary || truck.decision || (isCritical ? "Arbitrage requis par l'exploitant." : null);
 
   const badge = delay > 0 ? `<span class="mono px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold">+${delay} min de retard</span>` : `<span class="mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">Trafic nominal</span>`;

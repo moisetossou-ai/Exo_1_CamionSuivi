@@ -397,8 +397,10 @@ async def simulate_custom_truck_endpoint(
         "longitude": req.longitude,
         "delay": req.delay_minutes,
         "delay_minutes": req.delay_minutes,
+        "eta": req.delayed_eta,
         "eta_initial": req.initial_eta,
         "eta_calculated": req.delayed_eta,
+        "delayed_eta": req.delayed_eta,
         "driver_voice_transcript": req.driver_voice_transcript,
         "warehouse_text_note": req.warehouse_text_note,
         "cost": 0.0,
@@ -436,11 +438,19 @@ async def simulate_custom_truck_endpoint(
     c_tok = int(payload.get("completion_tokens") or 95)
     t_tok = int(payload.get("total_tokens") or (p_tok + c_tok))
     model_used = str(payload.get("model_name") or default_model)
+    eta_val = str(
+        payload.get("eta_calculated")
+        or payload.get("delayed_eta")
+        or req.delayed_eta
+    )
 
     payload["requires_hitl"] = requires_hitl_bool
     payload["requires_human"] = requires_hitl_bool
     payload["cost"] = cost_val
     payload["cost_eur"] = cost_val
+    payload["eta"] = eta_val
+    payload["eta_calculated"] = eta_val
+    payload["delayed_eta"] = eta_val
     payload["decision"] = decision_txt
     payload["prompt_tokens"] = p_tok
     payload["completion_tokens"] = c_tok
@@ -468,6 +478,9 @@ async def simulate_custom_truck_endpoint(
                 "axis": req.axis,
                 "delay_minutes": req.delay_minutes,
                 "delay": req.delay_minutes,
+                "eta": eta_val,
+                "eta_calculated": eta_val,
+                "delayed_eta": eta_val,
                 "incident_reason": req.incident_reason,
                 "incident": req.incident_reason,
                 "driver_voice_transcript": req.driver_voice_transcript,
@@ -503,6 +516,9 @@ async def simulate_custom_truck_endpoint(
                     "decision": decision_txt,
                     "priority": req.priority,
                     "delay_minutes": req.delay_minutes,
+                    "eta": eta_val,
+                    "eta_calculated": eta_val,
+                    "delayed_eta": eta_val,
                     "iso_time": now_str,
                 }
                 await asyncio.to_thread(container.upsert_item, usage_doc)
