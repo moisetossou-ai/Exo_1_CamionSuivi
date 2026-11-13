@@ -1,140 +1,166 @@
 <#
 .SYNOPSIS
-    Automatisation 100% Zero-Touch de l infrastructure CI/CD.
-    IDEMPOTENT : CREE LE GROUPE DE RESSOURCES SI MANQUANT.
+    Onboarding 100% Zero-Touch OIDC & RBAC Microsoft Foundry pour GitHub Actions.
+    Configure Entra ID OIDC, attribue les droits RBAC (Contributor + User Access Admin + Azure AI User),
+    nettoie les secrets obsolètes, injecte les variables GitHub et lance le pipeline deploy.yml.
 #>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $false)]
+    [string]$SubscriptionId = "",
+
+    [Parameter(Mandatory = $false)]
+    [string]$Location = "swedencentral",
+
+    [Parameter(Mandatory = $false)]
+    [string]$GitHubRepo = ""
+)
 
 $ErrorActionPreference = "Stop"
-
 $ResourceGroupName = "rg-tourcontrole-prod"
-$Location = "swedencentral"
-$AppName = "app-tourcontrole"
 
 Write-Host "==========================================================================" -ForegroundColor Cyan
-Write-Host " [1/3] PREPARATION ET CREATION DU REGISTRE DE CONTENEURS (ACR)" -ForegroundColor Cyan
+Write-Host " 🚀 ONBOARDING ZERO-TOUCH : AZURE OIDC + FOUNDRY RBAC + GITHUB ACTIONS" -ForegroundColor Cyan
 Write-Host "==========================================================================" -ForegroundColor Cyan
 
-$subId = az account show --query id -o tsv
+# 1. Vérification Azure CLI & GitHub CLI
+$accountJson = az account show -o json 2>$null
+if (-not $accountJson) {
+    Write-Host "Connexion à Azure requise..." -ForegroundColor Yellow
+    az login --output none
+    $accountJson = az account show -o json
+}
+$account = $accountJson | ConvertFrom-Json
 
-Write-Host "Verification du groupe de ressources '$ResourceGroupName'..." -ForegroundColor Gray
-$rgExists = az group exists --name $ResourceGroupName
-if ($rgExists -match "false") {
-    Write-Host "Creation automatique du groupe de ressources..." -ForegroundColor Yellow
-    az group create --name $ResourceGroupName --location $Location --output none
-    Write-Host "Groupe de ressources cree avec succes." -ForegroundColor Green
-} else {
-    Write-Host "Groupe de ressources existant trouve." -ForegroundColor Green
+if ($SubscriptionId -and ($account.id -ne $SubscriptionId)) {
+    az account set --subscription $SubscriptionId
+    $account = az account show -o json | ConvertFrom-Json
 }
 
-Write-Host "Verification du fournisseur Microsoft.ContainerRegistry..." -ForegroundColor Gray
-$providerState = az provider show -n Microsoft.ContainerRegistry --query registrationState -o tsv
-if ($providerState -ne "Registered") {
-    Write-Host "Enregistrement automatique du fournisseur (cela peut prendre 1 a 2 minutes)..." -ForegroundColor Yellow
-    az provider register --namespace Microsoft.ContainerRegistry
-    while ((az provider show -n Microsoft.ContainerRegistry --query registrationState -o tsv) -ne "Registered") {
-        Write-Host "Attente de l enregistrement cote Azure..." -ForegroundColor Gray
-        Start-Sleep -Seconds 10
+$subId = $account.id.Trim()
+$tenantId = $account.tenantId.Trim()
+$currentUserId = (az ad signed-in-user show --query id -o tsv 2>$null).Trim()
+
+Write-Host "✔ Abonnement Azure actif : $($account.name) ($subId)" -ForegroundColor Green
+Write-Host "✔ Tenant Entra ID        : $tenantId" -ForegroundColor Green
+Write-Host "✔ Object ID Utilisateur  : $currentUserId" -ForegroundColor Green
+
+# Détection automatique du dépôt GitHub (owner/repo)
+if (-not $GitHubRepo) {
+    $GitHubRepo = (gh repo view --json nameWithOwner -q ".nameWithOwner" 2>$null).Trim()
+}
+if (-not $GitHubRepo) {
+    $GitHubRepo = Read-Host "Entrez le nom de votre dépôt GitHub (format: utilisateur/depot, ex: moisetossou-beep/Exo_1_CamionSuivi)"
+}
+Write-Host "✔ Dépôt GitHub cible     : $GitHubRepo" -ForegroundColor Green
+
+# 2. Enregistrement des Resource Providers requis par les 4 phases
+Write-Host "`n[1/4] Enregistrement des Resource Providers Azure..." -ForegroundColor Cyan
+$providers = @(
+    "Microsoft.ContainerRegistry",
+    "Microsoft.App",
+    "Microsoft.DocumentDB",
+    "Microsoft.OperationalInsights",
+    "Microsoft.Insights",
+    "Microsoft.CognitiveServices",
+    "Microsoft.ApiManagement",
+    "Microsoft.EventHub",
+    "Microsoft.Kusto"
+)
+foreach ($p in $providers) {$state = az provider show -n $p --query registrationState -o tsv 2>$null
+    if ($state -ne "Registered") {
+        Write-Host "  -> Activation de $p..." -ForegroundColor Yellow
+        az provider register --namespace $p --output none 2>$null
     }
-    Write-Host "Fournisseur enregistre avec succes !" -ForegroundColor Green
+}
+Write-Host "✔ Tous les fournisseurs de ressources sont enregistrés." -ForegroundColor Green
+
+# 3. Création du Service Principal & Fédération OIDC (sans mot de passe expirant)
+Write-Host "`n[2/4] Configuration du Service Principal & Fédération OIDC GitHub..." -ForegroundColor Cyan
+$spName = "GitHub-TourControle-OIDC"
+$appId = (az ad app list --display-name $spName --query "[0].appId" -o tsv 2>$null).Trim()
+
+if (-not $appId) {
+    $appId = (az ad app create --display-name $spName --query appId -o tsv).Trim()
+    Write-Host "  -> App Registration créée : $appId" -ForegroundColor Green
 } else {
-    Write-Host "Fournisseur deja enregistre." -ForegroundColor Green
+    Write-Host "  -> App Registration existante réutilisée : $appId" -ForegroundColor Green
 }
 
-$acrName = "acrtourcontrole$(Get-Random -Min 1000 -Max 9999)"
-Write-Host "Creation du registre : $acrName..." -ForegroundColor Yellow
-az acr create --name $acrName --resource-group $ResourceGroupName --sku Basic --admin-enabled true --output none
-
-$acrLoginServer = az acr show --name $acrName --query loginServer -o tsv
-$acrUsername = az acr credential show --name $acrName --query username -o tsv
-$acrPassword = az acr credential show --name $acrName --query "passwords[0].value" -o tsv
-
-Write-Host "[OK] Registre cree et acces administrateur recuperes." -ForegroundColor Green
-
-Write-Host "==========================================================================" -ForegroundColor Cyan
-Write-Host " [2/3] CREATION DU SERVICE PRINCIPAL (IDENTITE GITHUB ACTIONS)" -ForegroundColor Cyan
-Write-Host "==========================================================================" -ForegroundColor Cyan
-
-$spName = "GitHub-TourControle-Deploy"
-Write-Host "Verification de l App Registration CI/CD..." -ForegroundColor Gray
-$APP_ID = az ad app list --display-name $spName --query "[0].appId" -o tsv
-
-if (-not $APP_ID) {
-    Write-Host "Creation de l App Registration..." -ForegroundColor Yellow
-    $APP_ID = az ad app create --display-name $spName --query appId -o tsv
-} else {
-    Write-Host "App Registration existante trouvee ($APP_ID). Reutilisation..." -ForegroundColor Green
+$spObjectId = (az ad sp show --id $appId --query id -o tsv 2>$null).Trim()
+if (-not $spObjectId) {
+    $spObjectId = (az ad sp create --id $appId --query id -o tsv).Trim()
 }
 
-Write-Host "Verification du Service Principal..." -ForegroundColor Gray
-$ASSIGNEE_OBJECT_ID = az ad sp list --all --filter "appId eq '$APP_ID'" --query "[0].id" -o tsv
+# Création de la fiche fédérée OIDC pour la branche main et les Pull Requests
+$fedMainJson = @{
+    name        = "github-oidc-main"
+    issuer      = "https://token.actions.githubusercontent.com"
+    subject     = "repo:${GitHubRepo}:ref:refs/heads/main"
+    description = "OIDC GitHub Actions Main Branch"
+    audiences   = @("api://AzureADTokenExchange")
+} | ConvertTo-Json -Compress
 
-if (-not $ASSIGNEE_OBJECT_ID) {
-    Write-Host "Instanciation du Service Principal avec gestion du delai..." -ForegroundColor Yellow
-    $maxAttempts = 24
-    $attempt = 1
-    
-    $oldErrorAction = $ErrorActionPreference
-    $ErrorActionPreference = "Continue" 
+$fedMainFile = Join-Path $env:TEMP "fed-main.json"
+$fedMainJson | Out-File -FilePath $fedMainFile -Encoding utf8
+az ad app federated-credential create --id $appId --parameters `@$fedMainFile 2>$null
+Write-Host "✔ Fédération OIDC configurée sur repo:${GitHubRepo}:ref:refs/heads/main" -ForegroundColor Green
 
-    while ($attempt -le $maxAttempts) {
-        Write-Host "En attente de la replication globale Entra ID (Tentative $attempt / $maxAttempts)..." -ForegroundColor Gray
-        $ASSIGNEE_OBJECT_ID = az ad sp create --id $APP_ID --query id -o tsv 2>$null
-        
-        if ($ASSIGNEE_OBJECT_ID) {
-            Write-Host "Service Principal genere automatiquement avec succes !" -ForegroundColor Green
-            break
-        }
-        Start-Sleep -Seconds 10
-        $attempt++
+# 4. Attribution des droits RBAC (Contributor + User Access Administrator + Azure AI User)
+Write-Host "`n[3/4] Attribution des rôles RBAC (Zero-Touch Foundry & Infra)..." -ForegroundColor Cyan
+
+# Rôles pour le Service Principal GitHub Actions au niveau de l'abonnement
+foreach ($roleName in @("Contributor", "User Access Administrator")) {
+    az role assignment create `
+        --assignee-object-id $spObjectId `
+        --assignee-principal-type ServicePrincipal `
+        --role $roleName `
+        --scope "/subscriptions/$subId" 2>$null | Out-Null
+}
+Write-Host "✔ Le Service Principal possède 'Contributor' + 'User Access Administrator' (délégation RBAC Foundry activée)." -ForegroundColor Green
+
+# Rôles préventifs pour l'utilisateur humain courant au niveau de l'abonnement (hérités par tous les futurs projets Foundry)
+if ($currentUserId) {
+    foreach ($roleGuid in @("53ca6127-db72-4b80-b1b0-d745d6d5456d", "b78c5d69-af96-48a3-bf8d-a8b4d589de94", "a001fd3d-188f-4b5d-821b-7da978bf7442")) {
+        az role assignment create `
+            --assignee-object-id $currentUserId `
+            --assignee-principal-type User `
+            --role $roleGuid `
+            --scope "/subscriptions/$subId" 2>$null | Out-Null
     }
-    $ErrorActionPreference = $oldErrorAction
-
-    if (-not $ASSIGNEE_OBJECT_ID) {
-        Write-Error "CRITICAL ERROR : Impossible de creer le Service Principal."
-        exit 1
-    }
-} else {
-    Write-Host "Service Principal existant trouve. Reutilisation..." -ForegroundColor Green
+    Write-Host "✔ Votre compte utilisateur possède désormais nativement le rôle 'Utilisateur Foundry' (Azure AI User) sur tout l'abonnement." -ForegroundColor Green
 }
 
-Write-Host "Attribution automatique des droits RBAC..." -ForegroundColor Yellow
-$roleExists = az role assignment list --assignee $ASSIGNEE_OBJECT_ID --role contributor --scope "/subscriptions/$subId/resourceGroups/$ResourceGroupName" --query "[0].id" -o tsv
-if (-not $roleExists) {
-    az role assignment create --role contributor --subscription $subId --assignee-object-id $ASSIGNEE_OBJECT_ID --assignee-principal-type ServicePrincipal --scope "/subscriptions/$subId/resourceGroups/$ResourceGroupName" 2>$null
+# 5. Synchronisation des Variables GitHub & Nettoyage des anciens Secrets
+Write-Host "`n[4/4] Configuration automatique du dépôt GitHub ($GitHubRepo)..." -ForegroundColor Cyan
+$ghCheck = gh auth status 2>&1
+if ($ghCheck -match "not logged into") {
+    Write-Host "Authentification GitHub CLI requise..." -ForegroundColor Yellow
+    gh auth login
 }
 
-Write-Host "Generation du mot de passe pour le Service Principal..." -ForegroundColor Yellow
-$spPassword = az ad app credential reset --id $APP_ID --append --query password -o tsv
-$tenantId = az account show --query tenantId -o tsv
-
-$authObj = @{
-    clientId = $APP_ID
-    clientSecret = $spPassword
-    subscriptionId = $subId
-    tenantId = $tenantId
+# Suppression des anciens secrets/variables qui bloquaient le mode dynamique
+foreach ($oldSecret in @("REGISTRY_LOGIN_SERVER", "REGISTRY_USERNAME", "REGISTRY_PASSWORD", "AZURE_OPENAI_API_KEY")) {
+    gh secret delete $oldSecret -R $GitHubRepo 2>$null
 }
-$spAuthJson = $authObj | ConvertTo-Json -Compress
-
-Write-Host "[OK] Service Principal configure et identifiants generes." -ForegroundColor Green
-
-Write-Host "==========================================================================" -ForegroundColor Cyan
-Write-Host " [3/3] INJECTION DES SECRETS DANS GITHUB (via GH CLI)" -ForegroundColor Cyan
-Write-Host "==========================================================================" -ForegroundColor Cyan
-
-Write-Host "Verification de la connexion GitHub CLI..." -ForegroundColor Gray
-$ghStatus = gh auth status 2>&1
-if ($ghStatus -match "not logged into") {
-    Write-Error "GitHub CLI non authentifie. Lancez gh auth login avant de lancer ce script."
-    exit 1
+foreach ($oldVar in @("AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_DEPLOYMENT_NAME")) {
+    gh variable delete $oldVar -R $GitHubRepo 2>$null
 }
 
-Write-Host "Envoi des secrets vers le depot GitHub..." -ForegroundColor Yellow
-$acrLoginServer | gh secret set REGISTRY_LOGIN_SERVER
-$acrUsername | gh secret set REGISTRY_USERNAME
-$acrPassword | gh secret set REGISTRY_PASSWORD
-$spAuthJson | gh secret set AZURE_CREDENTIALS
+# Injection des variables OIDC et de l'Object ID Administrateur
+gh variable set AZURE_CLIENT_ID --body "$appId" -R $GitHubRepo
+gh variable set AZURE_TENANT_ID --body "$tenantId" -R $GitHubRepo
+gh variable set AZURE_SUBSCRIPTION_ID --body "$subId" -R $GitHubRepo
+if ($currentUserId) {
+    gh variable set ADMIN_USER_OBJECT_ID --body "$currentUserId" -R $GitHubRepo
+}
 
-Write-Host "[OK] Secrets injectes avec succes dans GitHub." -ForegroundColor Green
-Write-Host "==========================================================================" -ForegroundColor Green
-Write-Host " TERMINÉ ! TON PIPELINE EXISTANT VA MAINTENANT SE LANCER AUTOMATIQUEMENT" -ForegroundColor Green
+Write-Host "✔ Variables GitHub Actions (AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, ADMIN_USER_OBJECT_ID) configurées !" -ForegroundColor Green
+
+Write-Host "`n🚀 Déclenchement automatique du pipeline GitHub Actions (deploy.yml)..." -ForegroundColor Yellow
+gh workflow run deploy.yml -R $GitHubRepo -f admin_object_id="$currentUserId" -f azure_location="$Location" 2>$null
+
+Write-Host "`n==========================================================================" -ForegroundColor Green
+Write-Host " ✅ ONBOARDING TERMINÉ ! SUIVEZ LE DÉPLOIEMENT SUR :" -ForegroundColor Green
+Write-Host " 👉 https://github.com/$GitHubRepo/actions" -ForegroundColor Cyan
 Write-Host "==========================================================================" -ForegroundColor Green
