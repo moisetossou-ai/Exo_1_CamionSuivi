@@ -700,9 +700,10 @@ jobs:
           APIM_ENDPOINT=$(az apim show -n "$APIM_NAME" -g $RG --query gatewayUrl -o tsv 2>/dev/null | tr -d '[:space:]' || echo "https://$APIM_NAME.azure-api.net")
 
           az apim api create -g $RG -n "$APIM_NAME" --api-id finops-auditor --display-name "OpenAI Proxy" --path "/finops-auditor" --protocols https --subscription-required false >/dev/null 2>&1 || true
-          az apim api update -g $RG -n "$APIM_NAME" --api-id finops-auditor --subscription-required false >/dev/null 2>&1 || true
+          az rest --method patch \
+            --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.ApiManagement/service/$APIM_NAME/apis/finops-auditor?api-version=2022-08-01" \
+            --body '{"properties":{"subscriptionRequired":false,"protocols":["https"]}}' >/dev/null 2>&1 || true
           az apim api operation create -g $RG -n "$APIM_NAME" --api-id finops-auditor --operation-id chat-completions --display-name "Chat Completions" --method POST --url-template "/openai/deployments/{deploymentId}/chat/completions" --template-parameters name=deploymentId required=true type=string >/dev/null 2>&1 || true
-
           POLICY_XML="<policies><inbound><base /><set-backend-service base-url=\"${OAI_ENDPOINT}\" /><set-header name=\"api-key\" exists-action=\"override\"><value>${OAI_KEY}</value></set-header></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
           jq -n --arg xml "$POLICY_XML" '{properties:{value:$xml,format:"xml"}}' > policy.json
           az rest --method put --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.ApiManagement/service/$APIM_NAME/apis/finops-auditor/policies/policy?api-version=2022-08-01" --body @policy.json >/dev/null 2>&1 || true
