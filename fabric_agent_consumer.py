@@ -14,6 +14,9 @@ from dotenv import load_dotenv
 # Charger .env sans écraser les variables injectées par Azure Container Apps
 load_dotenv(override=False)
 
+FOUNDRY_AGENT_ID = "tourcontrole-langgraph-supervisor"
+FOUNDRY_AGENT_NAME = "TourDeControle-Supervisor"
+
 # =============================================================================
 # 0. INITIALISATION DU TRACING OPENTELEMETRY (MICROSOFT FOUNDRY & APP INSIGHTS)
 # =============================================================================
@@ -22,6 +25,24 @@ APPINSIGHTS_CONN_STR = os.getenv("APPLICATIONINSIGHTS_CONNECTION_STRING")
 
 try:
     from opentelemetry import trace
+    from opentelemetry.sdk.trace import SpanProcessor
+
+    class FoundryAgentSpanProcessor(SpanProcessor):
+        """Injecte automatiquement l'identité d'agent Nouveau Foundry sur tous les spans du worker."""
+
+        def on_start(self, span: Any, parent_context: Any = None) -> None:
+            span.set_attribute("gen_ai.agent.id", FOUNDRY_AGENT_ID)
+            span.set_attribute("gen_ai.agent.name", FOUNDRY_AGENT_NAME)
+            span.set_attribute("gen_ai.provider.name", "azure.ai.openai")
+
+        def on_end(self, span: Any) -> None:
+            pass
+
+        def shutdown(self) -> None:
+            pass
+
+        def force_flush(self, timeout_millis: int = 30000) -> bool:
+            return True
 
     if APPINSIGHTS_CONN_STR:
         os.environ.setdefault(
@@ -31,20 +52,23 @@ try:
 
         if not getattr(trace, "_tourcontrole_otel_configured", False):
             from azure.monitor.opentelemetry import configure_azure_monitor
-            from opentelemetry.instrumentation.openai_v2 import OpenAIInstrumentor
 
             configure_azure_monitor(
                 connection_string=APPINSIGHTS_CONN_STR,
                 logger_name="tourcontrole.langgraph.agent",
             )
-            instrumentor = OpenAIInstrumentor()
-            if not getattr(instrumentor, "_is_instrumented_by_opentelemetry", False):
-                instrumentor.instrument()
-
             trace._tourcontrole_otel_configured = True  # type: ignore[attr-defined]
             print(
                 "✅ [TRACING] OpenTelemetry connecté à Microsoft Foundry & Application Insights."
             )
+
+        provider = trace.get_tracer_provider()
+        if hasattr(provider, "add_span_processor") and not getattr(
+            provider, "_foundry_agent_processor_added", False
+        ):
+            provider.add_span_processor(FoundryAgentSpanProcessor())
+            provider._foundry_agent_processor_added = True  # type: ignore[attr-defined]
+
     tracer = trace.get_tracer("tourcontrole.langgraph.agent")
 except Exception as e:  # noqa: BLE001
     print(f"⚠️ [TRACING] OpenTelemetry non actif ({e}). Mode autonome activé.")
@@ -54,9 +78,6 @@ from azure.eventhub.aio import EventHubConsumerClient
 
 from agent_graph import logistics_agent_graph
 
-FOUNDRY_AGENT_ID = "tourcontrole-langgraph-supervisor"
-FOUNDRY_AGENT_NAME = "TourDeControle-Supervisor"
-
 
 def start_span(name: str):
     """Ouvre un span OpenTelemetry si le tracer est actif, sinon un contexte neutre."""
@@ -65,7 +86,9 @@ def start_span(name: str):
     return nullcontext()
 
 
-def _apply_foundry_agent_attributes(span: Any, operation_name: str = "invoke_agent") -> None:
+def _apply_foundry_agent_attributes(
+    span: Any, operation_name: str = "invoke_agent"
+) -> None:
     """Renseigne les attributs sémantiques GenAI exigés par l'onglet Traces du Nouveau Foundry."""
     if span is None:
         return
