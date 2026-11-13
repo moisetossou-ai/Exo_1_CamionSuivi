@@ -1,13 +1,6 @@
 {
   "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
   "contentVersion": "1.0.0.0",
-  "metadata": {
-    "_generator": {
-      "name": "bicep",
-      "version": "0.48.1.52935",
-      "templateHash": "7128116102707762536"
-    }
-  },
   "parameters": {
     "appName": {
       "type": "string",
@@ -34,24 +27,24 @@
       "type": "string",
       "defaultValue": "",
       "metadata": {
-        "description": "Client ID pour Azure AD (MSAL)"
+        "description": "Client ID pour Microsoft Entra ID (MSAL)"
       }
     },
     "entraTenantId": {
       "type": "string",
       "defaultValue": "",
       "metadata": {
-        "description": "Tenant ID pour Azure AD (MSAL)"
+        "description": "Tenant ID pour Microsoft Entra ID (MSAL)"
       }
     }
   },
   "variables": {
-    "uniqueSuffix": "[uniqueString(resourceGroup().id)]",
+    "uniqueSuffix": "[substring(uniqueString(subscription().subscriptionId), 0, 6)]",
     "cosmosAccountName": "[format('cosmos-{0}-{1}', parameters('appName'), variables('uniqueSuffix'))]",
     "databaseName": "TourDeControleDB",
     "containerName": "production_state",
-    "logAnalyticsName": "[format('log-{0}-{1}', parameters('appName'), variables('uniqueSuffix'))]",
-    "environmentName": "[format('cae-{0}-{1}', parameters('appName'), variables('uniqueSuffix'))]",
+    "logAnalyticsName": "workspace-tourcontrole-shared-prod",
+    "environmentName": "[format('cae-{0}', parameters('appName'))]",
     "containerAppName": "[format('app-{0}', parameters('appName'))]"
   },
   "resources": [
@@ -63,6 +56,9 @@
       "kind": "GlobalDocumentDB",
       "properties": {
         "databaseAccountOfferType": "Standard",
+        "consistencyPolicy": {
+          "defaultConsistencyLevel": "Session"
+        },
         "capabilities": [
           {
             "name": "EnableServerless"
@@ -97,9 +93,10 @@
       "properties": {
         "resource": {
           "id": "[variables('containerName')]",
+          "defaultTtl": -1,
           "partitionKey": {
             "paths": [
-              "/camion_id"
+              "/id"
             ],
             "kind": "Hash"
           }

@@ -7,18 +7,18 @@ param location string = resourceGroup().location
 @description('Image Docker du conteneur Tour de Contrôle')
 param containerImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 
-@description('Client ID pour Azure AD (MSAL)')
+@description('Client ID pour Microsoft Entra ID (MSAL)')
 param entraClientId string = ''
 
-@description('Tenant ID pour Azure AD (MSAL)')
+@description('Tenant ID pour Microsoft Entra ID (MSAL)')
 param entraTenantId string = ''
 
-var uniqueSuffix = uniqueString(resourceGroup().id)
+var uniqueSuffix = substring(uniqueString(subscription().subscriptionId), 0, 6)
 var cosmosAccountName = 'cosmos-${appName}-${uniqueSuffix}'
 var databaseName = 'TourDeControleDB'
 var containerName = 'production_state'
-var logAnalyticsName = 'log-${appName}-${uniqueSuffix}'
-var environmentName = 'cae-${appName}-${uniqueSuffix}'
+var logAnalyticsName = 'workspace-tourcontrole-shared-prod'
+var environmentName = 'cae-${appName}'
 var containerAppName = 'app-${appName}'
 
 // 1. Azure Cosmos DB (NoSQL, Serverless)
@@ -28,6 +28,9 @@ resource cosmosAccount 'Microsoft.DocumentDB/databaseAccounts@2024-05-15' = {
   kind: 'GlobalDocumentDB'
   properties: {
     databaseAccountOfferType: 'Standard'
+    consistencyPolicy: {
+      defaultConsistencyLevel: 'Session'
+    }
     capabilities: [
       {
         name: 'EnableServerless'
@@ -59,9 +62,10 @@ resource cosmosStateContainer 'Microsoft.DocumentDB/databaseAccounts/sqlDatabase
   properties: {
     resource: {
       id: containerName
+      defaultTtl: -1
       partitionKey: {
         paths: [
-          '/camion_id'
+          '/id'
         ]
         kind: 'Hash'
       }
@@ -95,7 +99,7 @@ resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
   }
 }
 
-// 3. Container App
+// 3. Container App Principale
 resource containerApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: containerAppName
   location: location
