@@ -9,13 +9,10 @@ from contextlib import nullcontext
 from datetime import UTC, datetime
 from typing import Any
 
-from azure.cosmos import CosmosClient, PartitionKey
-from azure.eventhub.aio import EventHubConsumerClient
 from dotenv import load_dotenv
 
-from agent_graph import logistics_agent_graph
-
-load_dotenv(override=True)
+# Charger .env sans écraser les variables injectées par Azure Container Apps
+load_dotenv(override=False)
 
 # =============================================================================
 # 0. INITIALISATION DU TRACING OPENTELEMETRY (MICROSOFT FOUNDRY & APP INSIGHTS)
@@ -27,24 +24,35 @@ try:
     from opentelemetry import trace
 
     if APPINSIGHTS_CONN_STR:
-        from azure.monitor.opentelemetry import configure_azure_monitor
-        from opentelemetry.instrumentation.openai_v2 import OpenAIInstrumentor
-
         os.environ.setdefault(
             "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", "true"
         )
         os.environ.setdefault("OTEL_SERVICE_NAME", "worker-agent-ia-langgraph")
-        configure_azure_monitor(
-            connection_string=APPINSIGHTS_CONN_STR,
-            logger_name="tourcontrole.langgraph.agent",
-        )
-        OpenAIInstrumentor().instrument()
-        print(
-            "✅ [TRACING] OpenTelemetry connecté à Microsoft Foundry & Application Insights."
-        )
+
+        if not getattr(trace, "_tourcontrole_otel_configured", False):
+            from azure.monitor.opentelemetry import configure_azure_monitor
+            from opentelemetry.instrumentation.openai_v2 import OpenAIInstrumentor
+
+            configure_azure_monitor(
+                connection_string=APPINSIGHTS_CONN_STR,
+                logger_name="tourcontrole.langgraph.agent",
+            )
+            instrumentor = OpenAIInstrumentor()
+            if not getattr(instrumentor, "_is_instrumented_by_opentelemetry", False):
+                instrumentor.instrument()
+
+            trace._tourcontrole_otel_configured = True  # type: ignore[attr-defined]
+            print(
+                "✅ [TRACING] OpenTelemetry connecté à Microsoft Foundry & Application Insights."
+            )
     tracer = trace.get_tracer("tourcontrole.langgraph.agent")
 except Exception as e:  # noqa: BLE001
     print(f"⚠️ [TRACING] OpenTelemetry non actif ({e}). Mode autonome activé.")
+
+from azure.cosmos import CosmosClient, PartitionKey  # noqa: E402
+from azure.eventhub.aio import EventHubConsumerClient  # noqa: E402
+
+from agent_graph import logistics_agent_graph  # noqa: E402
 
 
 def start_span(name: str):
@@ -290,7 +298,8 @@ async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, 
 
     with start_span(f"Arbitrage_LangGraph_{truck_id}") as span:
         if span is not None:
-            span.set_attribute("gen_ai.system", "langgraph.tourcontrole")
+            span.set_attribute("gen_ai.system", "az.ai.openai")
+            span.set_attribute("gen_ai.operation.name", "chat")
             span.set_attribute("logistics.truck_id", truck_id)
             span.set_attribute("logistics.priority", priority)
             span.set_attribute("logistics.delay_minutes", delay_minutes)
@@ -315,6 +324,7 @@ async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, 
             span.set_attribute("logistics.cost_eur", cost_eur)
             span.set_attribute("logistics.decision", decision_summary)
             span.set_attribute("gen_ai.request.model", model_used)
+            span.set_attribute("gen_ai.response.model", model_used)
             span.set_attribute("gen_ai.usage.input_tokens", prompt_tokens)
             span.set_attribute("gen_ai.usage.output_tokens", completion_tokens)
 

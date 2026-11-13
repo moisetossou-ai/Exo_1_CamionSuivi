@@ -465,7 +465,9 @@ jobs:
             M_NAME=$(echo "$CANDIDATE" | cut -d'|' -f1)
             M_VER=$(echo "$CANDIDATE" | cut -d'|' -f2)
             wait_foundry_ready
-            DEPLOY_RESULT=$(az cognitiveservices account deployment create -g $RG -n "$FOUNDRY_ACCOUNT" --deployment-name "$M_NAME" --model-name "$M_NAME" --model-version "$M_VER" --model-format OpenAI --sku-name "GlobalStandard" --sku-capacity 10 -o json 2>/dev/null || \
+            DEPLOY_RESULT=$(az cognitiveservices account deployment create -g $RG -n "$FOUNDRY_ACCOUNT" --deployment-name "$M_NAME" --model-name "$M_NAME" --model-version "$M_VER" --model-format OpenAI --sku-name "GlobalStandard" --sku-capacity 80 -o json 2>/dev/null || \
+                            az cognitiveservices account deployment create -g $RG -n "$FOUNDRY_ACCOUNT" --deployment-name "$M_NAME" --model-name "$M_NAME" --model-version "$M_VER" --model-format OpenAI --sku-name "GlobalStandard" --sku-capacity 10 -o json 2>/dev/null || \
+                            az cognitiveservices account deployment create -g $RG -n "$FOUNDRY_ACCOUNT" --deployment-name "$M_NAME" --model-name "$M_NAME" --model-version "$M_VER" --model-format OpenAI --sku-name "Standard" --sku-capacity 80 -o json 2>/dev/null || \
                             az cognitiveservices account deployment create -g $RG -n "$FOUNDRY_ACCOUNT" --deployment-name "$M_NAME" --model-name "$M_NAME" --model-version "$M_VER" --model-format OpenAI --sku-name "Standard" --sku-capacity 10 -o json 2>/dev/null || echo "{}")
             PROVISIONING_STATE=$(echo "$DEPLOY_RESULT" | jq -r '.properties.provisioningState // empty')
             if [ "$PROVISIONING_STATE" == "Succeeded" ]; then
@@ -734,7 +736,8 @@ jobs:
               FABRIC_EVENTSTREAM_NAME="esehpart75b47fp5rtc69po_eh" \
               FABRIC_KQL_QUERY_URI="https://$KUSTO_NAME.$LOC.kusto.windows.net" \
               APPLICATIONINSIGHTS_CONNECTION_STRING="secretref:appi-conn" \
-              OTEL_SERVICE_NAME="app-tourcontrole-web" >/dev/null 2>&1 || true
+              OTEL_SERVICE_NAME="app-tourcontrole-web" \
+              OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT="true" >/dev/null 2>&1 || true
 
           az containerapp create \
             --name worker-simulateur \
@@ -781,7 +784,8 @@ jobs:
               COSMOS_DATABASE="TourDeControleDB" \
               COSMOS_CONTAINER="production_state" \
               APPLICATIONINSIGHTS_CONNECTION_STRING="secretref:appi-conn" \
-              OTEL_SERVICE_NAME="worker-agent-ia-langgraph" >/dev/null 2>&1 || true
+              OTEL_SERVICE_NAME="worker-agent-ia-langgraph" \
+              OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT="true" >/dev/null 2>&1 || true
 
           az containerapp secret set -n worker-agent-ia -g $RG --secrets "eh-conn=$EH_CONN_STR" "apim-key=zero-trust-key" "cosmos-key=$DYN_COSMOS_KEY" "appi-conn=$APPI_CONN_STR" "oai-key=$OAI_KEY" >/dev/null 2>&1 || true
           az containerapp update \
@@ -804,7 +808,8 @@ jobs:
               COSMOS_DATABASE="TourDeControleDB" \
               COSMOS_CONTAINER="production_state" \
               APPLICATIONINSIGHTS_CONNECTION_STRING="secretref:appi-conn" \
-              OTEL_SERVICE_NAME="worker-agent-ia-langgraph" >/dev/null 2>&1 || true
+              OTEL_SERVICE_NAME="worker-agent-ia-langgraph" \
+              OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT="true" >/dev/null 2>&1 || true
 
           FINAL_APP_URL=$(az containerapp show --name app-tourcontrole --resource-group $RG --query properties.configuration.ingress.fqdn -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
           echo "FINAL_APP_URL=$FINAL_APP_URL" >> $GITHUB_ENV

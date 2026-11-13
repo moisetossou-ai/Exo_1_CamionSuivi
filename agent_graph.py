@@ -16,19 +16,12 @@ from datetime import UTC, datetime
 from typing import Any, TypedDict
 
 from dotenv import load_dotenv
-from langchain_openai import AzureChatOpenAI
-from langgraph.graph import END, StateGraph
 
-from fabric_kql_service import (
-    auditer_decision_agent,
-    query_dock_availability_fabric,
-    query_driver_rse_fabric,
-)
-
-load_dotenv(override=True)
+# Ne jamais écraser les variables injectées par Azure Container Apps
+load_dotenv(override=False)
 
 # =============================================================================
-# 0. INITIALISATION AUTONOME D'OPENTELEMETRY (POUR FASTAPI & SIMULATIONS WEB)
+# 0. INITIALISATION AUTONOME D'OPENTELEMETRY (MICROSOFT FOUNDRY & APP INSIGHTS)
 # =============================================================================
 _graph_tracer = None
 Status = None
@@ -40,26 +33,48 @@ try:
     from opentelemetry.trace import Status, StatusCode
 
     if APPINSIGHTS_CONN_STR:
-        try:
-            from azure.monitor.opentelemetry import configure_azure_monitor
-            from opentelemetry.instrumentation.openai_v2 import OpenAIInstrumentor
+        os.environ.setdefault(
+            "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", "true"
+        )
+        os.environ.setdefault("OTEL_SERVICE_NAME", "app-tourcontrole-web")
 
-            os.environ.setdefault(
-                "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", "true"
-            )
-            os.environ.setdefault("OTEL_SERVICE_NAME", "app-tourcontrole-web")
-            configure_azure_monitor(
-                connection_string=APPINSIGHTS_CONN_STR,
-                logger_name="tourcontrole.langgraph.graph",
-            )
-            OpenAIInstrumentor().instrument()
-        except Exception as e:  # noqa: BLE001
-            print(f"ℹ️ [TRACING] OpenTelemetry déjà initialisé ou ignoré : {e}")
+        if not getattr(trace, "_tourcontrole_otel_configured", False):
+            try:
+                from azure.monitor.opentelemetry import configure_azure_monitor
+
+                configure_azure_monitor(
+                    connection_string=APPINSIGHTS_CONN_STR,
+                    logger_name="tourcontrole.langgraph.graph",
+                )
+            except Exception as e:  # noqa: BLE001
+                print(f"ℹ️ [TRACING] Azure Monitor déjà initialisé : {e}")
+
+            try:
+                from opentelemetry.instrumentation.openai_v2 import OpenAIInstrumentor
+
+                instrumentor = OpenAIInstrumentor()
+                if not getattr(
+                    instrumentor, "_is_instrumented_by_opentelemetry", False
+                ):
+                    instrumentor.instrument()
+            except Exception as e:  # noqa: BLE001
+                print(f"ℹ️ [TRACING] OpenAIInstrumentor ignoré : {e}")
+
+            trace._tourcontrole_otel_configured = True  # type: ignore[attr-defined]
 
     _graph_tracer = trace.get_tracer("tourcontrole.langgraph.nodes")
 except Exception as e:  # noqa: BLE001
     print(f"⚠️ [TRACING] Tracer LangGraph non actif : {e}")
     _graph_tracer = None
+
+from langchain_openai import AzureChatOpenAI  # noqa: E402
+from langgraph.graph import END, StateGraph  # noqa: E402
+
+from fabric_kql_service import (  # noqa: E402
+    auditer_decision_agent,
+    query_dock_availability_fabric,
+    query_driver_rse_fabric,
+)
 
 
 def _node_span(name: str):
@@ -430,19 +445,41 @@ Format de réponse JSON strict :
 
         if llm_clients:
             last_err: Exception | None = None
-            for idx, client in enumerate(llm_clients):
-                try:
-                    response = await client.ainvoke(prompt)
-                    summary_text, p_tokens, c_tokens = _extract_summary_and_tokens(
-                        response
-                    )
-                    t_tokens = p_tokens + c_tokens
-                    last_err = None
-                    break
-                except Exception as e:  # noqa: BLE001
-                    last_err = e
-                    print(
-                        f"⚠️ [SUPERVISOR LLM #{idx + 1}] Échec d'appel ({e}), bascule sur client suivant..."
+            with _node_span(f"chat {DEPLOYMENT_NAME}") as llm_span:
+                if llm_span is not None:
+                    llm_span.set_attribute("gen_ai.system", "az.ai.openai")
+                    llm_span.set_attribute("gen_ai.operation.name", "chat")
+                    llm_span.set_attribute("gen_ai.request.model", DEPLOYMENT_NAME)
+                    llm_span.set_attribute("gen_ai.prompt.0.role", "user")
+                    llm_span.set_attribute("gen_ai.prompt.0.content", prompt[:2000])
+
+                for idx, client in enumerate(llm_clients):
+                    try:
+                        response = await client.ainvoke(prompt)
+                        summary_text, p_tokens, c_tokens = _extract_summary_and_tokens(
+                            response
+                        )
+                        t_tokens = p_tokens + c_tokens
+                        last_err = None
+                        if llm_span is not None:
+                            llm_span.set_attribute("gen_ai.response.model", used_model)
+                            llm_span.set_attribute("gen_ai.usage.input_tokens", p_tokens)
+                            llm_span.set_attribute("gen_ai.usage.output_tokens", c_tokens)
+                            llm_span.set_attribute("gen_ai.completion.0.role", "assistant")
+                            llm_span.set_attribute(
+                                "gen_ai.completion.0.content", summary_text[:2000]
+                            )
+                            _mark_span_ok(llm_span)
+                        break
+                    except Exception as e:  # noqa: BLE001
+                        last_err = e
+                        print(
+                            f"⚠️ [SUPERVISOR LLM #{idx + 1}] Échec d'appel ({e}), bascule sur client suivant..."
+                        )
+
+                if last_err is not None and not summary_text:
+                    _mark_span_error(
+                        llm_span, f"Échec inférence LLM : {last_err}", last_err
                     )
 
             if last_err is not None and not summary_text:
@@ -480,7 +517,10 @@ Format de réponse JSON strict :
             span.set_attribute("logistics.requires_hitl", needs_hitl)
             span.set_attribute("logistics.final_decision", decision)
             span.set_attribute("logistics.fallback_triggered", fallback_triggered)
+            span.set_attribute("gen_ai.system", "az.ai.openai")
+            span.set_attribute("gen_ai.operation.name", "chat")
             span.set_attribute("gen_ai.request.model", used_model)
+            span.set_attribute("gen_ai.response.model", used_model)
             span.set_attribute("gen_ai.usage.input_tokens", p_tokens)
             span.set_attribute("gen_ai.usage.output_tokens", c_tokens)
             if fallback_triggered:
