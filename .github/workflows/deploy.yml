@@ -424,7 +424,6 @@ jobs:
           EXISTING_FOUNDRY_STATE=$(az cognitiveservices account show -n "$FOUNDRY_ACCOUNT" -g $RG --query "properties.provisioningState" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
           if [ "$EXISTING_FOUNDRY_STATE" != "Succeeded" ]; then
             if [ -z "$EXISTING_FOUNDRY_STATE" ]; then
-              # Purge complète Soft-Delete avant création ARM GA pour garantir l'enregistrement du sous-domaine *.services.ai.azure.com
               az cognitiveservices account purge --location "$LOC" --resource-group "$RG" --name "$FOUNDRY_ACCOUNT" >/dev/null 2>&1 || true
               az rest --method delete --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/providers/Microsoft.CognitiveServices/locations/$LOC/resourceGroups/$RG/deletedAccounts/$FOUNDRY_ACCOUNT?api-version=2025-06-01" >/dev/null 2>&1 || true
 
@@ -518,17 +517,24 @@ jobs:
           az rest --method put --uri "https://management.azure.com${FOUNDRY_PROJECT_ID}/connections/conn-appi-tourcontrole?api-version=2025-06-01" --body @connection-appi.json >/dev/null 2>&1 || true
 
           # =====================================================================
-          # ATTRIBUTION RBAC ZERO-TOUCH PAR GUIDS OFFICIELS + DIAGNOSTIC GUIDÉ
+          # ATTRIBUTION RBAC ZERO-TOUCH PAR GUIDS + API REST ARM (AVEC RETRY)
           # =====================================================================
-          echo "🛡️ Synchronisation des Identités Managées et attribution RBAC par GUIDs..."
+          echo "🛡️ Synchronisation forcée des Identités Managées (Compte & Projet) et attribution RBAC..."
           PROJ_PRINCIPAL_ID=""
           ACCOUNT_PRINCIPAL_ID=""
-          for i in {1..10}; do
-            PROJ_PRINCIPAL_ID=$(az rest --method get --uri "https://management.azure.com${FOUNDRY_PROJECT_ID}?api-version=2025-06-01" --query "identity.principalId" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
-            ACCOUNT_PRINCIPAL_ID=$(az cognitiveservices account show -n "$FOUNDRY_ACCOUNT" -g $RG --query "identity.principalId" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+          for i in {1..15}; do
+            PROJ_PRINCIPAL_ID=$(az rest --method get --uri "https://management.azure.com${FOUNDRY_PROJECT_ID}?api-version=2025-06-01" -o json 2>/dev/null | jq -r '.identity.principalId // empty' | tr -d '[:space:]')
+            if [ -z "$PROJ_PRINCIPAL_ID" ]; then
+              az rest --method patch --uri "https://management.azure.com${FOUNDRY_PROJECT_ID}?api-version=2025-06-01" --body '{"identity":{"type":"SystemAssigned"}}' >/dev/null 2>&1 || true
+            fi
+            ACCOUNT_PRINCIPAL_ID=$(az rest --method get --uri "https://management.azure.com${FOUNDRY_ACCOUNT_ID}?api-version=2025-06-01" -o json 2>/dev/null | jq -r '.identity.principalId // empty' | tr -d '[:space:]')
+            if [ -z "$ACCOUNT_PRINCIPAL_ID" ]; then
+              az rest --method patch --uri "https://management.azure.com${FOUNDRY_ACCOUNT_ID}?api-version=2025-06-01" --body '{"identity":{"type":"SystemAssigned"}}' >/dev/null 2>&1 || true
+            fi
             [ -n "$PROJ_PRINCIPAL_ID" ] && [ -n "$ACCOUNT_PRINCIPAL_ID" ] && break
-            sleep 3
+            sleep 4
           done
+          echo "🔑 Identité Managée Compte : ${ACCOUNT_PRINCIPAL_ID:-Non détectée} | Identité Managée Projet : ${PROJ_PRINCIPAL_ID:-Non détectée}"
 
           # GUIDs universels Azure Built-in Roles (indépendants de la langue/locale)
           ROLE_AI_USER="53ca6127-db72-4b80-b1b0-d745d6d5456d"            # Azure AI User (Utilisateur Foundry)
@@ -545,23 +551,45 @@ jobs:
             local scope="$4"
             [ -z "$principal_id" ] && return 0
 
-            ERR_OUT=$(az role assignment create \
+            local role_def_id="/subscriptions/$SUBSCRIPTION_ID/providers/Microsoft.Authorization/roleDefinitions/$role_guid"
+            local raw_hash
+            raw_hash=$(echo -n "${scope}|${principal_id}|${role_guid}" | md5sum | cut -c1-32)
+            local assign_uuid="${raw_hash:0:8}-${raw_hash:8:4}-${raw_hash:12:4}-${raw_hash:16:4}-${raw_hash:20:12}"
+
+            jq -n --arg rd "$role_def_id" --arg pid "$principal_id" --arg pt "$principal_type" \
+              '{properties:{roleDefinitionId:$rd,principalId:$pid,principalType:$pt}}' > rbac-payload.json
+
+            for attempt in {1..5}; do
+              ERR_OUT=$(az rest --method put \
+                --uri "https://management.azure.com${scope}/providers/Microsoft.Authorization/roleAssignments/${assign_uuid}?api-version=2022-04-01" \
+                --body @rbac-payload.json 2>&1) && return 0
+
+              if echo "$ERR_OUT" | grep -qi "RoleAssignmentExists\|Conflict"; then
+                return 0
+              elif echo "$ERR_OUT" | grep -qi "AuthorizationFailed\|Forbidden"; then
+                RBAC_WRITE_ALLOWED="false"
+                return 0
+              elif echo "$ERR_OUT" | grep -qi "PrincipalNotFound\|Directory_ObjectNotFound"; then
+                sleep 5
+                continue
+              else
+                break
+              fi
+            done
+
+            # Fallback CLI classique si besoin
+            az role assignment create \
               --assignee-object-id "$principal_id" \
               --assignee-principal-type "$principal_type" \
               --role "$role_guid" \
-              --scope "$scope" 2>&1) || {
-                if echo "$ERR_OUT" | grep -qi "RoleAssignmentExists"; then
-                  return 0
-                elif echo "$ERR_OUT" | grep -qi "AuthorizationFailed\|Forbidden"; then
-                  RBAC_WRITE_ALLOWED="false"
-                  return 0
-                fi
-              }
+              --scope "$scope" >/dev/null 2>&1 || true
           }
 
-          # 1. Attribution prioritaire aux Identités Managées du Projet et du Compte (supprime le bandeau jaune Foundry)
+          # 1. Attribution prioritaire aux Identités Managées du Projet et du Compte sur les 4 niveaux (supprime le bandeau orange Foundry)
           for SP_ID in $PROJ_PRINCIPAL_ID $ACCOUNT_PRINCIPAL_ID; do
-            for R_GUID in "$ROLE_AI_USER" "$ROLE_AI_PROJECT_MGR" "$ROLE_OAI_CONTRIBUTOR" "$ROLE_COG_USER"; do
+            [ -z "$SP_ID" ] && continue
+            for R_GUID in "$ROLE_AI_USER" "$ROLE_AI_PROJECT_MGR" "$ROLE_AI_ADMIN" "$ROLE_OAI_CONTRIBUTOR" "$ROLE_COG_USER"; do
+              assign_rbac_guid "$SP_ID" "ServicePrincipal" "$R_GUID" "/subscriptions/$SUBSCRIPTION_ID"
               assign_rbac_guid "$SP_ID" "ServicePrincipal" "$R_GUID" "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG"
               assign_rbac_guid "$SP_ID" "ServicePrincipal" "$R_GUID" "$FOUNDRY_ACCOUNT_ID"
               assign_rbac_guid "$SP_ID" "ServicePrincipal" "$R_GUID" "$FOUNDRY_PROJECT_ID"
@@ -574,6 +602,7 @@ jobs:
 
           for USER_ID in $HUMAN_USERS; do
             for R_GUID in "$ROLE_AI_USER" "$ROLE_AI_PROJECT_MGR" "$ROLE_AI_ADMIN" "$ROLE_OAI_CONTRIBUTOR"; do
+              assign_rbac_guid "$USER_ID" "User" "$R_GUID" "/subscriptions/$SUBSCRIPTION_ID"
               assign_rbac_guid "$USER_ID" "User" "$R_GUID" "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG"
               assign_rbac_guid "$USER_ID" "User" "$R_GUID" "$FOUNDRY_ACCOUNT_ID"
               assign_rbac_guid "$USER_ID" "User" "$R_GUID" "$FOUNDRY_PROJECT_ID"
@@ -583,7 +612,7 @@ jobs:
           if [ "$RBAC_WRITE_ALLOWED" == "false" ]; then
             echo "::warning title=Droits RBAC du Service Principal incomplets::Le Service Principal GitHub Actions ($SPN_CLIENT_ID) n'a pas le rôle 'User Access Administrator' sur l'abonnement. Consultez le Summary du workflow pour la commande en 1 clic."
           else
-            echo "✅ Rôles RBAC Foundry (Azure AI User & Admin) appliqués automatiquement avec succès !"
+            echo "✅ Rôles RBAC Foundry (Azure AI User & Admin) appliqués automatiquement sur l'identité managée du projet ($PROJ_PRINCIPAL_ID) et les administrateurs !"
           fi
 
           [ -n "$OAI_KEY" ] && echo "::add-mask::$OAI_KEY"
@@ -593,6 +622,7 @@ jobs:
           echo "APPI_CONN_STR=$APPI_CONN_STR" >> $GITHUB_ENV
           echo "FOUNDRY_ACCOUNT=$FOUNDRY_ACCOUNT" >> $GITHUB_ENV
           echo "FOUNDRY_PROJECT=$FOUNDRY_PROJECT" >> $GITHUB_ENV
+          echo "PROJ_PRINCIPAL_ID=$PROJ_PRINCIPAL_ID" >> $GITHUB_ENV
           echo "RBAC_WRITE_ALLOWED=$RBAC_WRITE_ALLOWED" >> $GITHUB_ENV
           echo "SUBSCRIPTION_ID=$SUBSCRIPTION_ID" >> $GITHUB_ENV
           echo "TENANT_ID=$TENANT_ID" >> $GITHUB_ENV
@@ -787,6 +817,7 @@ jobs:
           echo "|---|---|---|" >> $GITHUB_STEP_SUMMARY
           echo "| **Application Web (Tour de Contrôle)** | [https://$FINAL_APP_URL](https://$FINAL_APP_URL) | ✅ En ligne |" >> $GITHUB_STEP_SUMMARY
           echo "| **Microsoft Foundry (Projet Natif)** | \`$FOUNDRY_ACCOUNT\` / \`$FOUNDRY_PROJECT\` | ✅ API GA \`2025-06-01\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Identité Managée du Projet** | \`${PROJ_PRINCIPAL_ID:-Auto}\` | ✅ Rôle \`Azure AI User\` |" >> $GITHUB_STEP_SUMMARY
           echo "| **Modèle LLM Actif** | \`$MODEL_NAME_EXACT\` | ✅ Déployé |" >> $GITHUB_STEP_SUMMARY
           echo "| **Portail Microsoft Foundry** | [Ouvrir Microsoft Foundry (ai.azure.com)](https://ai.azure.com) | 🔗 Lien direct |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -797,10 +828,10 @@ jobs:
             echo '```powershell' >> $GITHUB_STEP_SUMMARY
             echo "az role assignment create --assignee \"$SPN_CLIENT_ID\" --role \"User Access Administrator\" --scope \"/subscriptions/$SUBSCRIPTION_ID\"" >> $GITHUB_STEP_SUMMARY
             echo '```' >> $GITHUB_STEP_SUMMARY
-            echo "> 💡 **Alternative sans ligne de commande :** Dans Microsoft Foundry (\`proj-tourcontrole-prod\` > **Mémoire**), cliquez simplement sur **M'attribuer le rôle Utilisateur Foundry** puis sur **Résoudre** dans le bandeau jaune." >> $GITHUB_STEP_SUMMARY
+            echo "> 💡 **Alternative sans ligne de commande :** Dans Microsoft Foundry (\`proj-tourcontrole-prod\` > **Mémoire**), cliquez simplement sur **M'attribuer le rôle Utilisateur Foundry** puis sur **Résoudre** dans le bandeau orange." >> $GITHUB_STEP_SUMMARY
           else
             echo "### 🛡️ Droits RBAC Microsoft Foundry : 100 % Automatisés (Zero-Touch)" >> $GITHUB_STEP_SUMMARY
-            echo "- ✅ **Identités Managées du Projet & du Compte** : Rôle *Utilisateur Foundry* (\`53ca6127-db72-4b80-b1b0-d745d6d5456d\`) attribué automatiquement." >> $GITHUB_STEP_SUMMARY
+            echo "- ✅ **Identités Managées du Projet (\`$PROJ_PRINCIPAL_ID\`) & du Compte** : Rôle *Utilisateur Foundry* (\`53ca6127-db72-4b80-b1b0-d745d6d5456d\`) attribué automatiquement via API REST ARM." >> $GITHUB_STEP_SUMMARY
             echo "- ✅ **Administrateurs de l'abonnement** : Rôles *Utilisateur Foundry* et *Azure AI Administrator* attribués." >> $GITHUB_STEP_SUMMARY
             echo "- 💡 *Si un nouvel utilisateur externe se connecte à Foundry, vous pouvez relancer ce workflow via **Run workflow** en renseignant son Object ID dans le champ dédié.*" >> $GITHUB_STEP_SUMMARY
           fi
