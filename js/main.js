@@ -748,6 +748,7 @@ function matchDateFilterLocal(dateString, periodVal, customStart, customEnd) {
 // ==========================================
 let isInitialCosmosSync = true;
 let isBulkProcessingHitl = false;
+const recentIncidentLogCache = new Map();
 
 function syncGlobalKpiCounters() {
   const navBadge = document.getElementById('nav-hitl-badge');
@@ -925,12 +926,26 @@ function processIncomingCosmosEvent(data) {
     data.incident = data.incident_reason || data.incident || "Incident critique";
     data.decision = data.decision || data.arbitration_summary || "Escalade HITL requise.";
     
+    const incidentSignature = `${data.truck_id}|${data.incident}|${delayMin}`;
+    const nowMs = Date.now();
+    const lastLoggedMs = recentIncidentLogCache.get(incidentSignature) || 0;
+    const isDuplicateSpam = (nowMs - lastLoggedMs) < 120000;
+
     const existingIdx = state.pendingArbitrations.findIndex(p => p.truck_id === data.truck_id);
     if (existingIdx !== -1) {
+      const prev = state.pendingArbitrations[existingIdx];
+      const sameIncident = prev.incident === data.incident && Number(prev.delay) === delayMin;
       state.pendingArbitrations[existingIdx] = data;
+      if (!sameIncident && !isDuplicateSpam) {
+        recentIncidentLogCache.set(incidentSignature, nowMs);
+        addLog("warn", `[MISE À JOUR HITL] ${truck.id} [${truck.license_plate}] (P${truck.priority}, +${delayMin}m) : ${data.decision}`);
+      }
     } else {
-      state.pushWithLimit(state.pendingArbitrations, data, 500); 
-      addLog("warn", `[ESCALADE HITL] ${truck.id} [${truck.license_plate}] (P${truck.priority}, +${delayMin}m) : ${data.decision}`);
+      state.pushWithLimit(state.pendingArbitrations, data, 500);
+      if (!isDuplicateSpam) {
+        recentIncidentLogCache.set(incidentSignature, nowMs);
+        addLog("warn", `[ESCALADE HITL] ${truck.id} [${truck.license_plate}] (P${truck.priority}, +${delayMin}m) : ${data.decision}`);
+      }
       renderActiveEventCard(data);
     }
     

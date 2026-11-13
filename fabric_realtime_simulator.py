@@ -19,6 +19,12 @@ EVENTSTREAM_NAME = os.getenv("FABRIC_EVENTSTREAM_NAME") or os.getenv(
     "FABRIC_CONSUMER_EVENTHUB_NAME"
 )
 
+# Paramètres FinOps & cadence configurables via variables d'environnement
+SIMULATOR_INTERVAL_SECONDS = max(
+    5, int(os.getenv("SIMULATOR_INTERVAL_SECONDS", "30"))
+)
+INCIDENT_RATE = min(1.0, max(0.0, float(os.getenv("INCIDENT_RATE", "0.12"))))
+
 CORRIDOR_COORDS = {
     "A1 - Paris-Lille": {"start": (48.900, 2.350), "end": (50.630, 3.060)},
     "A7 - Lyon-Marseille": {"start": (45.720, 4.830), "end": (43.320, 5.370)},
@@ -326,9 +332,8 @@ FLEET = [
     },
 ]
 
-# Distribution réaliste FinOps : ~75% de trafic nominal/mineur (0 token) et ~25% d'incidents réels (Agents IA)
-# Distribution réaliste FinOps : ~50% de trafic nominal/mineur (0 token) et ~50% d'incidents réels (Agents IA)
-VOICE_SCENARIOS = [
+# Scénarios nominaux (résolus à 0 token par le filtrage déterministe Edge FinOps)
+NOMINAL_SCENARIOS = [
     {
         "incident": "RAS",
         "delay": 0,
@@ -343,16 +348,20 @@ VOICE_SCENARIOS = [
     },
     {
         "incident": "Trafic légèrement ralenti",
-        "delay": 10,
+        "delay": 5,
         "voice": "Léger ralentissement au péage, perte de temps négligeable.",
         "note": "Dans la marge de tolérance SLA.",
     },
     {
         "incident": "Densité habituelle périurbaine",
-        "delay": 20,
+        "delay": 10,
         "voice": "Trafic dense mais roulant aux abords de la rocade.",
         "note": "Absorption par le tampon horaire standard.",
     },
+]
+
+# Scénarios critiques (déclenchent le graphe multi-agents LangGraph et/ou l'escalade HITL)
+INCIDENT_SCENARIOS = [
     {
         "incident": "Bouchon bloqué suite à un accident",
         "delay": 45,
@@ -387,7 +396,7 @@ def wait_for_enter():
     stop_event.set()
 
 
-def calculate_dynamic_gps(truck: dict) -> tuple:
+def calculate_dynamic_gps(truck: dict) -> tuple[float, float]:
     axis = truck["axis"]
     corridor = CORRIDOR_COORDS.get(
         axis, {"start": (48.856, 2.352), "end": (45.764, 4.835)}
@@ -409,6 +418,11 @@ def calculate_dynamic_gps(truck: dict) -> tuple:
     return current_lat, current_lng
 
 
+def format_delayed_eta(base_hour: int, base_minute: int, delay_minutes: int) -> str:
+    total_minutes = (base_hour * 60 + base_minute + delay_minutes) % (24 * 60)
+    return f"{total_minutes // 60:02d}:{total_minutes % 60:02d}"
+
+
 def main():
     if not EVENTSTREAM_CONNECTION_STRING or not EVENTSTREAM_NAME:
         print("❌ Chaîne de connexion ou nom du Hub manquant dans le .env.")
@@ -417,12 +431,16 @@ def main():
     print("==========================================================================")
     print("🔒 SIMULATEUR CONFORME RGPD & AI ACT (DONNÉES PSEUDONYMISÉES)")
     print("   • Zéro nom en clair dans le streaming : utilisation de DriverToken")
-    print("   • Télémétrie GPS dynamique (WGS84) + Priorités P1 à P3")
+    print(
+        f"   • Cadence FinOps : 1 trame / {SIMULATOR_INTERVAL_SECONDS}s | Taux incidents : {int(INCIDENT_RATE * 100)}%"
+    )
     print("==========================================================================")
-    
+
     # Gestion du mode Headless pour le cloud (évite le plantage dû à input() dans Container Apps)
     if os.getenv("CLOUD_HEADLESS_MODE") == "true":
-        print("\n☁️ Mode Cloud (Headless) activé : exécution en continu 24/7. Le simulateur ne s'arrêtera pas.\n")
+        print(
+            "\n☁️ Mode Cloud (Headless) activé : exécution en continu 24/7. Le simulateur ne s'arrêtera pas.\n"
+        )
     else:
         print("\n👉 Appuie sur [ENTRÉE] à tout moment pour ARRÊTER le simulateur :\n")
         input_thread = threading.Thread(target=wait_for_enter, daemon=True)
@@ -434,18 +452,24 @@ def main():
 
     with producer:
         while not stop_event.is_set():
-            truck = random.choice(FLEET)
-            scenario = random.choice(VOICE_SCENARIOS)
+            is_incident = random.random() < INCIDENT_RATE
+            if is_incident:
+                truck = random.choice(FLEET)
+                scenario = random.choice(INCIDENT_SCENARIOS)
+            else:
+                # Les trames nominales privilégient P1/P2 pour rester à 0 token côté Edge FinOps
+                standard_trucks = [t for t in FLEET if t["priority"] in (1, 2)]
+                truck = random.choice(standard_trucks or FLEET)
+                scenario = random.choice(NOMINAL_SCENARIOS)
 
             delay = scenario["delay"]
             now = datetime.now()
             lat, lng = calculate_dynamic_gps(truck)
+            delayed_eta = format_delayed_eta(18, 0, delay)
 
             payload = {
                 "TruckId": truck["truck_id"],
-                "DriverToken": truck[
-                    "driver_token"
-                ],  # Pseudonymisation conforme RGPD Art. 5
+                "DriverToken": truck["driver_token"],
                 "CurrentAxis": truck["axis"],
                 "WarehouseId": truck["warehouse_id"],
                 "Priority": truck["priority"],
@@ -458,7 +482,7 @@ def main():
                 "DriverVoiceTranscript": scenario["voice"],
                 "WarehouseTextNote": scenario["note"],
                 "InitialEta": "18:00",
-                "DelayedEta": f"18:{delay:02d}",
+                "DelayedEta": delayed_eta,
                 "Timestamp": now.strftime("%Y-%m-%d %H:%M:%S"),
             }
 
@@ -472,16 +496,19 @@ def main():
                 2: "🟡 [P2 - PRIORITAIRE]",
                 3: "🔴 [P3 - CRITIQUE]",
             }[truck["priority"]]
+            flow_tag = "⚠️ INCIDENT" if is_incident else "✅ NOMINAL (0-Token)"
 
             print(
-                f"[{now.strftime('%H:%M:%S')}] 📡 Trame : {truck['truck_id']} (Token: {truck['driver_token']}) | {priority_label}"
+                f"[{now.strftime('%H:%M:%S')}] 📡 {flow_tag} | {truck['truck_id']} (Token: {truck['driver_token']}) | {priority_label}"
             )
             print(
                 f"   📍 GPS : ({lat}, {lng}) -> Avancement : {payload['ProgressPct']}%"
             )
-            print(f"   📦 Fret : {truck['cargo']} | Retard : +{delay} min")
+            print(
+                f"   📦 Fret : {truck['cargo']} | Retard : +{delay} min (ETA: {delayed_eta})"
+            )
 
-            for _ in range(15):
+            for _ in range(SIMULATOR_INTERVAL_SECONDS):
                 if stop_event.is_set():
                     break
                 time.sleep(1)
