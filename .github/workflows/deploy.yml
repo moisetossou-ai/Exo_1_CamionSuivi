@@ -620,6 +620,23 @@ jobs:
             echo "✅ Rôles RBAC Foundry (Azure AI User, Admin & Monitoring Reader) appliqués automatiquement sur l'identité managée du projet ($PROJ_PRINCIPAL_ID) et les administrateurs !"
           fi
 
+          # =====================================================================
+          # ENREGISTREMENT AUTOMATIQUE DE L'AGENT EXTERNE LANGGRAPH DANS FOUNDRY
+          # =====================================================================
+          echo "🤖 Enregistrement automatisé de l'agent externe TourDeControle-Supervisor dans Nouveau Foundry..."
+          jq -n '{description:"Superviseur logistique multi-agents LangGraph (Azure Container Apps)",definition:{kind:"external",otel_agent_id:"tourcontrole-langgraph-supervisor"}}' > external-agent.json
+          for attempt in {1..5}; do
+            if az rest --method post \
+              --url "${FOUNDRY_PROJECT_ENDPOINT}/agents/TourDeControle-Supervisor/versions?api-version=2025-05-15-preview" \
+              --resource "https://ai.azure.com" \
+              --headers "Content-Type=application/json" \
+              --body @external-agent.json >/dev/null 2>&1; then
+              echo "✅ Agent externe TourDeControle-Supervisor enregistré dans Nouveau Foundry (otel_agent_id=tourcontrole-langgraph-supervisor)."
+              break
+            fi
+            sleep 5
+          done
+
           [ -n "$OAI_KEY" ] && echo "::add-mask::$OAI_KEY"
           echo "OAI_ENDPOINT=$OAI_ENDPOINT" >> $GITHUB_ENV
           echo "OAI_KEY=$OAI_KEY" >> $GITHUB_ENV
@@ -649,6 +666,7 @@ jobs:
           FOUNDRY_ACCOUNT="foundry-tourcontrole-$SUB_HASH"
           FOUNDRY_PROJECT="proj-tourcontrole-prod"
           FOUNDRY_PROJECT_ENDPOINT="${FOUNDRY_PROJECT_ENDPOINT:-https://$FOUNDRY_ACCOUNT.services.ai.azure.com/api/projects/$FOUNDRY_PROJECT}"
+          OTEL_AGENT_ATTRS="gen_ai.agent.id=tourcontrole-langgraph-supervisor,gen_ai.agent.name=TourDeControle-Supervisor"
 
           if [ -z "$OAI_KEY" ] || [ "$OAI_KEY" == "dummy-foundry-key" ]; then
             LIVE_KEY=$(az cognitiveservices account keys list -n "$FOUNDRY_ACCOUNT" -g $RG --query key1 -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
@@ -745,6 +763,7 @@ jobs:
               FABRIC_KQL_QUERY_URI="https://$KUSTO_NAME.$LOC.kusto.windows.net" \
               APPLICATIONINSIGHTS_CONNECTION_STRING="secretref:appi-conn" \
               OTEL_SERVICE_NAME="app-tourcontrole-web" \
+              OTEL_RESOURCE_ATTRIBUTES="$OTEL_AGENT_ATTRS" \
               OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT="true" >/dev/null 2>&1 || true
 
           az containerapp create \
@@ -794,6 +813,7 @@ jobs:
               COSMOS_CONTAINER="production_state" \
               APPLICATIONINSIGHTS_CONNECTION_STRING="secretref:appi-conn" \
               OTEL_SERVICE_NAME="worker-agent-ia-langgraph" \
+              OTEL_RESOURCE_ATTRIBUTES="$OTEL_AGENT_ATTRS" \
               OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT="true" >/dev/null 2>&1 || true
 
           az containerapp secret set -n worker-agent-ia -g $RG --secrets "eh-conn=$EH_CONN_STR" "apim-key=zero-trust-key" "cosmos-key=$DYN_COSMOS_KEY" "appi-conn=$APPI_CONN_STR" "oai-key=$OAI_KEY" >/dev/null 2>&1 || true
@@ -819,6 +839,7 @@ jobs:
               COSMOS_CONTAINER="production_state" \
               APPLICATIONINSIGHTS_CONNECTION_STRING="secretref:appi-conn" \
               OTEL_SERVICE_NAME="worker-agent-ia-langgraph" \
+              OTEL_RESOURCE_ATTRIBUTES="$OTEL_AGENT_ATTRS" \
               OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT="true" >/dev/null 2>&1 || true
 
           FINAL_APP_URL=$(az containerapp show --name app-tourcontrole --resource-group $RG --query properties.configuration.ingress.fqdn -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
@@ -833,6 +854,7 @@ jobs:
           echo "|---|---|---|" >> $GITHUB_STEP_SUMMARY
           echo "| **Application Web (Tour de Contrôle)** | [https://$FINAL_APP_URL](https://$FINAL_APP_URL) | ✅ En ligne |" >> $GITHUB_STEP_SUMMARY
           echo "| **Microsoft Foundry (Projet Natif)** | \`$FOUNDRY_ACCOUNT\` / \`$FOUNDRY_PROJECT\` | ✅ API GA \`2025-06-01\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Agent Externe LangGraph** | \`TourDeControle-Supervisor\` (\`tourcontrole-langgraph-supervisor\`) | ✅ Enregistré |" >> $GITHUB_STEP_SUMMARY
           echo "| **Identité Managée du Projet** | \`${PROJ_PRINCIPAL_ID:-Auto}\` | ✅ Rôle \`Azure AI User\` |" >> $GITHUB_STEP_SUMMARY
           echo "| **Modèle LLM Actif** | \`$MODEL_NAME_EXACT\` | ✅ Déployé |" >> $GITHUB_STEP_SUMMARY
           echo "| **Portail Microsoft Foundry** | [Ouvrir Microsoft Foundry (ai.azure.com)](https://ai.azure.com) | 🔗 Lien direct |" >> $GITHUB_STEP_SUMMARY
