@@ -110,7 +110,7 @@ def _compute_eta_fields(
     if raw_eta:
         eta_str = str(raw_eta).strip()
         try:
-            parsed_dt = datetime.fromisoformat(eta_str.replace("Z", "+00:00"))
+            parsed_dt = datetime.fromisoformat(eta_str)
             return parsed_dt.strftime("%H:%M"), parsed_dt.isoformat()
         except Exception:  # noqa: BLE001
             if len(eta_str) >= 5 and ":" in eta_str[:5]:
