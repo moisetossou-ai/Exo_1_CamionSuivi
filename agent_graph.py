@@ -67,10 +67,10 @@ except Exception as e:  # noqa: BLE001
     print(f"⚠️ [TRACING] Tracer LangGraph non actif : {e}")
     _graph_tracer = None
 
-from langchain_openai import AzureChatOpenAI  # noqa: E402
-from langgraph.graph import END, StateGraph  # noqa: E402
+from langchain_openai import AzureChatOpenAI
+from langgraph.graph import END, StateGraph
 
-from fabric_kql_service import (  # noqa: E402
+from fabric_kql_service import (
     auditer_decision_agent,
     query_dock_availability_fabric,
     query_driver_rse_fabric,

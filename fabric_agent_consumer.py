@@ -49,10 +49,10 @@ try:
 except Exception as e:  # noqa: BLE001
     print(f"⚠️ [TRACING] OpenTelemetry non actif ({e}). Mode autonome activé.")
 
-from azure.cosmos import CosmosClient, PartitionKey  # noqa: E402
-from azure.eventhub.aio import EventHubConsumerClient  # noqa: E402
+from azure.cosmos import CosmosClient, PartitionKey
+from azure.eventhub.aio import EventHubConsumerClient
 
-from agent_graph import logistics_agent_graph  # noqa: E402
+from agent_graph import logistics_agent_graph
 
 
 def start_span(name: str):
