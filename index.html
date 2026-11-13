@@ -492,7 +492,7 @@
         </div>
       </div>
 
-		<!-- BARRE D'ACTION HISTORIQUE -->
+      <!-- BARRE D'ACTION HISTORIQUE -->
       <div class="flex items-center justify-between mt-2 pt-2 border-t border-slate-200">
          <label class="flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer select-none text-xs ml-1">
            <input type="checkbox" id="history-select-all" class="w-4 h-4 rounded border-slate-300 text-cyan-600 cursor-pointer outline-none">
@@ -534,7 +534,7 @@
           <p class="text-xs text-slate-500 mt-0.5">Testez vos agents LangGraph (Logistique, RSE, Finances) avec des scénarios qualifiés.</p>
         </div>
         
-        <!-- NOUVEAU : BOUTONS PRESETS -->
+        <!-- BOUTONS PRESETS -->
         <div class="flex flex-wrap items-center gap-2">
            <button type="button" id="preset-auto" class="px-3 py-1.5 rounded-lg bg-emerald-100 text-emerald-800 hover:bg-emerald-200 font-bold text-[10px] transition border border-emerald-200 shadow-sm cursor-pointer">🟢 Scénario Résolu (15min)</button>
            <button type="button" id="preset-rse" class="px-3 py-1.5 rounded-lg bg-purple-100 text-purple-800 hover:bg-purple-200 font-bold text-[10px] transition border border-purple-200 shadow-sm cursor-pointer">🟣 Alerte RSE (Repos)</button>
@@ -588,7 +588,7 @@
             </div>
             <div><label class="block text-slate-500 text-[11px] font-bold mb-1.5">Cargaison (Auto) :</label><input type="text" id="sim-cargo" value="Palettes Standard" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none transition-all duration-300" /></div>
           
-            <!-- NOUVEAU : CHAMPS POUR LA COLLABORATION MULTI-AGENTS -->
+            <!-- CHAMPS POUR LA COLLABORATION MULTI-AGENTS -->
             <div>
                 <label class="block text-slate-500 text-[11px] font-bold mb-1.5">Coords GPS (Outil LangGraph) :</label>
                 <input type="text" id="sim-gps-coords" value="48.8566,2.3522" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none transition-colors font-mono text-[10px]" title="Pour le test de l'outil Azure Maps" />
@@ -1089,7 +1089,7 @@
                       </select>
                     </td>
                     <td class="px-6 py-3"><div class="relative w-24"><input type="number" value="120" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">min</span></div></td>
-                    <td class="px-6 py-3"><div class="relative w-28"><input type="number" step="0.5" value="1.50" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-700 font-bold bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">€</span></div></td>
+                    <td class="px-6 py-3"><div class="relative w-28"><input type="number" step="0.5" value="1.50" class="w-full border border-rose-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-700 font-bold bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">€</span></div></td>
                     <td class="px-6 py-3 text-center"><button type="button" data-action="delete-depot" class="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"><i class="fa-solid fa-trash pointer-events-none"></i></button></td>
                   </tr>
                 </tbody>
@@ -1426,54 +1426,88 @@
     <footer class="border-t border-slate-200 bg-white px-6 py-3 text-center text-xs text-slate-500 mt-auto">Tour de Contrôle Temps Réel &bull; Microsoft Entra ID</footer>
   </div>
 
+  <!-- GABARIT PDF D'AUDIT ENRICHI (5 SECTIONS) -->
   <div id="pdf-invoice-container" class="hidden">
-    <div id="pdf-content" class="p-10 bg-white text-slate-800 font-sans w-[800px]">
-      <div class="flex justify-between items-start border-b-2 border-slate-200 pb-6 mb-6">
+    <div id="pdf-content" class="p-8 bg-white text-slate-800 font-sans w-[760px] space-y-5">
+      <!-- EN-TÊTE -->
+      <div class="flex justify-between items-start border-b-2 border-indigo-900 pb-4">
         <div>
-          <h1 class="text-3xl font-black text-indigo-900 uppercase">Audit & Facturation</h1>
-          <p class="text-sm text-slate-500 mt-1">Rapport d'Arbitrage Logistique IA</p>
+          <span class="inline-block px-2.5 py-0.5 rounded bg-indigo-50 text-indigo-800 font-mono text-[10px] font-bold uppercase tracking-wider mb-1">Dossier Certifié HITL &amp; LLMOps</span>
+          <h1 class="text-2xl font-black text-indigo-950 uppercase tracking-tight">Rapport d'Audit &amp; Arbitrage SLA</h1>
+          <p class="text-xs text-slate-500 mt-0.5">Supervision Logistique Autonome — Microsoft Fabric &amp; LangGraph</p>
         </div>
         <div class="text-right">
-          <h2 class="text-xl font-bold text-slate-700" id="pdf-company-name">Tour de Contrôle</h2>
-          <p class="text-xs text-slate-500 mt-1" id="pdf-date"></p>
-          <p class="text-xs text-slate-500">Ref: <span id="pdf-ref" class="font-mono"></span></p>
-        </div>
-      </div>
-      
-      <div class="grid grid-cols-2 gap-8 mb-8">
-        <div>
-          <h3 class="text-sm font-bold text-slate-400 uppercase mb-2 border-b border-slate-100 pb-1">Informations Transport</h3>
-          <p class="text-sm my-1"><strong>Véhicule :</strong> <span id="pdf-truck-id" class="font-mono"></span></p>
-          <p class="text-sm my-1"><strong>Plaque :</strong> <span id="pdf-truck-plate" class="font-mono text-slate-600"></span></p>
-          <p class="text-sm my-1"><strong>Chauffeur :</strong> <span id="pdf-truck-driver" class="text-indigo-700"></span></p>
-        </div>
-        <div>
-          <h3 class="text-sm font-bold text-slate-400 uppercase mb-2 border-b border-slate-100 pb-1">Détails Incident</h3>
-          <p class="text-sm my-1"><strong>Retard Constaté :</strong> <span id="pdf-delay" class="text-rose-600 font-bold"></span></p>
-          <p class="text-sm my-1"><strong>Motif :</strong> <span id="pdf-incident" class="italic text-slate-600"></span></p>
-          <p class="text-sm my-1"><strong>Statut :</strong> <span id="pdf-decision" class="font-bold"></span></p>
+          <h2 class="text-lg font-bold text-slate-800" id="pdf-company-name">Tour de Contrôle</h2>
+          <p class="text-[11px] text-slate-500 mt-1" id="pdf-date"></p>
+          <p class="text-[11px] text-slate-600 font-bold">Réf : <span id="pdf-ref" class="font-mono text-indigo-700"></span></p>
         </div>
       </div>
 
-      <h3 class="text-sm font-bold text-slate-400 uppercase mb-3 border-b border-slate-100 pb-1">Décompte des Pénalités (SLA)</h3>
-      <table class="w-full text-left mb-12 border-collapse border border-slate-200">
-        <thead>
-          <tr class="bg-slate-100 text-slate-600 text-xs uppercase">
-            <th class="p-3 border border-slate-200">Description Financière</th>
-            <th class="p-3 border border-slate-200 text-right w-32">Montant</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td class="p-3 border border-slate-200 text-sm" id="pdf-cost-desc">Calcul SLA en cours...</td>
-            <td class="p-3 border border-slate-200 text-right font-mono font-bold text-rose-600 text-lg" id="pdf-cost-amount">0 €</td>
-          </tr>
-        </tbody>
-      </table>
+      <!-- SECTION 1 & 2 : TRANSPORT + CHRONOLOGIE -->
+      <div class="grid grid-cols-2 gap-5">
+        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+          <h3 class="text-[11px] font-black text-indigo-900 uppercase border-b border-slate-200 pb-1 mb-2">1. Identification Transport &amp; Fret</h3>
+          <p class="text-xs"><strong>Véhicule :</strong> <span id="pdf-truck-id" class="font-mono font-bold text-slate-900"></span> (<span id="pdf-truck-plate" class="font-mono text-slate-600"></span>)</p>
+          <p class="text-xs"><strong>Conducteur :</strong> <span id="pdf-truck-driver" class="text-cyan-800 font-mono"></span></p>
+          <p class="text-xs"><strong>Axe routier :</strong> <span id="pdf-truck-axis" class="font-medium text-slate-800"></span></p>
+          <p class="text-xs"><strong>Cargaison :</strong> <span id="pdf-truck-cargo" class="italic text-slate-700"></span></p>
+          <p class="text-xs"><strong>Priorité SLA :</strong> <span id="pdf-truck-priority" class="font-bold text-indigo-700"></span></p>
+        </div>
 
-      <div class="mt-12 pt-6 border-t-2 border-slate-200 text-xs text-slate-400 text-center">
-        <p>Document généré et certifié par l'Agent IA LangGraph sur infrastructure Microsoft Fabric.</p>
-        <p>Ce document fait foi pour la contestation des pénalités logistiques.</p>
+        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+          <h3 class="text-[11px] font-black text-indigo-900 uppercase border-b border-slate-200 pb-1 mb-2">2. Chronologie &amp; Horodatages</h3>
+          <p class="text-xs"><strong>Émission Alerte :</strong> <span id="pdf-alert-time" class="font-mono text-slate-800"></span></p>
+          <p class="text-xs"><strong>Arrivée Estimée (ETA) :</strong> <span id="pdf-eta-time" class="font-mono font-bold text-cyan-800"></span></p>
+          <p class="text-xs"><strong>Clôture Arbitrage :</strong> <span id="pdf-resolved-time" class="font-mono text-slate-800"></span></p>
+          <p class="text-xs"><strong>Retard Constaté :</strong> <span id="pdf-delay" class="text-rose-600 font-mono font-black"></span></p>
+          <p class="text-xs"><strong>Décision Finale :</strong> <span id="pdf-decision"></span></p>
+        </div>
+      </div>
+
+      <!-- SECTION 3 : CONTEXTE TERRAIN & TÉLÉMÉTRIE -->
+      <div class="p-4 rounded-xl bg-white border border-slate-200 space-y-2">
+        <h3 class="text-[11px] font-black text-indigo-900 uppercase border-b border-slate-100 pb-1">3. Contexte Terrain, Radio &amp; Quai Récepteur</h3>
+        <p class="text-xs"><strong>Motif télémétrique :</strong> <span id="pdf-incident" class="text-slate-800 font-semibold"></span></p>
+        <p class="text-xs bg-indigo-50/60 p-2 rounded border border-indigo-100 text-indigo-950"><strong>Transcription Radio Chauffeur :</strong> <span id="pdf-voice-transcript" class="italic"></span></p>
+        <p class="text-xs bg-amber-50/60 p-2 rounded border border-amber-100 text-amber-950"><strong>Consigne Quai / Entrepôt :</strong> <span id="pdf-warehouse-note"></span></p>
+      </div>
+
+      <!-- SECTION 4 : SYNTHÈSE MULTI-AGENTS LANGGRAPH & ARBITRAGE -->
+      <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+        <div class="flex items-center justify-between border-b border-slate-200 pb-1">
+          <h3 class="text-[11px] font-black text-indigo-900 uppercase">4. Synthèse Analytique IA &amp; Validation Humaine (HITL)</h3>
+          <span id="pdf-llm-meta" class="font-mono text-[9px] text-slate-500"></span>
+        </div>
+        <p class="text-xs text-slate-700 leading-relaxed" id="pdf-ai-analysis"></p>
+        <p class="text-xs font-bold text-slate-900 pt-1" id="pdf-operator-decision"></p>
+      </div>
+
+      <!-- SECTION 5 : DÉCOMPTE FINANCIER SLA -->
+      <div>
+        <h3 class="text-[11px] font-black text-indigo-900 uppercase mb-2">5. Décompte Financier &amp; Pénalités Contractuelles (SLA)</h3>
+        <table class="w-full text-left border-collapse border border-slate-300 text-xs">
+          <thead>
+            <tr class="bg-indigo-950 text-white text-[11px] uppercase">
+              <th class="p-2.5 border border-slate-300">Rubrique &amp; Méthode de Calcul</th>
+              <th class="p-2.5 border border-slate-300 text-right w-32">Montant</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="p-2.5 border border-slate-300">
+                <div class="font-bold text-slate-800" id="pdf-cost-desc"></div>
+                <div class="text-[10px] font-mono text-slate-500 mt-1" id="pdf-sla-formula"></div>
+              </td>
+              <td class="p-2.5 border border-slate-300 text-right font-mono font-black text-rose-700 text-base align-middle" id="pdf-cost-amount">0 €</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- PIED DE PAGE -->
+      <div class="pt-3 border-t border-slate-200 text-[10px] text-slate-400 flex justify-between items-center">
+        <span>Généré par l'Agent IA LangGraph • Azure Container Apps &amp; Microsoft Fabric Eventhouse</span>
+        <span class="font-mono">Conformité RGPD Art. 5 • Traçabilité OpenTelemetry</span>
       </div>
     </div>
   </div>
@@ -1514,7 +1548,7 @@
         <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-3">
           <div class="w-12 h-12 rounded-lg bg-white border border-slate-200 flex items-center justify-center overflow-hidden p-1 shrink-0">
             <img id="modal-branding-preview" src="" alt="Aperçu" class="w-full h-full object-contain hidden" />
-			<i id="modal-branding-preview-icon" class="fa-solid fa-truck text-cyan-600 text-lg"></i>
+            <i id="modal-branding-preview-icon" class="fa-solid fa-truck text-cyan-600 text-lg"></i>
           </div>
           <div class="min-w-0">
             <div id="modal-branding-preview-title" class="font-bold text-slate-800 text-xs truncate">Tour de Contrôle</div>

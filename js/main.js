@@ -903,7 +903,7 @@ function processIncomingCosmosEvent(data) {
         iso_time: incomingTimestamp || new Date().toISOString(),
         timestamp: incomingTimestamp || new Date().toISOString(),
         truck_id: data.truck_id,
-        model_name: data.model_name || "gpt-4o-mini",
+        model_name: data.model_name || "gpt-5-mini",
         prompt_tokens: pTokens,
         completion_tokens: cTokens,
         total_tokens: totTokens,
@@ -979,31 +979,89 @@ function computeEstimatedArrivalIso(item, baseIso, delayMinutes) {
   return computedDt.toISOString();
 }
 
+function buildDetailedSynthesis(row) {
+  const truck = state.FLEET_MAP[row.truck_id] || {};
+  const axis = row.axis || truck.axis || "Axe autoroutier non précisé";
+  const cargo = row.cargo_type || row.cargo || truck.cargo || "Fret standard";
+  const prio = Number(row.priority || truck.priority) || 1;
+  const prioLabel = prio === 3 ? "P3 (Sensible)" : (prio === 2 ? "P2 (Prioritaire)" : "P1 (Standard)");
+  const delay = Number(row.delay ?? row.delay_minutes) || 0;
+  const cost = Number(row.cost ?? row.cost_eur) || 0;
+  const isApprove = row.choice === 'approve';
+
+  const rawDecision = String(row.decision || "").trim();
+  const isGenericDecision = !rawDecision || rawDecision.startsWith("Dossier résolu manuellement");
+
+  const incident = row.incident_reason || row.incident || (!isGenericDecision ? rawDecision : "") || truck.comment || "Retard supérieur au seuil de tolérance SLA";
+  const voice = row.driver_voice_transcript || "";
+  const whNote = row.warehouse_text_note || "";
+  const aiSummary = !isGenericDecision
+    ? rawDecision
+    : `Anomalie détectée sur ${axis} (${cargo}, priorité ${prioLabel}) générant un retard de +${delay} min et un impact financier SLA évalué à ${cost.toLocaleString('fr-FR')} €.`;
+
+  const operatorConclusion = isApprove
+    ? `Arbitrage HITL : Délestage / maintien de tournée VALIDÉ par l'exploitant (engagement financier accepté : ${cost.toLocaleString('fr-FR')} €).`
+    : `Arbitrage HITL : Délestage REPORTÉ / REFUSÉ par l'exploitant (surcoût de ${cost > 0 ? cost.toLocaleString('fr-FR') : '120'} € évité).`;
+
+  return {
+    axis,
+    cargo,
+    prio,
+    prioLabel,
+    delay,
+    cost,
+    isApprove,
+    incident,
+    voice,
+    whNote,
+    aiSummary,
+    operatorConclusion
+  };
+}
+
 async function resolveArbitrage(idx, action, skipRender = false) {
   const item = state.pendingArbitrations.splice(idx, 1)[0];
   if (!item) return;
 
+  const truck = state.FLEET_MAP[item.truck_id] || {};
   const choice = action === 'valider' ? 'approve' : 'postpone';
   const nowIso = new Date().toISOString();
   const alertIso = item.alert_timestamp || item.timestamp || item.created_at || item.iso_time || nowIso;
-  const delayVal = Number(item.delay ?? item.delay_minutes ?? 0);
+  const delayVal = Number(item.delay ?? item.delay_minutes ?? truck.delay) || 0;
+  const costVal = Number(item.cost ?? item.cost_eur ?? truck.cost) || 0;
   const pTok = Number(item.prompt_tokens) || 320;
   const cTok = Number(item.completion_tokens) || 95;
   const totTok = Number(item.total_tokens) || (pTok + cTok);
-  const modelUsed = item.model_name || "gpt-4o-mini";
+  const modelUsed = item.model_name || "gpt-5-mini";
 
-  const rawEtaStr = item.eta_calculated || item.delayed_eta || item.eta || (item.projected_eta ? item.projected_eta.slice(11, 16) : "");
+  const rawEtaStr = item.eta_calculated || item.delayed_eta || item.eta || truck.eta_calculated || (item.projected_eta ? item.projected_eta.slice(11, 16) : "");
   const estimatedArrivalIso = computeEstimatedArrivalIso(item, alertIso, delayVal);
+
+  const axisVal = item.axis || truck.axis || "Axe non spécifié";
+  const cargoVal = item.cargo_type || item.cargo || truck.cargo || "Fret standard";
+  const prioVal = Number(item.priority || truck.priority) || 2;
+  const incidentVal = item.incident_reason || item.incident || truck.comment || "Incident logistique critique";
+  const voiceVal = item.driver_voice_transcript || "";
+  const whNoteVal = item.warehouse_text_note || "";
+  const aiAnalysisVal = (item.decision && !item.decision.startsWith("Dossier résolu"))
+    ? item.decision
+    : `Retard de +${delayVal} min sur ${axisVal} (${cargoVal}). Impact contractuel SLA estimé à ${costVal} €.`;
 
   state.pushWithLimit(state.resolvedHistory, {
     id: item.id || Date.now().toString(),
     truck_id: item.truck_id,
-    license_plate: item.license_plate || "XX-000-XX",
-    driver_token: item.driver_token || "DRV-OVR",
+    license_plate: item.license_plate || truck.license_plate || "XX-000-XX",
+    driver_token: item.driver_token || truck.driver_token || "DRV-OVR",
+    axis: axisVal,
+    cargo_type: cargoVal,
+    priority: prioVal,
     delay: delayVal,
-    cost: item.cost ?? item.cost_eur ?? 0,
+    cost: costVal,
     choice: choice,
-    decision: item.decision,
+    incident_reason: incidentVal,
+    driver_voice_transcript: voiceVal,
+    warehouse_text_note: whNoteVal,
+    decision: aiAnalysisVal,
     model_name: modelUsed,
     prompt_tokens: pTok,
     completion_tokens: cTok,
@@ -1044,7 +1102,12 @@ async function resolveArbitrage(idx, action, skipRender = false) {
     await fetch('/api/hitl/resolve', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ event_id: item.id || "sim", truck_id: item.truck_id, choice: choice })
+      body: JSON.stringify({
+        event_id: item.id || "sim",
+        truck_id: item.truck_id,
+        choice: choice,
+        decision_summary: aiAnalysisVal
+      })
     });
     await fetch('/api/fleet/resolve-cosmos', {
       method: 'POST',
@@ -1079,7 +1142,7 @@ async function resolveArbitrage(idx, action, skipRender = false) {
 
   addLog(
     choice === "approve" ? "success" : "info",
-    `[ARBITRAGE ${action.toUpperCase()}] ${item.truck_id} : ${item.decision || "Dossier traité."}`
+    `[ARBITRAGE ${action.toUpperCase()}] ${item.truck_id} : ${aiAnalysisVal}`
   );
 
   if (!skipRender) {
@@ -1549,7 +1612,7 @@ function applyFilters() {
     
     const dateSource = r.timestamp || r.resolved_at;
     if (!matchDateFilterLocal(dateSource, fPeriod, fStart, fEnd)) return false;
-    if (fSearch && !`${r.truck_id} ${r.license_plate || ''} ${r.driver_token || ''} ${r.decision || ''}`.toLowerCase().includes(fSearch)) return false;
+    if (fSearch && !`${r.truck_id} ${r.license_plate || ''} ${r.driver_token || ''} ${r.axis || ''} ${r.cargo_type || ''} ${r.incident_reason || ''} ${r.decision || ''}`.toLowerCase().includes(fSearch)) return false;
 
     if (fTime !== "ALL" && dateSource) {
       const evDate = parseEventDate(dateSource);
@@ -1613,28 +1676,38 @@ function applyFilters() {
   if (filtered.length === 0) { tbody.innerHTML = '<tr><td colspan="10" class="py-6 text-center text-slate-400 italic">Aucun arbitrage résolu ne correspond aux filtres.</td></tr>'; return; }
 
   tbody.innerHTML = filtered.map(row => {
-    const isApprove = row.choice === 'approve';
-    const badge = isApprove ? '<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">VALIDÉ</span>' : '<span class="px-2 py-0.5 rounded bg-amber-50 text-amber-700 font-bold border border-amber-200">REPORTÉ</span>';
+    const syn = buildDetailedSynthesis(row);
+    const badge = syn.isApprove
+      ? '<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">VALIDÉ</span>'
+      : '<span class="px-2 py-0.5 rounded bg-amber-50 text-amber-700 font-bold border border-amber-200">REPORTÉ</span>';
     const displayDate = formatDisplayDateTime(row.timestamp || row.resolved_at);
-    const formattedCost = isApprove ? Number(row.cost).toLocaleString('fr-FR') : "0";
+    const formattedCost = syn.isApprove ? syn.cost.toLocaleString('fr-FR') : "0";
 
     const rawAlertTs = row.alert_timestamp || row.created_at || row.iso_time || row.timestamp || row.resolved_at;
     const alertEmissionDisplay = formatDisplayDateTime(rawAlertTs);
-
-    const delayMin = Number(row.delay) || 0;
-    const etaIso = computeEstimatedArrivalIso(row, rawAlertTs, delayMin);
-    const etaFullDisplay = formatDisplayDateTime(etaIso);
+    const etaFullDisplay = formatDisplayDateTime(computeEstimatedArrivalIso(row, rawAlertTs, syn.delay));
 
     return `<tr class="hover:bg-slate-50 align-top">
       <td class="py-3 px-3 text-center"><input type="checkbox" value="${row.id}" class="history-item-checkbox w-4 h-4 rounded border-slate-300 text-cyan-600 cursor-pointer"></td>
       <td class="py-3 px-4 text-slate-500 font-bold whitespace-nowrap">${displayDate}</td>
-      <td class="py-3 px-4 font-bold whitespace-nowrap">${row.truck_id} <br><span class="text-slate-500 text-[9px] font-mono border border-slate-200 px-0.5 rounded bg-slate-100">${row.license_plate || 'XX-000-XX'}</span> <span class="text-cyan-700 text-[9px] font-mono">(${row.driver_token})</span></td>
-      <td class="py-3 px-4 font-bold text-amber-700 whitespace-nowrap">+${delayMin}m</td>
+      <td class="py-3 px-4 font-bold whitespace-nowrap">${row.truck_id} <br><span class="text-slate-500 text-[9px] font-mono border border-slate-200 px-0.5 rounded bg-slate-100">${row.license_plate || 'XX-000-XX'}</span> <span class="text-cyan-700 text-[9px] font-mono">(${row.driver_token || '--'})</span></td>
+      <td class="py-3 px-4 font-bold text-amber-700 whitespace-nowrap">+${syn.delay}m</td>
       <td class="py-3 px-4 text-slate-600 font-mono text-xs whitespace-nowrap">${alertEmissionDisplay}</td>
       <td class="py-3 px-4 whitespace-nowrap"><span class="mono text-xs px-2 py-0.5 rounded bg-cyan-50 text-cyan-800 border border-cyan-200 font-bold"><i class="fa-regular fa-clock mr-1"></i>${etaFullDisplay}</span></td>
-      <td class="py-3 px-4 text-right font-bold whitespace-nowrap ${isApprove ? 'text-rose-600' : 'text-emerald-700'}">${formattedCost} €</td>
+      <td class="py-3 px-4 text-right font-bold whitespace-nowrap ${syn.isApprove ? 'text-rose-600' : 'text-emerald-700'}">${formattedCost} €</td>
       <td class="py-3 px-4 text-center whitespace-nowrap">${badge}</td>
-      <td class="py-3 px-4 whitespace-normal break-words min-w-[340px] max-w-2xl text-slate-700 font-sans text-xs leading-relaxed">${row.decision || '-'}</td>
+      <td class="py-3 px-4 whitespace-normal break-words min-w-[380px] max-w-2xl text-slate-700 font-sans text-xs leading-relaxed space-y-1.5">
+        <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold border border-slate-200"><i class="fa-solid fa-route mr-1 text-slate-400"></i>${syn.axis}</span>
+          <span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 font-medium border border-indigo-100"><i class="fa-solid fa-box-open mr-1 text-indigo-500"></i>${syn.cargo}</span>
+          <span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 font-bold border border-amber-200">${syn.prioLabel}</span>
+        </div>
+        <div class="text-slate-800"><strong class="text-slate-900">Motif :</strong> ${syn.incident}</div>
+        <div class="text-slate-600"><strong class="text-indigo-700">Analyse IA :</strong> ${syn.aiSummary}</div>
+        ${syn.voice ? `<div class="text-[11px] italic text-indigo-900 bg-indigo-50/60 px-2 py-1 rounded border border-indigo-100"><i class="fa-solid fa-headset mr-1"></i>« ${syn.voice} »</div>` : ''}
+        ${syn.whNote ? `<div class="text-[11px] text-amber-900 bg-amber-50/60 px-2 py-1 rounded border border-amber-100"><i class="fa-solid fa-warehouse mr-1"></i>${syn.whNote}</div>` : ''}
+        <div class="text-[11px] font-semibold ${syn.isApprove ? 'text-emerald-800' : 'text-amber-800'}"><i class="fa-solid fa-gavel mr-1"></i>${syn.operatorConclusion}</div>
+      </td>
       <td class="py-3 px-4 text-center w-24">
         <button data-action="export-pdf" data-id="${row.id}" class="w-full py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold border border-indigo-200 transition-colors shadow-sm flex items-center justify-center gap-1.5 cursor-pointer">
           <i class="fa-solid fa-file-pdf pointer-events-none text-rose-500"></i> Audit
@@ -1775,7 +1848,7 @@ async function loadUsageHistory() {
       mergedMap.set(key, {
         id: item.id || key,
         truck_id: truckId,
-        model_name: item.model_name || "gpt-4o-mini",
+        model_name: item.model_name || "gpt-5-mini",
         prompt_tokens: pTok,
         completion_tokens: cTok,
         total_tokens: totTok,
@@ -1874,7 +1947,7 @@ function updateUsageView(entry) {
     entry.timestamp = entry.timestamp || entry.iso_time;
     
     state.tokenStats = state.tokenStats || {};
-    state.tokenStats.model = entry.model_name || state.tokenStats.model || "gpt-4o-mini";
+    state.tokenStats.model = entry.model_name || state.tokenStats.model || "gpt-5-mini";
     
     const activeModEl = document.getElementById('usage-active-model');
     if (activeModEl) activeModEl.innerText = state.tokenStats.model;
@@ -2326,68 +2399,94 @@ function addLog(type, msg, customTime = null) {
 
 // === FONCTION D'EXPORT PDF ===
 function exportArbitrationPDF(id) {
-    const item = state.resolvedHistory.find(r => r.id === id);
-    if (!item) return showNotification("Dossier introuvable.", "error");
+  const item = state.resolvedHistory.find(r => r.id === id);
+  if (!item) return showNotification("Dossier introuvable.", "error");
 
-    showNotification("Génération du rapport PDF en cours...", "info");
+  showNotification("Génération du rapport d'audit PDF complet...", "info");
 
-    const compName = document.getElementById('pdf-company-name');
-    if (compName) compName.innerText = localStorage.getItem('company_title') || "Tour de Contrôle";
-    
-    const pdfDate = document.getElementById('pdf-date');
-    if (pdfDate) pdfDate.innerText = "Date: " + formatDisplayDateTime(item.resolved_at || item.timestamp);
-    
-    const pdfRef = document.getElementById('pdf-ref');
-    if (pdfRef) pdfRef.innerText = "AUDIT-" + id;
-    
-    const pdfTruck = document.getElementById('pdf-truck-id');
-    if (pdfTruck) pdfTruck.innerText = item.truck_id;
-    
-    const pdfPlate = document.getElementById('pdf-truck-plate');
-    if (pdfPlate) pdfPlate.innerText = item.license_plate || "XX-000-XX";
-    
-    const pdfDriver = document.getElementById('pdf-truck-driver');
-    if (pdfDriver) pdfDriver.innerText = item.driver_token || "N/A";
-    
-    const pdfDelay = document.getElementById('pdf-delay');
-    if (pdfDelay) pdfDelay.innerText = "+" + (item.delay || 0) + " min";
-    
-    const pdfIncident = document.getElementById('pdf-incident');
-    if (pdfIncident) pdfIncident.innerText = item.incident_reason || item.decision || "Incident logistique (Arbitrage IA)";
-    
-    const isApprove = item.choice === 'approve';
-    const decisionSpan = document.getElementById('pdf-decision');
-    if (decisionSpan) {
-        decisionSpan.innerText = isApprove ? "DÉLESTAGE VALIDÉ" : "REFUS / REPORT";
-        decisionSpan.className = isApprove ? "text-emerald-600 font-bold" : "text-amber-600 font-bold";
-    }
+  const syn = buildDetailedSynthesis(item);
+  const rawAlertTs = item.alert_timestamp || item.created_at || item.iso_time || item.timestamp || item.resolved_at;
+  const alertEmissionDisplay = formatDisplayDateTime(rawAlertTs);
+  const resolutionDisplay = formatDisplayDateTime(item.timestamp || item.resolved_at);
+  const etaFullDisplay = formatDisplayDateTime(computeEstimatedArrivalIso(item, rawAlertTs, syn.delay));
 
-    const pdfAmount = document.getElementById('pdf-cost-amount');
-    if (pdfAmount) pdfAmount.innerText = (item.cost || 0) + " €";
-    
-    const pdfDesc = document.getElementById('pdf-cost-desc');
-    if (pdfDesc) pdfDesc.innerText = isApprove ? "Pénalités contractuelles (SLA) & Surcoûts logistiques validés" : "Surcoût évité (Dossier reporté / bloqué)";
+  // Décomposition SLA selon la priorité
+  const slaMatrix = {
+    3: { tol: 0, rate: 15.0, fix: 500.0 },
+    2: { tol: 30, rate: 5.0, fix: 150.0 },
+    1: { tol: 120, rate: 1.5, fix: 50.0 }
+  };
+  const slaCfg = slaMatrix[syn.prio] || slaMatrix[1];
+  const billableMin = Math.max(0, syn.delay - slaCfg.tol);
+  const computedMinutePenalty = Math.round(billableMin * slaCfg.rate);
+  const displayAmount = syn.isApprove ? syn.cost : (syn.cost > 0 ? syn.cost : 120);
 
-    const container = document.getElementById('pdf-invoice-container');
-    const content = document.getElementById('pdf-content');
-    if (!container || !content) return showNotification("Erreur: Structure PDF manquante dans HTML.", "error");
+  const setText = (elId, txt) => {
+    const el = document.getElementById(elId);
+    if (el) el.innerText = txt;
+  };
 
-    container.classList.remove('hidden'); 
+  setText('pdf-company-name', localStorage.getItem('company_title') || "Tour de Contrôle Logistique IA");
+  setText('pdf-date', "Édité le : " + resolutionDisplay);
+  setText('pdf-ref', "AUDIT-" + id);
 
-    const opt = {
-      margin:       0,
-      filename:     `Facture_Audit_${item.truck_id}.pdf`,
-      image:        { type: 'jpeg', quality: 0.98 },
-      html2canvas:  { scale: 2, useCORS: true, logging: false },
-      jsPDF:        { unit: 'in', format: 'a4', orientation: 'portrait' }
-    };
+  // Bloc 1 : Transport & Cargaison
+  setText('pdf-truck-id', item.truck_id || "--");
+  setText('pdf-truck-plate', item.license_plate || "XX-000-XX");
+  setText('pdf-truck-driver', (item.driver_token || "N/A") + " (Pseudonymisé RGPD Art. 5)");
+  setText('pdf-truck-axis', syn.axis);
+  setText('pdf-truck-cargo', syn.cargo);
+  setText('pdf-truck-priority', syn.prioLabel);
 
-    if (typeof html2pdf !== 'undefined') {
-        html2pdf().set(opt).from(content).save().then(() => {
-            container.classList.add('hidden');
-            showNotification("Rapport d'Audit PDF téléchargé avec succès.", "success");
-        });
-    }
+  // Bloc 2 : Chronologie & Horodatages
+  setText('pdf-alert-time', alertEmissionDisplay);
+  setText('pdf-eta-time', etaFullDisplay);
+  setText('pdf-resolved-time', resolutionDisplay);
+  setText('pdf-delay', `+${syn.delay} min`);
+
+  const decisionSpan = document.getElementById('pdf-decision');
+  if (decisionSpan) {
+    decisionSpan.innerText = syn.isApprove ? "DÉLESTAGE / SURCOÛT VALIDÉ" : "REFUS / REPORT DE TOURNÉE";
+    decisionSpan.className = syn.isApprove ? "text-emerald-700 font-black" : "text-amber-700 font-black";
+  }
+
+  // Bloc 3 : Détails Incident, Radio & Quai
+  setText('pdf-incident', syn.incident);
+  setText('pdf-voice-transcript', syn.voice ? `« ${syn.voice} »` : "Aucune transcription radio vocale jointe à cette trame télémétrique.");
+  setText('pdf-warehouse-note', syn.whNote || "Consigne standard d'exploitation appliquée au quai de réception.");
+
+  // Bloc 4 : Synthèse Multi-Agents LangGraph & Décision Exploitant
+  setText('pdf-ai-analysis', syn.aiSummary);
+  setText('pdf-operator-decision', syn.operatorConclusion);
+  setText('pdf-llm-meta', `Modèle : ${item.model_name || "gpt-5-mini"} | Tokens : ${(Number(item.total_tokens) || 415).toLocaleString('fr-FR')} (Prompt: ${Number(item.prompt_tokens) || 320} / Sortie: ${Number(item.completion_tokens) || 95})`);
+
+  // Bloc 5 : Décompte Financier Détaillé (SLA)
+  setText('pdf-sla-formula', `Franchise ${syn.prioLabel} : ${slaCfg.tol} min | Minutes facturables : ${billableMin} min × ${slaCfg.rate.toFixed(2)} €/min (= ${computedMinutePenalty} €) + Forfait réacheminement (${slaCfg.fix.toFixed(0)} €)`);
+  setText('pdf-cost-desc', syn.isApprove
+    ? "Pénalités contractuelles (SLA) & Surcoûts logistiques approuvés par l'opérateur"
+    : "Surcoût logistique évité suite au report / blocage par l'opérateur");
+  setText('pdf-cost-amount', `${displayAmount.toLocaleString('fr-FR')} €`);
+
+  const container = document.getElementById('pdf-invoice-container');
+  const content = document.getElementById('pdf-content');
+  if (!container || !content) return showNotification("Erreur : Structure PDF manquante dans index.html.", "error");
+
+  container.classList.remove('hidden');
+
+  const opt = {
+    margin: 0.25,
+    filename: `Rapport_Audit_${item.truck_id}_${String(id).slice(-8)}.pdf`,
+    image: { type: 'jpeg', quality: 0.98 },
+    html2canvas: { scale: 2, useCORS: true, logging: false },
+    jsPDF: { unit: 'in', format: 'a4', orientation: 'portrait' }
+  };
+
+  if (typeof html2pdf !== 'undefined') {
+    html2pdf().set(opt).from(content).save().then(() => {
+      container.classList.add('hidden');
+      showNotification("Rapport d'Audit PDF complet téléchargé.", "success");
+    });
+  }
 }
 
 // === FONCTION D'EXPORT MASSIF (CSV / EXCEL) ===
@@ -2395,7 +2494,7 @@ function exportSelectedToCSV(mode) {
   const checkboxes = document.querySelectorAll(`.${mode}-item-checkbox:checked`);
   if (checkboxes.length === 0) return showNotification("Sélectionnez au moins un dossier à exporter.", "error");
   
-  let csv = "ID_Evenement;Horodatage;Vehicule;Chauffeur;Priorite;Retard_Minutes;Emission_Alerte;Arrivee_Estimee_ETA;Cout_Euros;Decision\n";
+  let csv = "ID_Evenement;Horodatage;Vehicule;Chauffeur;Axe;Cargaison;Priorite;Retard_Minutes;Emission_Alerte;Arrivee_Estimee_ETA;Cout_Euros;Decision;Synthese_Complete\n";
   
   checkboxes.forEach(cb => {
     let item;
@@ -2407,15 +2506,17 @@ function exportSelectedToCSV(mode) {
     }
     if (!item) return;
     
+    const syn = buildDetailedSynthesis(item);
     const date = formatDisplayDateTime(item.timestamp || item.resolved_at || item.iso_time);
     const rawAlertTs = item.alert_timestamp || item.created_at || item.iso_time || item.timestamp || item.resolved_at;
     const alertEmission = formatDisplayDateTime(rawAlertTs);
     const delay = Number(item.delay || item.delay_minutes) || 0;
     const etaEstimated = formatDisplayDateTime(computeEstimatedArrivalIso(item, rawAlertTs, delay));
     const cost = item.cost || item.cost_eur || 0;
-    const decision = (item.decision || "N/A").replace(/"/g, '""'); 
+    const decision = (item.choice || item.decision || "N/A").replace(/"/g, '""');
+    const fullSynthesis = `${syn.incident} | ${syn.aiSummary} | ${syn.operatorConclusion}`.replace(/"/g, '""');
     
-    csv += `"${item.id || item.truck_id}";"${date}";"${item.truck_id}";"${item.driver_token}";"${item.priority}";"${delay}";"${alertEmission}";"${etaEstimated}";"${cost}";"${decision}"\n`;
+    csv += `"${item.id || item.truck_id}";"${date}";"${item.truck_id}";"${item.driver_token || '--'}";"${syn.axis}";"${syn.cargo}";"${syn.prioLabel}";"${delay}";"${alertEmission}";"${etaEstimated}";"${cost}";"${decision}";"${fullSynthesis}"\n`;
   });
 
   const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
