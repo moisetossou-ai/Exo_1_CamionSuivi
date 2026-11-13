@@ -6,7 +6,7 @@ import os
 import time
 import uuid
 from contextlib import nullcontext
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from dotenv import load_dotenv
@@ -97,6 +97,27 @@ def _apply_foundry_agent_attributes(
     span.set_attribute("gen_ai.operation.name", operation_name)
     span.set_attribute("gen_ai.agent.id", FOUNDRY_AGENT_ID)
     span.set_attribute("gen_ai.agent.name", FOUNDRY_AGENT_NAME)
+
+
+def _compute_eta_fields(
+    raw_eta: Any, now_dt: datetime, delay_minutes: int
+) -> tuple[str, str]:
+    """
+    Formate l'ETA en heure locale lisible (HH:MM) et horodatage ISO 8601.
+    Si aucune ETA n'est fournie par le graphe ou la trame, calcule une projection
+    déterministe basée sur un temps de trajet résiduel moyen (120 min) + retard.
+    """
+    if raw_eta:
+        eta_str = str(raw_eta).strip()
+        try:
+            parsed_dt = datetime.fromisoformat(eta_str.replace("Z", "+00:00"))
+            return parsed_dt.strftime("%H:%M"), parsed_dt.isoformat()
+        except Exception:  # noqa: BLE001
+            if len(eta_str) >= 5 and ":" in eta_str[:5]:
+                return eta_str[:5], now_dt.isoformat()
+
+    projected_dt = now_dt + timedelta(minutes=120 + max(0, delay_minutes))
+    return projected_dt.strftime("%H:%M"), projected_dt.isoformat()
 
 
 # =============================================================================
@@ -355,6 +376,10 @@ async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, 
         prompt_tokens = int(final_state.get("prompt_tokens", 0))
         completion_tokens = int(final_state.get("completion_tokens", 0))
         model_used = str(final_state.get("model_name") or DEPLOYMENT_NAME)
+        dock_status = final_state.get("dock_status")
+        projected_eta = final_state.get("projected_eta") or (
+            dock_status.get("projected_eta") if isinstance(dock_status, dict) else None
+        )
 
         if span is not None:
             span.set_attribute("logistics.requires_human", requires_human)
@@ -369,6 +394,7 @@ async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, 
             "requires_human": requires_human,
             "cost": cost_eur,
             "decision": decision_summary,
+            "projected_eta": projected_eta,
             "prompt_tokens": prompt_tokens,
             "completion_tokens": completion_tokens,
             "model_name": model_used,
@@ -418,7 +444,7 @@ async def on_event(partition_context, event):
                 label = "HITL 🔴" if ai_res["requires_human"] else "AUTO 🟢"
                 tot_tok = ai_res["prompt_tokens"] + ai_res["completion_tokens"]
                 print(
-                    f"   => Décision IA : {label} (Coût: {ai_res['cost']}€ | Tokens: {tot_tok})"
+                    f"   => Décision IA : {label} (Coût: {ai_res['cost']}€ | ETA: {ai_res.get('projected_eta')} | Tokens: {tot_tok})"
                 )
             except Exception as e:  # noqa: BLE001
                 print(f"❌ Erreur lors de l'appel Agentique (Fallback HITL activé) : {e}")
@@ -427,6 +453,7 @@ async def on_event(partition_context, event):
                     "requires_human": fallback_hitl,
                     "cost": float(rule_cost),
                     "decision": f"[ALERTE SÉCURITÉ FALLBACK] {filter_reason} — Validation superviseur requise.",
+                    "projected_eta": None,
                     "prompt_tokens": 0,
                     "completion_tokens": 0,
                     "model_name": DEPLOYMENT_NAME,
@@ -486,8 +513,24 @@ async def on_event(partition_context, event):
             else (ai_res["model_name"] if ai_res else "rules-engine-0-token")
         )
 
-        # 3. Modélisation de l'état complet du camion (compatible Carte + Arbitrages & Suivi)
-        now_iso = datetime.now(UTC).isoformat()
+        # 3. Calcul de l'ETA et modélisation de l'état complet du camion
+        now_dt = datetime.now(UTC)
+        now_iso = now_dt.isoformat()
+        effective_delay = (
+            max(delay, int(existing_doc.get("delay_minutes", 0)))
+            if keep_existing_hitl
+            else delay
+        )
+        raw_eta = (
+            (ai_res.get("projected_eta") if ai_res else None)
+            or data.get("ProjectedEta")
+            or data.get("projected_eta")
+            or data.get("Eta")
+            or data.get("eta")
+            or (existing_doc.get("projected_eta") if keep_existing_hitl else None)
+        )
+        eta_hhmm, eta_iso = _compute_eta_fields(raw_eta, now_dt, effective_delay)
+
         document = {
             "id": truck_id,
             "truck_id": truck_id,
@@ -517,9 +560,11 @@ async def on_event(partition_context, event):
             or data.get("axis")
             or existing_doc.get("axis")
             or "Axe Principal",
-            "delay_minutes": max(delay, int(existing_doc.get("delay_minutes", 0)))
-            if keep_existing_hitl
-            else delay,
+            "delay_minutes": effective_delay,
+            "eta": eta_hhmm,
+            "projected_eta": eta_iso,
+            "eta_calculated": eta_hhmm,
+            "delayed_eta": eta_hhmm,
             "incident_reason": data.get("IncidentReason")
             or data.get("incident_reason")
             or existing_doc.get("incident_reason")
@@ -543,7 +588,8 @@ async def on_event(partition_context, event):
         if root_span is not None:
             root_span.set_attribute("logistics.truck_id", truck_id)
             root_span.set_attribute("logistics.priority", priority)
-            root_span.set_attribute("logistics.delay_minutes", delay)
+            root_span.set_attribute("logistics.delay_minutes", effective_delay)
+            root_span.set_attribute("logistics.projected_eta", eta_iso)
             root_span.set_attribute(
                 "finops.mode", "llm-langgraph" if ai_res else "0-token-rules"
             )
@@ -561,7 +607,7 @@ async def on_event(partition_context, event):
             try:
                 await asyncio.to_thread(container_client.upsert_item, document)
                 print(
-                    f"💾 [COSMOS] État mis à jour pour {truck_id} (HITL={requires_human_val})"
+                    f"💾 [COSMOS] État mis à jour pour {truck_id} (HITL={requires_human_val}, ETA={eta_hhmm})"
                 )
 
                 # Auto-archivage de la consommation de tokens et de l'historique d'arbitrage (TTL 90j)
@@ -584,7 +630,11 @@ async def on_event(partition_context, event):
                         "cost_eur": cost_val,
                         "decision": decision_val,
                         "priority": priority,
-                        "delay_minutes": delay,
+                        "delay_minutes": effective_delay,
+                        "eta": eta_hhmm,
+                        "projected_eta": eta_iso,
+                        "eta_calculated": eta_hhmm,
+                        "delayed_eta": eta_hhmm,
                         "iso_time": now_iso,
                     }
                     await asyncio.to_thread(container_client.upsert_item, usage_doc)

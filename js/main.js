@@ -2053,7 +2053,7 @@ function renderActiveEventCard(data) {
   const incident = data.incident || data.incident_reason || truck.comment || "Trafic suivi manuellement";
   const axis = data.axis || truck.axis || "--";
   const cargo = data.cargo_type || data.cargo || truck.cargo || "--";
-  const eta = data.eta_calculated || data.delayed_eta || "--:--";
+  const eta = data.eta_calculated || data.delayed_eta || data.eta || (data.projected_eta ? data.projected_eta.slice(11, 16) : null) || "--:--";
   const decision = data.decision || data.arbitration_summary || truck.decision || (isCritical ? "Arbitrage requis par l'exploitant." : null);
 
   const badge = delay > 0 ? `<span class="mono px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold">+${delay} min de retard</span>` : `<span class="mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">Trafic nominal</span>`;
