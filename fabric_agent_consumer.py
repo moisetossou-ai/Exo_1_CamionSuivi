@@ -146,7 +146,7 @@ COSMOS_KEY = os.getenv("COSMOS_KEY")
 COSMOS_DATABASE = os.getenv("COSMOS_DATABASE", "TourDeControleDB")
 COSMOS_CONTAINER = os.getenv("COSMOS_CONTAINER", "production_state")
 
-# Mots-clés déclenchant systématiquement une analyse sémantique par l'IA
+# Mots-clés critiques majeurs justifiant une analyse sémantique IA immédiate
 CRITICAL_KEYWORDS = {
     "accident",
     "panne",
@@ -155,26 +155,24 @@ CRITICAL_KEYWORDS = {
     "frigo",
     "chaine du froid",
     "chaîne du froid",
-    "barrage",
-    "manifestation",
-    "grève",
-    "refus",
-    "quai",
     "douane",
     "blessé",
     "incendie",
     "fuite",
     "vol",
     "urgence",
-    "bloqué",
-    "simulation",
-    "critique",
 }
 
-# Cache local pour l'état du bouton Pause IA (évite une lecture Cosmos DB à chaque trame)
+# Délai de grâce par camion (15 min) pour éviter de re-déclencher l'IA en boucle
+# sur le même incident télémétrique toutes les 30 secondes
+TRUCK_AI_COOLDOWN_SECONDS = int(os.getenv("TRUCK_AI_COOLDOWN_SECONDS", "900"))
+_TRUCK_LAST_AI_TS: dict[str, float] = {}
+
+# Cache local pour l'état du bouton Pause IA et le seuil financier HITL
 _PAUSE_STATE: dict[str, Any] = {
     "last_check": 0.0,
     "ai_enabled": True,
+    "hitl_threshold_eur": float(os.getenv("HITL_THRESHOLD_EUR", "300.0")),
 }
 
 # =============================================================================
@@ -203,43 +201,58 @@ if COSMOS_ENDPOINT and COSMOS_KEY:
             print(f"⚠️ Cosmos DB non initialisé : {e} / {inner_e}")
 
 
-def is_ai_enabled() -> bool:
+def get_runtime_governance() -> tuple[bool, float]:
     """
-    Vérifie si l'arbitrage IA est activé (True par défaut).
-    Ne coupe les appels LLM que si un opérateur a explicitement mis l'IA en Pause
-    dans SYSTEM_HEARTBEAT (ai_enabled == False).
+    Lit l'état du bouton Pause IA et le seuil HITL (€) avec cache de 5 secondes.
     """
     now = time.time()
     if now - float(_PAUSE_STATE["last_check"]) < 5.0:
-        return bool(_PAUSE_STATE["ai_enabled"])
+        return bool(_PAUSE_STATE["ai_enabled"]), float(
+            _PAUSE_STATE["hitl_threshold_eur"]
+        )
 
     _PAUSE_STATE["last_check"] = now
     if not container_client:
-        _PAUSE_STATE["ai_enabled"] = True
-        return True
+        return True, float(_PAUSE_STATE["hitl_threshold_eur"])
 
     try:
         hb = container_client.read_item(
             item="SYSTEM_HEARTBEAT", partition_key="SYSTEM_HEARTBEAT"
         )
         _PAUSE_STATE["ai_enabled"] = bool(hb.get("ai_enabled", True))
+        if hb.get("hitl_threshold_eur") is not None:
+            _PAUSE_STATE["hitl_threshold_eur"] = float(hb["hitl_threshold_eur"])
     except Exception:  # noqa: BLE001
         _PAUSE_STATE["ai_enabled"] = True
 
-    return bool(_PAUSE_STATE["ai_enabled"])
+    return bool(_PAUSE_STATE["ai_enabled"]), float(_PAUSE_STATE["hitl_threshold_eur"])
 
 
-def should_trigger_llm(event_data: dict[str, Any]) -> tuple[bool, str, int]:
+def _estimate_deterministic_sla_cost(priority: int, delay: int) -> float:
+    """Calcule le surcoût SLA déterministe selon la matrice contractuelle."""
+    if priority >= 3:
+        billable = max(0, delay)
+        return round(billable * 15.0 + (500.0 if delay > 0 else 0.0), 2)
+    if priority == 2:
+        billable = max(0, delay - 30)
+        return round(billable * 5.0 + (150.0 if billable > 0 else 0.0), 2)
+    billable = max(0, delay - 120)
+    return round(billable * 1.5 + (50.0 if billable > 0 else 0.0), 2)
+
+
+def should_trigger_llm(event_data: dict[str, Any]) -> tuple[bool, str, float]:
     """
-    Filtre FinOps (Edge Gating) : Détermine si l'événement nécessite un appel LLM
-    ou s'il peut être traité gratuitement par le moteur de règles (0 token).
-    Retourne : (trigger_ai: bool, reason_or_decision: str, deterministic_cost: int)
+    Filtre FinOps (Edge Gating) réaliste pour une flotte de 30 camions :
+    - 90 à 95 % des trames nominales ou retards absorbables sont résolues à 0 token.
+    - Applique un cooldown de 15 min par camion sur les incidents déjà analysés.
+    Retourne : (trigger_ai: bool, reason_or_decision: str, deterministic_cost: float)
     """
     truck_id = (
         str(event_data.get("TruckId") or event_data.get("truck_id") or "")
         .upper()
         .strip()
     )
+    is_sim = "SIM" in truck_id or bool(event_data.get("is_simulation"))
     delay = int(event_data.get("DelayMinutes") or event_data.get("delay_minutes") or 0)
     priority = int(event_data.get("Priority") or event_data.get("priority") or 1)
     incident = (
@@ -261,49 +274,117 @@ def should_trigger_llm(event_data: dict[str, Any]) -> tuple[bool, str, int]:
         .strip()
     )
     combined_text = f"{incident} {voice}"
+    det_cost = _estimate_deterministic_sla_cost(priority, delay)
 
-    # 0. Simulations manuelles depuis l'IHM ("Simuler Mon Camion") avec retard ou incident
-    if ("SIM" in truck_id or event_data.get("is_simulation")) and (
-        delay >= 15 or incident not in {"ras", "nominal", ""}
-    ):
+    # 0. Simulations manuelles depuis l'IHM ("Simuler Mon Camion")
+    if is_sim and (delay >= 15 or incident not in {"ras", "nominal", ""}):
         return (
             True,
             f"Simulation opérateur déclenchée sur {truck_id} (+{delay} min)",
-            250 if delay > 60 else 80,
+            det_cost,
         )
 
-    # 1. Détection de mots-clés critiques dans le motif ou la transcription vocale
+    # 0b. Cooldown anti-spam : si ce camion a déjà été analysé récemment (< 15 min),
+    # on évite de relancer l'agent IA à chaque trame GPS de 30s
+    now = time.time()
+    last_ai = _TRUCK_LAST_AI_TS.get(truck_id, 0.0)
+    if not is_sim and (now - last_ai) < TRUCK_AI_COOLDOWN_SECONDS:
+        return (
+            False,
+            f"Suivi continu post-analyse IA (cooldown actif sur {truck_id}, +{delay} min, 0 token).",
+            det_cost,
+        )
+
+    # 1. Détection d'avaries critiques majeures
     for kw in CRITICAL_KEYWORDS:
         if kw in combined_text:
-            return True, f"Mot-clé critique détecté ('{kw}')", 250 if delay > 60 else 80
+            # Sur fret P1 standard avec retard <= 30 min, le moteur déterministe suffit
+            if priority == 1 and delay <= 30 and kw not in {"incendie", "blessé", "fuite", "vol"}:
+                return (
+                    False,
+                    f"Incident mineur ('{kw}', +{delay} min) sur fret P1 absorbé automatiquement (0 token).",
+                    det_cost,
+                )
+            return True, f"Avarie critique détectée ('{kw}')", det_cost
 
-    # 2. Fret P3 (Sensible) : tolérance basse, appel IA dès 15 min de retard
-    if priority >= 3 and delay >= 15:
+    # 2. Fret P3 (Sensible) : appel IA à partir de 20 min de retard
+    if priority >= 3 and delay >= 20:
         return (
             True,
-            f"Fret P3 Sensible avec retard significatif (+{delay} min)",
-            250 if delay > 60 else 80,
+            f"Fret P3 Sensible hors franchise (+{delay} min)",
+            det_cost,
         )
 
-    # 3. Fret P2 (Prioritaire) : déclenchement IA à partir de 30 min de retard
-    if priority == 2 and delay >= 30:
+    # 3. Fret P2 (Prioritaire) : appel IA au-delà de la franchise de 30 min
+    if priority == 2 and delay > 30:
         return (
             True,
-            f"Fret P2 Prioritaire hors tolérance SLA (+{delay} min)",
-            250 if delay > 60 else 80,
+            f"Fret P2 Prioritaire hors franchise SLA (+{delay} min)",
+            det_cost,
         )
 
-    # 4. Fret P1 (Standard) : déclenchement IA uniquement sur retard critique (> 60 min)
-    if delay > 60:
-        return True, f"Retard critique dépassant le SLA standard (+{delay} min)", 250
+    # 4. Fret P1 (Standard) : appel IA uniquement au-delà de la franchise de 120 min
+    if delay > 120:
+        return (
+            True,
+            f"Retard majeur dépassant la franchise P1 (+{delay} min)",
+            det_cost,
+        )
 
     # --- CHEMIN COURT : RÉSOLUTION DÉTERMINISTE GRATUITE (0 TOKEN) ---
     if delay <= 15:
-        msg_nominal = "Trafic nominal ou retard négligeable (<= 15 min). Validation automatique Rules Engine (0 token)."
-        return False, msg_nominal, 0
+        return (
+            False,
+            "Trafic nominal ou retard négligeable (<= 15 min). Validation automatique Rules Engine (0 token).",
+            0.0,
+        )
 
-    msg_modere = f"Retard modéré (+{delay} min) sur fret P{priority} sous le seuil d'escalade IA. Absorption automatique par la marge tampon SLA (0 token)."
-    return False, msg_modere, 0
+    return (
+        False,
+        f"Retard (+{delay} min) dans la franchise contractuelle P{priority}. Résolution autonome sans coût SLA (0 token).",
+        det_cost,
+    )
+
+
+def _should_escalate_to_human(
+    *,
+    priority: int,
+    delay: int,
+    cost_eur: float,
+    hitl_threshold: float,
+    is_sim: bool,
+    llm_requested_hitl: bool,
+    combined_text: str,
+) -> bool:
+    """
+    Garde-fou décisionnel HITL réaliste :
+    - Ne dérange l'exploitant humain que si l'enjeu financier dépasse le seuil HITL (> 300 €),
+      ou en cas d'alerte critique sur fret P3 Sensible (chaîne du froid / urgence),
+      ou lors d'une simulation critique manuelle.
+    - Tous les dossiers P1/P2 à 0 € ou <= seuil HITL sont résolus automatiquement par l'IA.
+    """
+    if is_sim and (delay >= 45 or cost_eur > hitl_threshold or priority >= 3):
+        return True
+
+    if cost_eur > hitl_threshold:
+        return True
+
+    severe_p3_alert = priority >= 3 and (
+        delay >= 30
+        or any(
+            k in combined_text
+            for k in ("frigo", "température", "chaîne du froid", "chaine du froid", "accident", "panne")
+        )
+    )
+    if severe_p3_alert:
+        return True
+
+    # Si le LLM avait demandé HITL par prudence sur du P1/P2 à 0 € ou <= 300 €,
+    # l'agent garde la main en autonomie (AUTO_RESOLVED)
+    if llm_requested_hitl and cost_eur <= hitl_threshold and priority < 3:
+        return False
+
+    return False
 
 
 # === INTÉGRATION LANGGRAPH (RGPD + HISTORISATION KQL + TRACING FOUNDRY) ===
@@ -415,44 +496,79 @@ async def on_event(partition_context, event):
     delay = int(data.get("DelayMinutes") or data.get("delay_minutes") or 0)
     priority = int(data.get("Priority") or data.get("priority") or 1)
     is_sim = "SIM" in truck_id.upper() or bool(data.get("is_simulation"))
+    incident_raw = str(
+        data.get("IncidentReason") or data.get("incident_reason") or "RAS"
+    )
+    voice_raw = str(
+        data.get("DriverVoiceTranscript") or data.get("driver_voice_transcript") or ""
+    )
+    combined_lower = f"{incident_raw} {voice_raw}".lower()
 
     with start_span(f"EventHub_Telemetry_{truck_id}") as root_span:
         if root_span is not None:
             _apply_foundry_agent_attributes(root_span, operation_name="invoke_agent")
             root_span.set_attribute("gen_ai.conversation.id", truck_id)
 
+        ai_active, hitl_threshold = await asyncio.to_thread(get_runtime_governance)
+
         # 1. Filtrage FinOps : Vérifier si l'événement justifie de consommer des tokens IA
         trigger_ai, filter_reason, rule_cost = should_trigger_llm(data)
 
         # 1b. Vérification du bouton Pause IA (les simulations manuelles passent toujours)
-        if trigger_ai and not is_sim:
-            ai_active = await asyncio.to_thread(is_ai_enabled)
-            if not ai_active:
-                trigger_ai = False
-                filter_reason = f"⏸️ [PAUSE OPÉRATEUR] Arbitrage IA mis en pause manuellement ({filter_reason})."
-                print(f"⏸️ [PAUSE IA] {truck_id} : Appel IA ignoré (Pause active).")
+        if trigger_ai and not is_sim and not ai_active:
+            trigger_ai = False
+            filter_reason = f"⏸️ [PAUSE OPÉRATEUR] Arbitrage IA mis en pause manuellement ({filter_reason})."
+            print(f"⏸️ [PAUSE IA] {truck_id} : Appel IA ignoré (Pause active).")
 
         ai_res = None
         if trigger_ai:
+            _TRUCK_LAST_AI_TS[truck_id] = time.time()
             print(
                 f"\n🤖 [AGENT IA] Anomalie détectée sur {truck_id} (P{priority}, +{delay} min) -> {filter_reason}"
             )
             try:
                 ai_res = await evaluate_and_arbitrate_async(data)
-                label = "HITL 🔴" if ai_res["requires_human"] else "AUTO 🟢"
+                calibrated_hitl = _should_escalate_to_human(
+                    priority=priority,
+                    delay=delay,
+                    cost_eur=float(ai_res["cost"]),
+                    hitl_threshold=hitl_threshold,
+                    is_sim=is_sim,
+                    llm_requested_hitl=bool(ai_res["requires_human"]),
+                    combined_text=combined_lower,
+                )
+                ai_res["requires_human"] = calibrated_hitl
+                if not calibrated_hitl:
+                    ai_res["decision"] = (
+                        f"[AUTO-RÉSOLU IA] {ai_res['decision']} "
+                        f"(Enjeu {ai_res['cost']:.0f} € <= seuil HITL {hitl_threshold:.0f} €)."
+                    )
+                label = "HITL 🔴" if calibrated_hitl else "AUTO 🟢"
                 tot_tok = ai_res["prompt_tokens"] + ai_res["completion_tokens"]
                 print(
                     f"   => Décision IA : {label} (Coût: {ai_res['cost']}€ | ETA: {ai_res.get('projected_eta')} | Tokens: {tot_tok})"
                 )
             except Exception as e:  # noqa: BLE001
                 print(
-                    f"❌ Erreur lors de l'appel Agentique (Fallback HITL activé) : {e}"
+                    f"❌ Erreur lors de l'appel Agentique (Fallback règles activé) : {e}"
                 )
-                fallback_hitl = priority >= 3 or delay >= 45 or is_sim
+                fallback_hitl = _should_escalate_to_human(
+                    priority=priority,
+                    delay=delay,
+                    cost_eur=float(rule_cost),
+                    hitl_threshold=hitl_threshold,
+                    is_sim=is_sim,
+                    llm_requested_hitl=False,
+                    combined_text=combined_lower,
+                )
                 ai_res = {
                     "requires_human": fallback_hitl,
                     "cost": float(rule_cost),
-                    "decision": f"[ALERTE SÉCURITÉ FALLBACK] {filter_reason} — Validation superviseur requise.",
+                    "decision": (
+                        f"[ALERTE SÉCURITÉ FALLBACK] {filter_reason} — Validation superviseur requise (enjeu {rule_cost:.0f} €)."
+                        if fallback_hitl
+                        else f"[AUTO-RÉSOLU FALLBACK] {filter_reason} — Traitement autonome sans escalade (enjeu {rule_cost:.0f} € <= {hitl_threshold:.0f} €)."
+                    ),
                     "projected_eta": None,
                     "prompt_tokens": 0,
                     "completion_tokens": 0,
@@ -565,10 +681,9 @@ async def on_event(partition_context, event):
             "projected_eta": eta_iso,
             "eta_calculated": eta_hhmm,
             "delayed_eta": eta_hhmm,
-            "incident_reason": data.get("IncidentReason")
-            or data.get("incident_reason")
-            or existing_doc.get("incident_reason")
-            or "RAS",
+            "incident_reason": incident_raw
+            if incident_raw != "RAS"
+            else (existing_doc.get("incident_reason") or "RAS"),
             "requires_human": requires_human_val,
             "requires_hitl": requires_human_val,
             "hitl_resolved": not requires_human_val,

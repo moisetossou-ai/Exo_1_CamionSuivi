@@ -48,15 +48,16 @@
 ```
 
 ### 1. Graphe Multi-Agents Parallèle (`agent_graph.py` — LangGraph Fan-Out / Fan-In)
-- **Nœud 1 — Vigie FinOps (`Node_1_Monitor_FinOps`) :** Filtrage déterministe local à **0 token** des retards mineurs sans alerte vocale ni incident critique afin d'optimiser la consommation LLM (~80 % des trames nominales).
+- **Nœud 1 — Vigie FinOps (`Node_1_Monitor_FinOps`) :** Filtrage déterministe local à **0 token** des retards mineurs sans alerte vocale ni incident critique afin d'optimiser la consommation LLM (~90 à 95 % des trames nominales).
 - **Nœud 2 — Dispatcher RSE (`Node_2_Dispatcher_RSE`) :** Vérification asynchrone en parallèle de la conformité réglementaire des temps de conduite et de repos (tachygraphe) via **Microsoft Fabric Eventhouse (KQL)**.
 - **Nœud 3 — Router Quais WMS (`Node_3_Router_Dock_WMS`) :** Interrogation simultanée en parallèle de la disponibilité des créneaux de déchargement en entrepôt via **Fabric KQL** et recalcul de l'heure d'arrivée estimée (`ETA calculé`).
-- **Nœud 4 — Superviseur Cognitif (`Node_4_Supervisor_Arbitrage`) :** Convergence (Fan-In), calcul déterministe des pénalités SLA et des frais de découché, synthèse contextuelle via **Microsoft Foundry** (`gpt-5-mini` / `gpt-4.1-mini` / `gpt-4o-mini`) protégée par **Azure API Management (APIM)**, et escalade automatique vers un opérateur humain (**HITL**) pour les dossiers critiques.
+- **Nœud 4 — Superviseur Cognitif (`Node_4_Supervisor_Arbitrage`) :** Convergence (Fan-In), calcul déterministe des pénalités SLA et des frais de découché, synthèse contextuelle via **Microsoft Foundry** (`gpt-5-mini` / `gpt-4.1-mini` / `gpt-4o-mini`) protégée par **Azure API Management (APIM)**, et escalade ciblée vers un opérateur humain (**HITL**) uniquement lorsque les seuils critiques sont franchis.
 
 ### 2. Interface Tour de Contrôle, Supervision HITL & Architecture Live
 - **Supervision Cartographique Multi-Vues :** Carte temps réel Leaflet (Dashboard, Plein écran, Carte dédiée HITL) avec calcul d'ETA en format lisible (`19h21`), filtrage par fret/priorité et vumètre de débit glissant (`tr/min`).
 - **Arbitrage Human-in-the-Loop (HITL) :** File d'attente enrichie (axe, cargaison, motif, transcription radio, note entrepôt, ETA), validation/report unitaire ou groupé avec barre de progression, et export de rapport d'audit PDF.
-- **Sous-onglet « Architecture & Flux Live » :** Cinématique interactive et animée intégrée dans **Règles & Paramètres** permettant aux architectes de simuler pas à pas les flux *0-Token* et *Anomalie P3 + HITL* et d'inspecter les spécifications techniques de chaque composant.
+- **Pagination Haute Capacité (100 par 100) :** Navigation paginée (`50`, `100`, `250 par page` ou `Tout afficher`) sur les vues **Historique & Coûts** et **Usage IA & Tokens** avec conservation dynamique des totaux filtrés.
+- **Sous-onglets « Architecture & Flux Live » et « Topologie Multi-Agents » :** Cinématiques interactives et animées intégrées dans **Règles & Paramètres** permettant aux architectes de simuler pas à pas les flux *0-Token*, *Alerte RSE* et *Anomalie P3 + HITL* et d'inspecter les spécifications techniques de chaque brique.
 
 ### 3. Observabilité Stricte OpenTelemetry & Intégrité FinOps
 - **Instrumentation par nœud :** Chaque étape du graphe génère un sous-span OpenTelemetry dédié (`Node_1` à `Node_4`) exporté en temps réel vers **Azure Application Insights** et visualisable dans l'onglet **Traces** de **Microsoft Foundry**.
@@ -66,6 +67,28 @@
 - **Azure Container Apps (`rg-tourcontrole-prod`) :** Hébergement continu 24h/24 de l'application web FastAPI (`app-tourcontrole`), du simulateur télémétrique temps réel (`worker-simulateur`) et du consommateur d'événements multi-agents (`worker-agent-ia`).
 - **Azure Cosmos DB (Serverless) :** Stockage d'état temps réel sur la clé de partition `/id` (avec bascule automatique sur SQLite en développement local), synchronisation multi-utilisateurs et gestion dynamique des rôles RBAC (`Admin.All`, `Operations.Manager`, `Dispatcher.Approver`, `FinOps.Auditor`).
 - **Microsoft Foundry Natif (API ARM GA `2025-06-01`) :** Provisionnement atomique du compte `AIServices`, activation native du sous-domaine Data Plane (`*.services.ai.azure.com`), création du sous-projet `proj-tourcontrole-prod` et attribution automatique des rôles RBAC par GUIDs immuables (`Azure AI User` : `53ca6127-db72-4b80-b1b0-d745d6d5456d`).
+
+---
+
+## ⚙️ Fonctionnement du Simulateur & Calibrage FinOps / HITL (Flotte de 30 Camions)
+
+Afin d'offrir une expérience fidèle à l'exploitation réelle d'une flotte de **30 véhicules** (sans saturer l'exploitant d'alertes factices ni gaspiller de tokens LLM), le simulateur (`fabric_realtime_simulator.py`) et le consommateur agentique (`fabric_agent_consumer.py`) appliquent les règles suivantes :
+
+### 1. Génération Télémétrique Réaliste (`fabric_realtime_simulator.py`)
+- **Taux d'incidents réaliste (`INCIDENT_RATE = 0.04`, soit 4 % par défaut) :** À raison d'une trame toutes les 30 secondes (`SIMULATOR_INTERVAL_SECONDS = 30`, soit 120 trames/heure), le simulateur génère environ **4 à 5 anomalies par heure** sur l'ensemble des 30 camions. La majorité est absorbée ou résolue automatiquement par l'IA, ne laissant que **1 à 4 arbitrages humains (HITL) par jour** en régime nominal.
+- **Pondération réaliste des aléas (`INCIDENT_WEIGHTS`) :**
+  - **75 % d'aléas courants** (ralentissements météo, bouchons matériels modérés) résolus automatiquement par l'agent IA ou la marge tampon SLA.
+  - **25 % d'avaries majeures** (~1 % du trafic total : panne moteur `+120 min`, alerte température chaîne du froid `P3`) susceptibles de nécessiter une validation humaine.
+- **Suivi GPS continu des 30 camions à 0 token :** Les trames nominales font progresser en continu l'ensemble des 30 véhicules (`P1`, `P2` et `P3`) sur la carte sans déclencher d'appel LLM tant que le retard reste négligeable ($\le 10$ min).
+
+### 2. Gouvernance FinOps & Escalade HITL (`fabric_agent_consumer.py`)
+- **Élimination des faux positifs HITL à 0 € ou sous le seuil (300 €) :** Tout dossier `P1` ou `P2` dont le surcoût SLA est inférieur ou égal au seuil HITL configuré (lu dynamiquement depuis Cosmos DB, **300 €** par défaut) est clôturé en **`AUTO_RESOLVED`** par l'agent — y compris en cas de bascule sur le moteur déterministe de secours local.
+- **Escalade humaine ciblée (1 à 4 fois/jour) :** L'intervention humaine (`PENDING_HITL`) est déclenchée uniquement si :
+  1. L'enjeu financier dépasse le seuil HITL (**`> 300 €`**) ;
+  2. Un fret **P3 Sensible** (vaccins, médical, chaîne du froid, aéronautique) subit un retard significatif ou une avarie critique ;
+  3. Un opérateur déclenche volontairement un scénario critique depuis l'onglet **Simuler Mon Camion**.
+- **Cooldown anti-rafale (`TRUCK_AI_COOLDOWN_SECONDS = 900`, soit 15 min par véhicule) :** Empêche qu'un même camion immobilisé dans un embouteillage ne génère une nouvelle invocation LLM ou une alerte HITL en boucle toutes les 30 secondes.
+- **Edge Gating FinOps resserré :** Les mots-clés génériques comme `"quai"` ou `"bloqué"` ne déclenchent plus d'appel LLM sur du fret standard `P1`/`P2` tant que le retard reste sous les franchises SLA (`> 30 min` pour `P2`, `> 120 min` pour `P1`).
 
 ---
 
@@ -135,10 +158,10 @@ Déployez directement le socle Azure depuis le dossier `deploy/` (`main.bicep` /
 ## 📂 Structure Principale du Projet
 
 - `agent_graph.py` : Graphe multi-agents LangGraph parallèle (*Fan-Out / Fan-In*), règles financières SLA et instrumentation OpenTelemetry stricte (`StatusCode.ERROR` / `0 token` en fallback).
-- `fabric_agent_consumer.py` & `fabric_realtime_simulator.py` : Workers autonomes de génération et de consommation télémétrique temps réel sur Event Hubs / Fabric Eventstream avec protection anti-écrasement HITL.
+- `fabric_agent_consumer.py` & `fabric_realtime_simulator.py` : Workers autonomes de génération et de consommation télémétrique temps réel sur Event Hubs / Fabric Eventstream avec filtrage FinOps, cooldown 15 min et protection anti-écrasement HITL.
 - `fabric_kql_service.py` : Connecteur analytique KQL (conformité RSE chauffeurs `CheckDriverRSE`, disponibilité des quais WMS et audit immuable des décisions IA).
 - `api/` & `core/` : Backend FastAPI, validation cryptographique JWT Entra ID (`PyJWKClient`), TTS local (`Piper` / `Kokoro-82M`) et synchronisation temps réel Cosmos DB / WebSocket.
-- `js/` & `index.html` : Interface opérateur responsive (Tailwind CSS, cartographie Leaflet multi-vues, file HITL avec actions groupées et vue animée *Architecture & Flux Live*).
+- `js/` & `index.html` : Interface opérateur responsive (Tailwind CSS, cartographie Leaflet multi-vues, pagination 100 par 100, file HITL avec actions groupées et vues animées *Architecture & Flux Live* / *Topologie Multi-Agents*).
 - `evals/` & `tests/` : Suite d'évaluations LLM automatisées et tests unitaires du moteur SLA.
 - `deploy/` : Portail HTML interactif d'installation, script d'onboarding OIDC (`setup_cicd.ps1`), orchestrateur PowerShell (`deploy_full_stack.ps1`) et templates IaC (`main.bicep` / `main.json`).
 - `.github/workflows/deploy.yml` : Pipeline CI/CD & LLMOps en 4 phases (1. Qualité Ruff & Tests, 2. Évaluations LLM, 3. Build ACR & Container Apps, 4. Provisionnement Foundry GA `2025-06-01`, APIM, Event Hubs, KQL & Workers).

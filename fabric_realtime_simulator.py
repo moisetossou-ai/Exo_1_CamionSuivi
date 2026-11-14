@@ -19,9 +19,9 @@ EVENTSTREAM_NAME = os.getenv("FABRIC_EVENTSTREAM_NAME") or os.getenv(
     "FABRIC_CONSUMER_EVENTHUB_NAME"
 )
 
-# Paramètres FinOps & cadence configurables via variables d'environnement
+# Paramètres FinOps & cadence réaliste pour 30 camions (surchargeables via variables d'environnement)
 SIMULATOR_INTERVAL_SECONDS = max(5, int(os.getenv("SIMULATOR_INTERVAL_SECONDS", "30")))
-INCIDENT_RATE = min(1.0, max(0.0, float(os.getenv("INCIDENT_RATE", "0.12"))))
+INCIDENT_RATE = min(1.0, max(0.0, float(os.getenv("INCIDENT_RATE", "0.04"))))
 
 CORRIDOR_COORDS = {
     "A1 - Paris-Lille": {"start": (48.900, 2.350), "end": (50.630, 3.060)},
@@ -358,31 +358,41 @@ NOMINAL_SCENARIOS = [
     },
 ]
 
-# Scénarios critiques (déclenchent le graphe multi-agents LangGraph et/ou l'escalade HITL)
+# Scénarios d'aléas pondérés :
+# - 75 % d'aléas courants (résolus automatiquement par l'agent IA / moteur SLA)
+# - 25 % d'avaries majeures (susceptibles de déclencher une escalade HITL)
 INCIDENT_SCENARIOS = [
     {
-        "incident": "Bouchon bloqué suite à un accident",
-        "delay": 45,
-        "voice": "Le poste de conduite signale un accident impliquant deux véhicules devant nous. Trafic totalement bloqué.",
-        "note": "Aucune clause dérogatoire signalée par le quai récepteur.",
+        "incident": "Ralentissement important sur chaussée inondée",
+        "delay": 35,
+        "voice": "Le poste de conduite signale un ralentissement à 35 km/h suite aux intempéries.",
+        "note": "Clause météo exceptionnelle : tolérance de 45 minutes accordée sans frais de retard.",
+        "weight": 45,
+        "allow_p3": False,
     },
     {
-        "incident": "Ralentissement important sur chaussée inondée",
-        "delay": 40,
-        "voice": "Le poste de conduite signale un ralentissement à 35 km/h suite aux intempéries et un camion en portefeuille.",
-        "note": "Clause météo exceptionnelle : tolérance de 45 minutes accordée sans frais de retard.",
+        "incident": "Bouchon suite à un accrochage matériel",
+        "delay": 45,
+        "voice": "Ralentissement important sur deux voies suite à un accrochage, reprise progressive du trafic.",
+        "note": "Réaffectation automatique sur un quai secondaire possible sans pénalité majeure.",
+        "weight": 30,
+        "allow_p3": False,
     },
     {
         "incident": "Panne matérielle sur le tracteur",
         "delay": 120,
         "voice": "Le poste de conduite signale une panne moteur. Dépanneuse en cours d'intervention.",
         "note": "L'entrepôt refuse le déchargement si le retard dépasse 2 heures.",
+        "weight": 15,
+        "allow_p3": True,
     },
     {
         "incident": "Alerte de température sur groupe frigorifique",
         "delay": 50,
         "voice": "Le poste de conduite signale un voyant frigo orange clignotant avec +7°C sur les palettes de produits frais.",
         "note": "Priorité absolue : déchargement d'urgence requis dès l'arrivée au quai.",
+        "weight": 10,
+        "allow_p3": True,
     },
 ]
 
@@ -452,12 +462,16 @@ def main():
         while not stop_event.is_set():
             is_incident = random.random() < INCIDENT_RATE
             if is_incident:
-                truck = random.choice(FLEET)
-                scenario = random.choice(INCIDENT_SCENARIOS)
+                weights = [s["weight"] for s in INCIDENT_SCENARIOS]
+                scenario = random.choices(INCIDENT_SCENARIOS, weights=weights, k=1)[0]
+                if scenario["allow_p3"]:
+                    truck = random.choice(FLEET)
+                else:
+                    standard_trucks = [t for t in FLEET if t["priority"] in (1, 2)]
+                    truck = random.choice(standard_trucks or FLEET)
             else:
-                # Les trames nominales privilégient P1/P2 pour rester à 0 token côté Edge FinOps
-                standard_trucks = [t for t in FLEET if t["priority"] in (1, 2)]
-                truck = random.choice(standard_trucks or FLEET)
+                # Les 30 camions progressent normalement sur la carte (0 token côté Edge FinOps)
+                truck = random.choice(FLEET)
                 scenario = random.choice(NOMINAL_SCENARIOS)
 
             delay = scenario["delay"]

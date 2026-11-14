@@ -980,7 +980,7 @@
           </div>
         </div>
 
-        <!-- PANNEAU DE PILOTAGE CENTRALISÉ : FLUX, SYNCHRONISATION & WORKERS -->
+<!-- PANNEAU DE PILOTAGE CENTRALISÉ : FLUX, SYNCHRONISATION & WORKERS -->
         <div id="websocket-admin-block" class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
           <div class="flex items-center gap-3">
             <div class="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center text-cyan-600 shrink-0">
@@ -1202,6 +1202,74 @@
                       <p class="text-[10px] text-rose-600/80 leading-relaxed font-medium">Si le surcoût de la solution proposée par l'IA dépasse ce montant brut, l'autonomie est suspendue et le dossier est bloqué dans la file <strong>"Arbitrages & Suivi"</strong>.</p>
                   </div>
               </div>
+          </div>
+
+          <!-- DOCUMENTATION OPÉRATIONNELLE : SIMULATEUR 30 CAMIONS & GOUVERNANCE FINOPS / HITL -->
+          <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-cyan-50 border border-cyan-200 flex items-center justify-center text-cyan-700 shrink-0">
+                  <i class="fa-solid fa-sliders"></i>
+                </div>
+                <div>
+                  <h3 class="font-bold text-slate-900 text-sm">Calibrage du Simulateur &amp; Gouvernance FinOps / HITL (Flotte de 30 Camions)</h3>
+                  <p class="text-[11px] text-slate-500">Paramètres de génération télémétrique et règles de déclenchement IA / Arbitrage humain en production.</p>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+                <span class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">INCIDENT_RATE = 4 %</span>
+                <span class="px-2.5 py-1 rounded-full bg-cyan-50 text-cyan-700 border border-cyan-200 font-bold">CADENCE = 30 s</span>
+                <span class="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold">COOLDOWN = 15 min</span>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
+              <!-- Colonne 1 : Simulateur Temps Réel -->
+              <div class="p-4 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-3">
+                <div class="flex items-center justify-between border-b border-slate-200/70 pb-2">
+                  <span class="font-bold text-slate-800 uppercase text-[11px] flex items-center gap-2">
+                    <i class="fa-solid fa-truck-fast text-cyan-600"></i> 1. Génération Télémétrique (<code class="font-mono text-cyan-800">fabric_realtime_simulator.py</code>)
+                  </span>
+                </div>
+                <ul class="space-y-2.5 text-slate-600 leading-relaxed">
+                  <li class="flex items-start gap-2">
+                    <span class="mt-0.5 px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-800 font-mono font-bold text-[10px] shrink-0">4 %</span>
+                    <div><strong class="text-slate-800">Taux d'incidents réaliste (<code class="font-mono">INCIDENT_RATE = 0.04</code>) :</strong> À raison d'une trame toutes les <strong>30 secondes</strong> (120 trames/heure), le flux génère environ <strong>4 à 5 anomalies par heure</strong> sur l'ensemble des 30 véhicules, ne laissant que <strong>1 à 4 arbitrages humains (HITL) par jour</strong>.</div>
+                  </li>
+                  <li class="flex items-start gap-2">
+                    <span class="mt-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-mono font-bold text-[10px] shrink-0">75 / 25</span>
+                    <div><strong class="text-slate-800">Pondération réaliste des aléas (<code class="font-mono">INCIDENT_WEIGHTS</code>) :</strong> Les ralentissements modérés et attentes à quai (résolus automatiquement par l'IA) représentent <strong>75 % des incidents</strong>, tandis que les avaries majeures (panne moteur <code>+120 min</code>, alerte chaîne du froid <code>P3</code>) représentent <strong>25 %</strong> (~1 % du trafic total).</div>
+                  </li>
+                  <li class="flex items-start gap-2">
+                    <span class="mt-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-bold text-[10px] shrink-0">0 TOK</span>
+                    <div><strong class="text-slate-800">Suivi GPS continu des 30 camions à 0 token :</strong> Les trames nominales font progresser l'ensemble des 30 véhicules (<code>P1</code>, <code>P2</code> et <code>P3</code>) sur la carte sans déclencher d'appel LLM tant que le retard reste négligeable (<code>&le; 10 min</code>).</div>
+                  </li>
+                </ul>
+              </div>
+
+              <!-- Colonne 2 : Gouvernance FinOps & Escalade HITL -->
+              <div class="p-4 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-3">
+                <div class="flex items-center justify-between border-b border-slate-200/70 pb-2">
+                  <span class="font-bold text-slate-800 uppercase text-[11px] flex items-center gap-2">
+                    <i class="fa-solid fa-filter-circle-dollar text-indigo-600"></i> 2. Filtrage FinOps &amp; Escalade HITL (<code class="font-mono text-indigo-800">fabric_agent_consumer.py</code>)
+                  </span>
+                </div>
+                <ul class="space-y-2.5 text-slate-600 leading-relaxed">
+                  <li class="flex items-start gap-2">
+                    <span class="mt-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-bold text-[10px] shrink-0">AUTO</span>
+                    <div><strong class="text-slate-800">Fin des faux positifs HITL à 0 € ou &le; seuil (300 €) :</strong> Tout dossier <code>P1</code> ou <code>P2</code> dont le surcoût SLA est inférieur ou égal au seuil HITL configuré (<strong>300 €</strong> par défaut dans Cosmos DB) est clôturé en <code class="font-mono text-emerald-700 font-bold">AUTO_RESOLVED</code>, y compris en mode fallback local.</div>
+                  </li>
+                  <li class="flex items-start gap-2">
+                    <span class="mt-0.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-mono font-bold text-[10px] shrink-0">HITL</span>
+                    <div><strong class="text-slate-800">Escalade humaine ciblée (1 à 4 fois/jour) :</strong> L'intervention (<code class="font-mono text-rose-700 font-bold">PENDING_HITL</code>) est réservée aux enjeux financiers <strong>&gt; 300 €</strong>, aux frettes <strong>P3 Sensibles</strong> (chaîne du froid, médical, aéronautique) en avarie critique, ou aux tests manuels depuis <em>Simuler Mon Camion</em>.</div>
+                  </li>
+                  <li class="flex items-start gap-2">
+                    <span class="mt-0.5 px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 font-mono font-bold text-[10px] shrink-0">15 MIN</span>
+                    <div><strong class="text-slate-800">Cooldown anti-rafale &amp; Edge Gating resserré :</strong> Un délai de grâce de <strong>15 min par véhicule</strong> évite les alertes répétées toutes les 30 s, et les mots-clés génériques (<code>"quai"</code>, <code>"bloqué"</code>) ne déclenchent plus le LLM sur du fret <code>P1/P2</code> sous les franchises SLA (<code>&gt; 30 min</code> P2, <code>&gt; 120 min</code> P1).</div>
+                  </li>
+                </ul>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1550,7 +1618,6 @@
 
           </div>
         </div>
-
       </div>
     </main>
 
