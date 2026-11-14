@@ -432,18 +432,37 @@ function setupEventListeners() {
   document.getElementById('btn-close-hitl-card')?.addEventListener('click', closeHitlCard);
   document.getElementById('kpi-hitl-btn')?.addEventListener('click', () => switchTab('hitl'));
 
-  document.getElementById('history-limit-filter')?.addEventListener('change', applyFilters);
-  document.getElementById('filter-period')?.addEventListener('change', () => { toggleCustomDateVisibility('history'); applyFilters(); });
-  document.getElementById('filter-time')?.addEventListener('change', () => { toggleCustomTimeVisibility('history'); applyFilters(); });
-  document.getElementById('filter-truck')?.addEventListener('change', applyFilters);
-  document.getElementById('filter-delay')?.addEventListener('change', applyFilters);
-  document.getElementById('filter-choice')?.addEventListener('change', applyFilters);
-  document.getElementById('filter-search-text')?.addEventListener('input', applyFilters);
+  // Filtres et pagination Historique & Coûts (100 par 100)
+  const resetHistoryPageAndFilter = () => {
+    state.historyPagination = state.historyPagination || { page: 1, pageSize: 100 };
+    state.historyPagination.page = 1;
+    applyFilters();
+  };
+
+  document.getElementById('history-limit-filter')?.addEventListener('change', resetHistoryPageAndFilter);
+  document.getElementById('filter-period')?.addEventListener('change', () => { toggleCustomDateVisibility('history'); resetHistoryPageAndFilter(); });
+  document.getElementById('filter-time')?.addEventListener('change', () => { toggleCustomTimeVisibility('history'); resetHistoryPageAndFilter(); });
+  document.getElementById('filter-truck')?.addEventListener('change', resetHistoryPageAndFilter);
+  document.getElementById('filter-delay')?.addEventListener('change', resetHistoryPageAndFilter);
+  document.getElementById('filter-choice')?.addEventListener('change', resetHistoryPageAndFilter);
+  document.getElementById('filter-search-text')?.addEventListener('input', resetHistoryPageAndFilter);
   document.getElementById('btn-reset-history-filters')?.addEventListener('click', () => {
     ['history-limit-filter', 'filter-period', 'filter-date-start', 'filter-date-end', 'filter-time', 'filter-time-start', 'filter-time-end', 'filter-truck', 'filter-choice', 'filter-search-text'].forEach(id => { const el = document.getElementById(id); if (el) el.value = (id.includes('search') || id.includes('date') || id.includes('time-start') || id.includes('time-end')) ? "" : "ALL"; });
     const elDelay = document.getElementById('filter-delay'); if (elDelay) elDelay.value = "0";
     const elLimit = document.getElementById('history-limit-filter'); if (elLimit) elLimit.value = "100";
-    toggleCustomDateVisibility('history'); toggleCustomTimeVisibility('history'); applyFilters(); 
+    toggleCustomDateVisibility('history'); toggleCustomTimeVisibility('history'); resetHistoryPageAndFilter(); 
+  });
+  document.getElementById('btn-history-prev-page')?.addEventListener('click', () => {
+    state.historyPagination = state.historyPagination || { page: 1, pageSize: 100 };
+    if (state.historyPagination.page > 1) {
+      state.historyPagination.page -= 1;
+      applyFilters();
+    }
+  });
+  document.getElementById('btn-history-next-page')?.addEventListener('click', () => {
+    state.historyPagination = state.historyPagination || { page: 1, pageSize: 100 };
+    state.historyPagination.page += 1;
+    applyFilters();
   });
   
   document.getElementById('btn-export-history')?.addEventListener('click', () => exportTableToCSV('history-table-body', 'Export_Historique.csv'));
@@ -666,7 +685,6 @@ function setupEventListeners() {
     }
   });
 }
-
 // ==========================================
 // LOGIQUE DE BRANDING (MODAL LOGO)
 // ==========================================
@@ -1698,6 +1716,8 @@ function renderArbitrageQueue() {
 }
 
 function applyFilters() {
+  state.historyPagination = state.historyPagination || { page: 1, pageSize: 100 };
+
   const fTruck = document.getElementById('filter-truck')?.value || "ALL";
   const fDelay = parseInt(document.getElementById('filter-delay')?.value || 0, 10);
   const fChoice = document.getElementById('filter-choice')?.value || "ALL";
@@ -1708,7 +1728,7 @@ function applyFilters() {
   const fTime = document.getElementById('filter-time')?.value || "ALL";
   const limitVal = document.getElementById('history-limit-filter')?.value || "100";
 
-  let filtered = state.resolvedHistory.filter(r => {
+  const filtered = state.resolvedHistory.filter(r => {
     if (fTruck !== "ALL" && r.truck_id !== fTruck) return false;
     if ((r.delay || 0) < fDelay) return false;
     if (fChoice !== "ALL" && r.choice !== fChoice) return false;
@@ -1739,15 +1759,12 @@ function applyFilters() {
     return 0;
   });
 
-  if (limitVal !== "ALL") {
-    filtered = filtered.slice(0, parseInt(limitVal, 10));
-  }
-
   ['date', 'truck', 'delay', 'cost'].forEach(c => {
     const icon = document.getElementById(`sort-icon-${c}`);
     if (icon) icon.className = state.sortParams.history.col === c ? `fa-solid fa-sort-${state.sortParams.history.desc ? 'down' : 'up'} ml-1 text-cyan-600` : `fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400`;
   });
 
+  // 1. Calcul des KPI globaux sur tous les dossiers correspondant aux filtres actifs
   let totalDelay = 0; let totalCostApproved = 0; let totalCostSaved = 0;
   filtered.forEach(r => {
     totalDelay += Number(r.delay) || 0;
@@ -1773,12 +1790,47 @@ function applyFilters() {
   const elFiltCnt = document.getElementById('kpi-filtered-count'); if (elFiltCnt) elFiltCnt.innerText = filtered.length + " / " + state.resolvedHistory.length;
   const elNavHist = document.getElementById('nav-history-badge'); if (elNavHist) elNavHist.innerText = state.resolvedHistory.length;
 
+  // 2. Découpage par page (50, 100, 250 ou Tout afficher)
+  const totalRecords = filtered.length;
+  const pageSize = limitVal === "ALL" ? Math.max(1, totalRecords) : parseInt(limitVal, 10);
+  const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
+  if (state.historyPagination.page > totalPages) state.historyPagination.page = totalPages;
+  if (state.historyPagination.page < 1) state.historyPagination.page = 1;
+
+  const startIndex = (state.historyPagination.page - 1) * pageSize;
+  const pageItems = limitVal === "ALL" ? filtered : filtered.slice(startIndex, startIndex + pageSize);
+
+  const pageCostSum = pageItems.reduce(
+    (acc, r) => acc + (r.choice === 'approve' ? (Number(r.cost) || 0) : 0),
+    0
+  );
+
+  const selectAllCb = document.getElementById('history-select-all');
+  if (selectAllCb) selectAllCb.checked = false;
+
+  const rangeEl = document.getElementById('history-page-range');
+  if (rangeEl) rangeEl.innerText = totalRecords === 0 ? "0 - 0" : `${startIndex + 1} - ${startIndex + pageItems.length}`;
+  const totRecEl = document.getElementById('history-total-records');
+  if (totRecEl) totRecEl.innerText = totalRecords.toLocaleString('fr-FR');
+  const pageCostEl = document.getElementById('history-page-cost');
+  if (pageCostEl) pageCostEl.innerText = `${pageCostSum.toLocaleString('fr-FR')} €`;
+  const pageIndEl = document.getElementById('history-page-indicator');
+  if (pageIndEl) pageIndEl.innerText = `Page ${state.historyPagination.page} / ${totalPages}`;
+
+  const prevBtn = document.getElementById('btn-history-prev-page');
+  if (prevBtn) prevBtn.disabled = state.historyPagination.page <= 1;
+  const nextBtn = document.getElementById('btn-history-next-page');
+  if (nextBtn) nextBtn.disabled = state.historyPagination.page >= totalPages;
+
   const tbody = document.getElementById('history-table-body');
   if (!tbody) return;
 
-  if (filtered.length === 0) { tbody.innerHTML = '<tr><td colspan="10" class="py-6 text-center text-slate-400 italic">Aucun arbitrage résolu ne correspond aux filtres.</td></tr>'; return; }
+  if (pageItems.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="10" class="py-6 text-center text-slate-400 italic">Aucun arbitrage résolu ne correspond aux filtres.</td></tr>';
+    return;
+  }
 
-  tbody.innerHTML = filtered.map(row => {
+  tbody.innerHTML = pageItems.map(row => {
     const syn = buildDetailedSynthesis(row);
     const badge = syn.isApprove
       ? '<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">VALIDÉ</span>'

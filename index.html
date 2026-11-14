@@ -413,7 +413,7 @@
       </div>
     </main>
 
-    <!-- VUE 4 : HISTORIQUE RESTAURÉ & FILTRES PÉRIODE -->
+<!-- VUE 4 : HISTORIQUE RESTAURÉ & FILTRES PÉRIODE + PAGINATION -->
     <main id="view-history" class="p-6 flex-1 w-full space-y-4 hidden">
       <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
         <div class="p-4 rounded-2xl bg-white border border-slate-200 space-y-1.5 shadow-sm">
@@ -436,11 +436,12 @@
     
       <div class="grid grid-cols-1 md:grid-cols-7 gap-3 text-xs">
         <div class="space-y-1">
-          <label class="text-[11px] text-slate-500 font-bold"><i class="fa-solid fa-list-ol text-cyan-600"></i> Affichage :</label>
+          <label class="text-[11px] text-slate-500 font-bold"><i class="fa-solid fa-list-ol text-cyan-600"></i> Pagination :</label>
           <select id="history-limit-filter" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none font-bold text-slate-800">
-            <option value="50">50 derniers</option>
-            <option value="100" selected>100 derniers</option>
-            <option value="ALL">Tous (Full)</option>
+            <option value="50">50 par page</option>
+            <option value="100" selected>100 par page</option>
+            <option value="250">250 par page</option>
+            <option value="ALL">Tout afficher</option>
           </select>
         </div>
         <div class="space-y-1">
@@ -482,39 +483,66 @@
       </div>
 
       <!-- BARRE D'ACTION HISTORIQUE -->
-      <div class="flex items-center justify-between mt-2 pt-2 border-t border-slate-200">
+      <div class="flex items-center justify-between pt-2 border-t border-slate-200">
          <label class="flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer select-none text-xs ml-1">
            <input type="checkbox" id="history-select-all" class="w-4 h-4 rounded border-slate-300 text-cyan-600 cursor-pointer outline-none">
-           Tout sél.
+           Tout sél. (page)
          </label>
-         <button id="btn-export-history-sel" type="button" class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold transition shadow-sm flex items-center justify-center gap-1.5 cursor-pointer text-xs">
-           <i class="fa-solid fa-file-export"></i> Exporter sél.
-         </button>
+         <div class="flex items-center gap-2">
+           <button id="btn-reset-history-filters" type="button" class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 font-bold transition shadow-sm flex items-center justify-center gap-1.5 cursor-pointer text-xs">
+             <i class="fa-solid fa-arrow-rotate-left"></i> Réinitialiser
+           </button>
+           <button id="btn-export-history-sel" type="button" class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold transition shadow-sm flex items-center justify-center gap-1.5 cursor-pointer text-xs">
+             <i class="fa-solid fa-file-export"></i> Exporter sél.
+           </button>
+         </div>
       </div>
 
-      <section class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm overflow-x-auto max-h-[calc(100vh-320px)] overflow-y-auto custom-scroll">
-        <table class="w-full text-left text-xs text-slate-700" id="history-table">
-          <thead class="bg-slate-50 font-mono text-[11px] border-b border-slate-200 sticky top-0 z-10">
-            <tr>
-              <th class="py-2.5 px-4 text-center w-12"><i class="fa-solid fa-check-square text-slate-400"></i></th>
-              <th class="history-sortable py-2.5 px-4 cursor-pointer hover:bg-slate-200 transition-colors group select-none whitespace-nowrap" data-col="date">Horodatage <i id="sort-icon-date" class="fa-solid fa-sort-down ml-1 text-cyan-600"></i></th>
-              <th class="history-sortable py-2.5 px-4 cursor-pointer hover:bg-slate-200 transition-colors group select-none whitespace-nowrap" data-col="truck">Véhicule <i id="sort-icon-truck" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i></th>
-              <th class="history-sortable py-2.5 px-4 cursor-pointer hover:bg-slate-200 transition-colors group select-none whitespace-nowrap" data-col="delay">Retard <i id="sort-icon-delay" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i></th>
-              <th class="py-2.5 px-4 whitespace-nowrap">Émission Alerte</th>
-              <th class="py-2.5 px-4 whitespace-nowrap">Arrivée Estimée (ETA)</th>
-              <th class="history-sortable py-2.5 px-4 text-right cursor-pointer hover:bg-slate-200 transition-colors group select-none whitespace-nowrap" data-col="cost">Surcoût <i id="sort-icon-cost" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i></th>
-              <th class="py-2.5 px-4 text-center whitespace-nowrap">Décision</th>
-              <th class="py-2.5 px-4">Synthèse Complète</th>
-              <th class="py-2.5 px-4 text-center">Audit</th>
-            </tr>
-          </thead>
-          <tbody id="history-table-body" class="divide-y divide-slate-100 font-mono text-[11px]">
-            <tr><td colspan="10" class="py-6 text-center text-slate-400 italic">Aucun arbitrage résolu.</td></tr>
-          </tbody>
-        </table>
+      <section class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm">
+        <div class="overflow-x-auto max-h-[calc(100vh-445px)] min-h-[220px] overflow-y-auto custom-scroll">
+          <table class="w-full text-left text-xs text-slate-700" id="history-table">
+            <thead class="bg-slate-50 font-mono text-[11px] border-b border-slate-200 sticky top-0 z-10">
+              <tr>
+                <th class="py-2.5 px-4 text-center w-12"><i class="fa-solid fa-check-square text-slate-400"></i></th>
+                <th class="history-sortable py-2.5 px-4 cursor-pointer hover:bg-slate-200 transition-colors group select-none whitespace-nowrap" data-col="date">Horodatage <i id="sort-icon-date" class="fa-solid fa-sort-down ml-1 text-cyan-600"></i></th>
+                <th class="history-sortable py-2.5 px-4 cursor-pointer hover:bg-slate-200 transition-colors group select-none whitespace-nowrap" data-col="truck">Véhicule <i id="sort-icon-truck" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i></th>
+                <th class="history-sortable py-2.5 px-4 cursor-pointer hover:bg-slate-200 transition-colors group select-none whitespace-nowrap" data-col="delay">Retard <i id="sort-icon-delay" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i></th>
+                <th class="py-2.5 px-4 whitespace-nowrap">Émission Alerte</th>
+                <th class="py-2.5 px-4 whitespace-nowrap">Arrivée Estimée (ETA)</th>
+                <th class="history-sortable py-2.5 px-4 text-right cursor-pointer hover:bg-slate-200 transition-colors group select-none whitespace-nowrap" data-col="cost">Surcoût <i id="sort-icon-cost" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i></th>
+                <th class="py-2.5 px-4 text-center whitespace-nowrap">Décision</th>
+                <th class="py-2.5 px-4">Synthèse Complète</th>
+                <th class="py-2.5 px-4 text-center">Audit</th>
+              </tr>
+            </thead>
+            <tbody id="history-table-body" class="divide-y divide-slate-100 font-mono text-[11px]">
+              <tr><td colspan="10" class="py-6 text-center text-slate-400 italic">Aucun arbitrage résolu.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Barre de pagination Historique & Coûts (100 par 100) -->
+        <div id="history-pagination-bar" class="mt-3 pt-3 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+          <div class="text-slate-500 font-mono">
+            Affichage <strong id="history-page-range" class="text-slate-800">0 - 0</strong> sur <strong id="history-total-records" class="text-slate-800">0</strong> dossiers
+            <span class="mx-2 text-slate-300">|</span>
+            <span>Surcoût page : <strong id="history-page-cost" class="text-rose-600">0 €</strong></span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" id="btn-history-prev-page" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-bold transition cursor-pointer">
+              <i class="fa-solid fa-chevron-left mr-1"></i> Précédent
+            </button>
+            <span id="history-page-indicator" class="px-3 py-1.5 rounded-lg bg-cyan-50 text-cyan-800 border border-cyan-200 font-mono font-bold">
+              Page 1 / 1
+            </span>
+            <button type="button" id="btn-history-next-page" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-bold transition cursor-pointer">
+              Suivant <i class="fa-solid fa-chevron-right ml-1"></i>
+            </button>
+          </div>
+        </div>
       </section>
     </main>
-
+	
     <!-- VUE 5 : SIMULATEUR D'INJECTION (TMS PRO) -->
     <main id="view-simulator" class="p-6 flex-1 w-full space-y-4 hidden flex-col overflow-y-auto">
       <div class="p-5 rounded-2xl bg-gradient-to-r from-emerald-50 via-white to-white border border-emerald-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between shrink-0 gap-4">
@@ -769,10 +797,10 @@
       </div>
     </main>
 
-    <!-- VUE 7 : USAGE IA & FILTRES PÉRIODE + PAGINATION -->
+<!-- VUE 7 : USAGE IA & FILTRES PÉRIODE + PAGINATION -->
     <main id="view-usage" class="p-6 flex-1 w-full space-y-4 hidden">
       <!-- Filtre de ciblage IA -->
-      <div class="mb-6 p-4 bg-white rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
+      <div class="p-3.5 bg-white rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
           <div>
               <h3 class="font-bold text-slate-800"><i class="fa-solid fa-filter text-cyan-600 mr-2"></i>Ciblage des Analyses IA</h3>
               <p class="text-xs text-slate-500">Sélectionnez les niveaux d'urgence autorisés à déclencher l'IA (LangGraph).</p>
@@ -868,9 +896,9 @@
         </div>
       </section>
 
-      <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
-        <h3 class="text-xs font-bold text-slate-800 uppercase mb-3">Historique d'Audit des Invocations LLM</h3>
-        <div class="overflow-x-auto max-h-[calc(100vh-360px)] overflow-y-auto custom-scroll">
+      <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm">
+        <h3 class="text-xs font-bold text-slate-800 uppercase mb-2.5">Historique d'Audit des Invocations LLM</h3>
+        <div class="overflow-x-auto max-h-[calc(100vh-530px)] min-h-[220px] overflow-y-auto custom-scroll">
           <table class="w-full text-left text-xs text-slate-700" id="usage-table">
             <thead class="bg-slate-50 font-mono text-[11px] border-b border-slate-200 sticky top-0 z-10">
               <tr>
