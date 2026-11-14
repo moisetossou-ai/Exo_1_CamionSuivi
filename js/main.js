@@ -477,16 +477,35 @@ function setupEventListeners() {
     });
   });
 
-  document.getElementById('usage-limit-filter')?.addEventListener('change', applyUsageFilters);
-  document.getElementById('usage-filter-period')?.addEventListener('change', () => { toggleCustomDateVisibility('usage'); applyUsageFilters(); });
-  document.getElementById('usage-filter-time')?.addEventListener('change', () => { toggleCustomTimeVisibility('usage'); applyUsageFilters(); });
-  document.getElementById('usage-filter-truck')?.addEventListener('change', applyUsageFilters);
-  document.getElementById('usage-filter-status')?.addEventListener('change', applyUsageFilters);
-  document.getElementById('usage-filter-search')?.addEventListener('input', applyUsageFilters);
+  // Filtres et pagination Usage IA & Tokens (100 par 100)
+  const resetUsagePageAndFilter = () => {
+    state.usagePagination = state.usagePagination || { page: 1, pageSize: 100 };
+    state.usagePagination.page = 1;
+    applyUsageFilters();
+  };
+
+  document.getElementById('usage-limit-filter')?.addEventListener('change', resetUsagePageAndFilter);
+  document.getElementById('usage-filter-period')?.addEventListener('change', () => { toggleCustomDateVisibility('usage'); resetUsagePageAndFilter(); });
+  document.getElementById('usage-filter-time')?.addEventListener('change', () => { toggleCustomTimeVisibility('usage'); resetUsagePageAndFilter(); });
+  document.getElementById('usage-filter-truck')?.addEventListener('change', resetUsagePageAndFilter);
+  document.getElementById('usage-filter-status')?.addEventListener('change', resetUsagePageAndFilter);
+  document.getElementById('usage-filter-search')?.addEventListener('input', resetUsagePageAndFilter);
   document.getElementById('btn-reset-usage-filters')?.addEventListener('click', () => {
     ['usage-limit-filter', 'usage-filter-period', 'usage-filter-date-start', 'usage-filter-date-end', 'usage-filter-time', 'usage-filter-time-start', 'usage-filter-time-end', 'usage-filter-truck', 'usage-filter-status', 'usage-filter-search'].forEach(id => { const el = document.getElementById(id); if (el) el.value = (id.includes('search') || id.includes('date') || id.includes('time-start') || id.includes('time-end')) ? "" : "ALL"; });
     const elLimit = document.getElementById('usage-limit-filter'); if (elLimit) elLimit.value = "100";
-    toggleCustomDateVisibility('usage'); toggleCustomTimeVisibility('usage'); applyUsageFilters();
+    toggleCustomDateVisibility('usage'); toggleCustomTimeVisibility('usage'); resetUsagePageAndFilter();
+  });
+  document.getElementById('btn-usage-prev-page')?.addEventListener('click', () => {
+    state.usagePagination = state.usagePagination || { page: 1, pageSize: 100 };
+    if (state.usagePagination.page > 1) {
+      state.usagePagination.page -= 1;
+      applyUsageFilters();
+    }
+  });
+  document.getElementById('btn-usage-next-page')?.addEventListener('click', () => {
+    state.usagePagination = state.usagePagination || { page: 1, pageSize: 100 };
+    state.usagePagination.page += 1;
+    applyUsageFilters();
   });
   document.getElementById('btn-export-usage')?.addEventListener('click', () => exportTableToCSV('usage-table-body', 'Export_Usage_IA.csv'));
 
@@ -804,6 +823,7 @@ let isInitialCosmosSync = true;
 let isBulkProcessingHitl = false;
 let wsPollingTimer = null;
 const recentIncidentLogCache = new Map();
+const processedStreamSignatures = new Set();
 
 function syncGlobalKpiCounters() {
   const navBadge = document.getElementById('nav-hitl-badge');
@@ -820,10 +840,12 @@ function syncGlobalKpiCounters() {
     autoCount.innerText = Math.max(state.resolvedHistory.length, autoFromFleet);
   }
 
-  const totalTokensSum = (state.usageHistory || []).reduce(
-    (acc, item) => acc + (Number(item.total_tokens) || 0),
-    0
-  );
+  const totalTokensSum = state.filteredUsageTotals
+    ? state.filteredUsageTotals.total
+    : (state.usageHistory || []).reduce(
+        (acc, item) => acc + (Number(item.total_tokens) || 0),
+        0
+      );
   const kpiTot = document.getElementById('kpi-total-tokens');
   if (kpiTot) kpiTot.innerText = totalTokensSum.toLocaleString('fr-FR');
 
@@ -841,7 +863,7 @@ function connectWebSocket() {
   if (wsPollingTimer) clearInterval(wsPollingTimer);
   wsPollingTimer = setInterval(() => {
     fetchFleetData();
-  }, 3000);
+  }, 30000);
 }
 
 async function fetchFleetData() {
@@ -883,11 +905,23 @@ function processIncomingCosmosEvent(data) {
 
   const existingTruck = state.FLEET_MAP[data.truck_id];
   const incomingTimestamp = data.timestamp || data._ts || null;
+  const incomingLat = data.latitude !== undefined ? Number(data.latitude).toFixed(4) : "";
+  const incomingLng = data.longitude !== undefined ? Number(data.longitude).toFixed(4) : "";
+  const delayMin = Number(data.delay_minutes ?? data.delay) || 0;
+  const incidentTxt = String(data.incident_reason || data.incident || "");
 
-  const hasNewStreamEvent = !isInitialCosmosSync && (
-    !existingTruck || 
-    (existingTruck.last_event_ts && incomingTimestamp && existingTruck.last_event_ts !== incomingTimestamp)
-  );
+  const streamSignature = `${data.truck_id}|${data.event_id || incomingTimestamp || ""}|${incomingLat},${incomingLng}|${delayMin}|${incidentTxt}`;
+  const isUnseenTelemetry = !processedStreamSignatures.has(streamSignature);
+
+  if (isUnseenTelemetry) {
+    processedStreamSignatures.add(streamSignature);
+    if (processedStreamSignatures.size > 2000) {
+      const firstKey = processedStreamSignatures.values().next().value;
+      processedStreamSignatures.delete(firstKey);
+    }
+  }
+
+  const hasNewStreamEvent = !isInitialCosmosSync && isUnseenTelemetry && Boolean(existingTruck);
 
   if (hasNewStreamEvent && typeof state.recordStreamEvent === 'function') {
     const currentRate = state.recordStreamEvent(Date.now());
@@ -895,7 +929,6 @@ function processIncomingCosmosEvent(data) {
   }
 
   const requiresHuman = Boolean(data.requires_human || data.requires_hitl);
-  const delayMin = Number(data.delay_minutes ?? data.delay) || 0;
   const costEur = Number(data.cost_eur ?? data.cost ?? data.effective_cost_eur) || 0;
   const pTokens = Number(data.prompt_tokens) || 320;
   const cTokens = Number(data.completion_tokens) || 95;
@@ -1936,6 +1969,8 @@ async function loadUsageHistory() {
 }
 
 function applyUsageFilters() {
+  state.usagePagination = state.usagePagination || { page: 1, pageSize: 100 };
+
   const fPeriod = document.getElementById('usage-filter-period')?.value || "ALL";
   const fStart = document.getElementById('usage-filter-date-start')?.value || "";
   const fEnd = document.getElementById('usage-filter-date-end')?.value || "";
@@ -1943,10 +1978,9 @@ function applyUsageFilters() {
   const fTruck = document.getElementById('usage-filter-truck')?.value || "ALL";
   const fStatus = document.getElementById('usage-filter-status')?.value || "ALL";
   const fSearch = (document.getElementById('usage-filter-search')?.value || "").toLowerCase().trim();
-  
   const limitVal = document.getElementById('usage-limit-filter')?.value || "100";
 
-  let filteredUsage = state.usageHistory.filter(r => {
+  const filteredUsage = state.usageHistory.filter(r => {
     if (fTruck !== "ALL" && r.truck_id !== fTruck) return false;
     if (fStatus === "HITL" && !r.requires_hitl) return false;
     if (fStatus === "AUTO" && r.requires_hitl) return false;
@@ -1977,17 +2011,20 @@ function applyUsageFilters() {
     return 0;
   });
 
-  if (limitVal !== "ALL") {
-    filteredUsage = filteredUsage.slice(0, parseInt(limitVal, 10));
-  }
-
   ['date', 'truck', 'prompt', 'completion', 'total'].forEach(c => {
     const icon = document.getElementById(`usage-sort-icon-${c}`);
     if (icon) icon.className = state.sortParams.usage.col === c ? `fa-solid fa-sort-${state.sortParams.usage.desc ? 'down' : 'up'} ml-1 text-cyan-600` : `fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400`;
   });
 
+  // 1. Calcul des totaux sur l'ensemble des audits correspondant aux filtres actifs
   let promptSum = 0; let completionSum = 0; let totalSum = 0;
-  filteredUsage.forEach(item => { promptSum += Number(item.prompt_tokens) || 0; completionSum += Number(item.completion_tokens) || 0; totalSum += Number(item.total_tokens) || 0; });
+  filteredUsage.forEach(item => {
+    promptSum += Number(item.prompt_tokens) || 0;
+    completionSum += Number(item.completion_tokens) || 0;
+    totalSum += Number(item.total_tokens) || 0;
+  });
+
+  state.filteredUsageTotals = { prompt: promptSum, completion: completionSum, total: totalSum };
 
   if (filteredUsage.length > 0 && filteredUsage[0].model_name) {
     const modelEl = document.getElementById('usage-active-model');
@@ -1999,12 +2036,41 @@ function applyUsageFilters() {
   const elTot = document.getElementById('usage-total-tokens'); if (elTot) elTot.innerText = totalSum.toLocaleString('fr-FR');
   const kpiTot = document.getElementById('kpi-total-tokens'); if (kpiTot) kpiTot.innerText = totalSum.toLocaleString('fr-FR');
 
+  // 2. Découpage par page (50, 100, 250 ou Tout afficher)
+  const totalRecords = filteredUsage.length;
+  const pageSize = limitVal === "ALL" ? Math.max(1, totalRecords) : parseInt(limitVal, 10);
+  const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
+  if (state.usagePagination.page > totalPages) state.usagePagination.page = totalPages;
+  if (state.usagePagination.page < 1) state.usagePagination.page = 1;
+
+  const startIndex = (state.usagePagination.page - 1) * pageSize;
+  const pageItems = limitVal === "ALL" ? filteredUsage : filteredUsage.slice(startIndex, startIndex + pageSize);
+
+  const pageTokensSum = pageItems.reduce((acc, item) => acc + (Number(item.total_tokens) || 0), 0);
+
+  const rangeEl = document.getElementById('usage-page-range');
+  if (rangeEl) rangeEl.innerText = totalRecords === 0 ? "0 - 0" : `${startIndex + 1} - ${startIndex + pageItems.length}`;
+  const totRecEl = document.getElementById('usage-total-records');
+  if (totRecEl) totRecEl.innerText = totalRecords.toLocaleString('fr-FR');
+  const pageTokEl = document.getElementById('usage-page-tokens');
+  if (pageTokEl) pageTokEl.innerText = pageTokensSum.toLocaleString('fr-FR');
+  const pageIndEl = document.getElementById('usage-page-indicator');
+  if (pageIndEl) pageIndEl.innerText = `Page ${state.usagePagination.page} / ${totalPages}`;
+
+  const prevBtn = document.getElementById('btn-usage-prev-page');
+  if (prevBtn) prevBtn.disabled = state.usagePagination.page <= 1;
+  const nextBtn = document.getElementById('btn-usage-next-page');
+  if (nextBtn) nextBtn.disabled = state.usagePagination.page >= totalPages;
+
   const tbody = document.getElementById('usage-table-body');
   if (!tbody) return;
 
-  if (filteredUsage.length === 0) { tbody.innerHTML = '<tr><td colspan="7" class="py-6 text-center text-slate-400 italic">Aucune requête LLM enregistrée pour cette période.</td></tr>'; return; }
+  if (pageItems.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="7" class="py-6 text-center text-slate-400 italic">Aucune requête LLM enregistrée pour cette période.</td></tr>';
+    return;
+  }
 
-  tbody.innerHTML = filteredUsage.map(row => {
+  tbody.innerHTML = pageItems.map(row => {
     const statusBadge = row.requires_hitl ? '<span class="px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-bold border border-rose-200">HITL</span>' : '<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">AUTO</span>';
     const displayDate = formatDisplayDateTime(row.iso_time || row.timestamp);
     return `<tr class="hover:bg-slate-50 align-top"><td class="py-2.5 px-4 text-slate-500 font-bold whitespace-nowrap">${displayDate}</td><td class="py-2.5 px-4 font-bold">${row.truck_id}</td><td class="py-2.5 px-4 text-indigo-700">${row.model_name}</td><td class="py-2.5 px-4 text-right text-cyan-700 font-bold">${Number(row.prompt_tokens).toLocaleString('fr-FR')}</td><td class="py-2.5 px-4 text-right text-emerald-700 font-bold">${Number(row.completion_tokens).toLocaleString('fr-FR')}</td><td class="py-2.5 px-4 text-right text-amber-700 font-bold">${Number(row.total_tokens).toLocaleString('fr-FR')}</td><td class="py-2.5 px-4 text-center">${statusBadge}</td></tr>`;
@@ -2634,7 +2700,7 @@ const ARCH_NODE_DETAILS = {
     title: "4. Persistance Cosmos DB & Boucle Humaine (HITL)",
     file: "fabric_agent_consumer.py / main.py / js/main.js",
     desc: "Upsert temps réel dans TourDeControleDB/production_state avec protection anti-écrasement tant qu'un dossier HITL n'est pas tranché. Si le surcoût dépasse le seuil configuré ou en cas d'alerte critique P3, l'exploitant valide ou reporte l'opération.",
-    proto: "Azure Cosmos DB SDK + Polling REST 3s",
+    proto: "Azure Cosmos DB SDK + Polling REST 30s",
     latency: "< 40 ms lecture/écriture",
     resilience: "Archivage audit HISTORY_USAGE (TTL 90 jours)"
   },
