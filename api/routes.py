@@ -239,6 +239,23 @@ def _emit_bootstrap_telemetry_burst() -> int:
     return len(samples)
 
 
+def _restart_local_workers() -> list[str]:
+    """Relance proprement les workers Python en environnement local."""
+    restarted: list[str] = []
+    env_vars = os.environ.copy()
+    env_vars["CLOUD_HEADLESS_MODE"] = "true"
+    for script_name in ("fabric_agent_consumer.py", "fabric_realtime_simulator.py"):
+        old_proc = _local_workers.get(script_name)
+        if old_proc and old_proc.poll() is None:
+            old_proc.terminate()
+        if os.path.exists(script_name):
+            _local_workers[script_name] = subprocess.Popen(
+                [sys.executable, script_name], env=env_vars
+            )
+            restarted.append(f"Script local relancé : {script_name}")
+    return restarted
+
+
 async def _restart_azure_container_app(
     token: str, sub_id: str, rg_name: str, app_name: str
 ) -> str:
@@ -453,7 +470,10 @@ async def local_tts_endpoint(req: LocalTtsRequest):
 async def resolve_hitl_endpoint(req: HitlResolutionRequest):
     if req.choice not in ("approve", "postpone"):
         return JSONResponse(
-            {"status": "error", "detail": "Choix invalide (approve ou postpone attendu)."},
+            {
+                "status": "error",
+                "detail": "Choix invalide (approve ou postpone attendu).",
+            },
             status_code=400,
         )
 
@@ -705,17 +725,8 @@ async def restart_full_pipeline():
         except Exception as exc:  # noqa: BLE001
             actions_report.append(f"Redémarrage Azure ARM partiel : {exc}")
     else:
-        env_vars = os.environ.copy()
-        env_vars["CLOUD_HEADLESS_MODE"] = "true"
-        for script_name in ("fabric_agent_consumer.py", "fabric_realtime_simulator.py"):
-            old_proc = _local_workers.get(script_name)
-            if old_proc and old_proc.poll() is None:
-                old_proc.terminate()
-            if os.path.exists(script_name):
-                _local_workers[script_name] = subprocess.Popen(  # noqa: S603
-                    [sys.executable, script_name], env=env_vars
-                )
-                actions_report.append(f"Script local relancé : {script_name}")
+        restarted_scripts = await asyncio.to_thread(_restart_local_workers)
+        actions_report.extend(restarted_scripts)
 
     # 3. Injection immédiate d'une salve télémétrique dans Event Hubs
     try:
