@@ -10,7 +10,7 @@ import {
   showFullscreenTruckCard, closeFullscreenCard,
   setHighlightFullscreenTruck, setHighlightDashTruck, setHighlightHitlTruck
 } from './map.js';
-import { initAuth, handleAuthAction, loadRbacUsersFromApi, assignRole, revokeRole, applyRoleRestrictions, updateUserUI } from './auth.js';
+import { initAuth, handleAuthAction, loadRbacUsersFromApi, assignRole, revokeRole, applyRoleRestrictions, updateUserUI, getAuthToken } from './auth.js';
 import { initRules } from './rules.js';
 
 // ==========================================
@@ -314,8 +314,62 @@ function setupEventListeners() {
         console.error(err);
     }
   });
+
   document.getElementById('btn-reconnect-ws')?.addEventListener('click', () => {
     connectWebSocket();
+    showNotification("Synchronisation WebSocket / Cosmos DB relancée.", "info");
+  });
+
+  document.getElementById('btn-restart-all-scripts')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btn-restart-all-scripts');
+    const originalHtml = btn ? btn.innerHTML : '';
+
+    if (btn) {
+      btn.disabled = true;
+      btn.classList.add('opacity-70', 'cursor-not-allowed');
+      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Relance en cours...';
+    }
+
+    state.isPaused = false;
+    localStorage.setItem('ai_is_paused', 'false');
+    const pauseLbl = document.getElementById('pause-label');
+    if (pauseLbl) pauseLbl.innerText = "Pause";
+
+    showNotification("Relance complète du simulateur, de l'agent LangGraph et d'Event Hubs...", "info");
+
+    try {
+      const token = await getAuthToken().catch(() => null);
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      const res = await fetch('/api/system/restart-pipeline', {
+        method: 'POST',
+        headers
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || `Erreur HTTP ${res.status}`);
+      }
+
+      const result = await res.json();
+      const detailsText = Array.isArray(result.details) ? result.details.join(' | ') : "Services relancés.";
+      addLog("success", `[RELANCE PIPELINE] ${detailsText}`);
+      showNotification("Tous les scripts et workers ont été relancés.", "success");
+
+      connectWebSocket();
+      await fetchFleetData();
+      updateArchitectureLiveMetrics();
+    } catch (err) {
+      console.error("Erreur relance pipeline :", err);
+      showNotification(`Échec de la relance : ${err.message}`, "error");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.classList.remove('opacity-70', 'cursor-not-allowed');
+        btn.innerHTML = originalHtml;
+      }
+    }
   });
 
   document.getElementById('btn-view-fleet')?.addEventListener('click', () => setRightColumnView('fleet'));
@@ -748,6 +802,7 @@ function matchDateFilterLocal(dateString, periodVal, customStart, customEnd) {
 // ==========================================
 let isInitialCosmosSync = true;
 let isBulkProcessingHitl = false;
+let wsPollingTimer = null;
 const recentIncidentLogCache = new Map();
 
 function syncGlobalKpiCounters() {
@@ -783,7 +838,8 @@ function connectWebSocket() {
   }
   
   fetchFleetData();
-  setInterval(() => {
+  if (wsPollingTimer) clearInterval(wsPollingTimer);
+  wsPollingTimer = setInterval(() => {
     fetchFleetData();
   }, 3000);
 }
@@ -1043,6 +1099,8 @@ async function resolveArbitrage(idx, action, skipRender = false) {
   const incidentVal = item.incident_reason || item.incident || truck.comment || "Incident logistique critique";
   const voiceVal = item.driver_voice_transcript || "";
   const whNoteVal = item.warehouse_text_note || "";
+  const licensePlateVal = item.license_plate || truck.license_plate || "XX-000-XX";
+  const driverTokenVal = item.driver_token || truck.driver_token || "DRV-OVR";
   const aiAnalysisVal = (item.decision && !item.decision.startsWith("Dossier résolu"))
     ? item.decision
     : `Retard de +${delayVal} min sur ${axisVal} (${cargoVal}). Impact contractuel SLA estimé à ${costVal} €.`;
@@ -1050,8 +1108,8 @@ async function resolveArbitrage(idx, action, skipRender = false) {
   state.pushWithLimit(state.resolvedHistory, {
     id: item.id || Date.now().toString(),
     truck_id: item.truck_id,
-    license_plate: item.license_plate || truck.license_plate || "XX-000-XX",
-    driver_token: item.driver_token || truck.driver_token || "DRV-OVR",
+    license_plate: licensePlateVal,
+    driver_token: driverTokenVal,
     axis: axisVal,
     cargo_type: cargoVal,
     priority: prioVal,
@@ -1106,7 +1164,19 @@ async function resolveArbitrage(idx, action, skipRender = false) {
         event_id: item.id || "sim",
         truck_id: item.truck_id,
         choice: choice,
-        decision_summary: aiAnalysisVal
+        decision_summary: aiAnalysisVal,
+        axis: axisVal,
+        cargo_type: cargoVal,
+        incident_reason: incidentVal,
+        driver_voice_transcript: voiceVal,
+        warehouse_text_note: whNoteVal,
+        priority: prioVal,
+        delay_minutes: delayVal,
+        cost_eur: costVal,
+        license_plate: licensePlateVal,
+        driver_token: driverTokenVal,
+        alert_timestamp: alertIso,
+        projected_eta: estimatedArrivalIso
       })
     });
     await fetch('/api/fleet/resolve-cosmos', {

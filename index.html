@@ -95,17 +95,6 @@
         <button id="tab-simulator-btn" type="button" class="nav-tab-btn w-full px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-emerald-50/50 transition flex items-center justify-between cursor-pointer" data-target="simulator"><span class="flex items-center gap-2.5"><i class="fa-solid fa-microphone-lines text-emerald-600 text-sm"></i><span>Simuler Mon Camion</span></span><i class="fa-solid fa-chevron-right text-[10px] opacity-40"></i></button>
       </nav>
     </div>
-
-    <div id="websocket-admin-block" class="mt-4 pt-4 border-t border-slate-100 shrink-0" style="display: none;">
-      <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 mb-3 text-xs space-y-1">
-        <div class="flex justify-between items-center text-slate-500"><span>WebSocket :</span><span id="ws-status" class="mono font-bold text-emerald-600">Connecté (Live)</span></div>
-        <div class="text-[9px] text-slate-400 font-mono truncate">Hub: Event Hubs P0..P3</div>
-      </div>
-      <div class="flex gap-2">
-        <button id="pause-btn" class="flex-1 py-1.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-700 font-bold text-[10px] hover:bg-amber-100 transition"><i class="fa-solid fa-pause mr-1"></i> <span id="pause-label">Pause</span></button>
-        <button id="btn-reconnect-ws" class="flex-1 py-1.5 rounded-lg border border-cyan-200 bg-cyan-50 text-cyan-700 font-bold text-[10px] hover:bg-cyan-100 transition"><i class="fa-solid fa-arrows-rotate mr-1"></i> Relance</button>
-      </div>
-    </div>
   </aside>
 
   <div class="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto custom-scroll">
@@ -935,6 +924,42 @@
 
             <button id="btn-save-rules" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-xs transition shadow-sm cursor-pointer flex items-center justify-center gap-2 shrink-0">
               <i class="fa-solid fa-satellite-dish"></i> Déployer les règles
+            </button>
+          </div>
+        </div>
+
+        <!-- PANNEAU DE PILOTAGE CENTRALISÉ : FLUX, SYNCHRONISATION & WORKERS -->
+        <div id="websocket-admin-block" class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center text-cyan-600 shrink-0">
+              <i class="fa-solid fa-tower-broadcast text-base"></i>
+            </div>
+            <div class="text-xs space-y-0.5">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-slate-800">État WebSocket &amp; Sync :</span>
+                <span id="ws-status" class="mono font-bold text-emerald-600">Connecté (Cosmos DB)</span>
+              </div>
+              <div class="text-[11px] text-slate-400 font-mono">Hub: Event Hubs P0..P3 &bull; Workers Simulateur &amp; LangGraph</div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5 w-full lg:w-auto justify-end text-xs">
+            <!-- Bouton 1 : Pause / Reprendre IA -->
+            <button type="button" id="pause-btn" class="px-4 py-2 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer">
+              <i class="fa-solid fa-pause"></i>
+              <span id="pause-label">Pause</span>
+            </button>
+
+            <!-- Bouton 2 : Relance Sync WebSocket / Cosmos DB -->
+            <button type="button" id="btn-reconnect-ws" class="px-4 py-2 rounded-xl border border-cyan-200 bg-cyan-50 hover:bg-cyan-100 text-cyan-800 font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer">
+              <i class="fa-solid fa-arrows-rotate"></i>
+              <span>Relance Sync</span>
+            </button>
+
+            <!-- Bouton 3 : Relancer Tous les Scripts (Simulateur + Agent IA + Event Hubs) -->
+            <button type="button" id="btn-restart-all-scripts" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer">
+              <i class="fa-solid fa-play"></i>
+              <span>Relancer Tous les Scripts</span>
             </button>
           </div>
         </div>

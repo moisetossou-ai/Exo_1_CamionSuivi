@@ -5,13 +5,18 @@ import io
 import json
 import logging
 import os
+import subprocess
+import sys
 import uuid
 import wave
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import unquote
 
+import httpx
 from azure.cosmos import CosmosClient, PartitionKey
+from azure.eventhub import EventData, EventHubProducerClient
+from azure.identity import DefaultAzureCredential
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
@@ -32,6 +37,8 @@ from state_store import (
 
 logger = logging.getLogger("ControlTower-API")
 router = APIRouter()
+
+_local_workers: dict[str, subprocess.Popen[Any]] = {}
 
 # -----------------------------------------------------------------------------
 # Connexion Cosmos DB (Partagée pour les simulations & l'historique Cloud)
@@ -73,8 +80,22 @@ def _get_cosmos_container():
 # Modèles Pydantic pour les requêtes entrantes
 # -----------------------------------------------------------------------------
 class HitlResolutionRequest(BaseModel):
-    event_id: str
+    event_id: str = "sim"
+    truck_id: str | None = None
     choice: str
+    decision_summary: str | None = None
+    axis: str | None = None
+    cargo_type: str | None = None
+    incident_reason: str | None = None
+    driver_voice_transcript: str | None = None
+    warehouse_text_note: str | None = None
+    priority: int | None = None
+    delay_minutes: int | None = None
+    cost_eur: float | None = None
+    license_plate: str | None = None
+    driver_token: str | None = None
+    alert_timestamp: str | None = None
+    projected_eta: str | None = None
 
 
 class CustomTruckSimulationRequest(BaseModel):
@@ -151,6 +172,116 @@ class ConnectionManager:
 manager = ConnectionManager()
 
 
+# -----------------------------------------------------------------------------
+# Helpers de relance du pipeline (Event Hubs + Azure Container Apps / Local)
+# -----------------------------------------------------------------------------
+def _emit_bootstrap_telemetry_burst() -> int:
+    """Injecte une salve initiale (1 trame nominale + 1 alerte P3) dans Event Hubs."""
+    conn_str = os.getenv("FABRIC_EVENTSTREAM_CONNECTION_STRING") or os.getenv(
+        "FABRIC_CONSUMER_CONNECTION_STRING"
+    )
+    hub_name = os.getenv("FABRIC_EVENTSTREAM_NAME") or os.getenv(
+        "FABRIC_CONSUMER_EVENTHUB_NAME"
+    )
+    if not conn_str or not hub_name:
+        return 0
+
+    now_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
+    samples = [
+        {
+            "TruckId": "TRUCK-02",
+            "DriverToken": "DRV-902",
+            "CurrentAxis": "A7 - Lyon-Marseille",
+            "WarehouseId": "WH-MRS",
+            "Priority": 1,
+            "CargoType": "Marchandise Générale (Palette)",
+            "Latitude": 44.93,
+            "Longitude": 4.89,
+            "ProgressPct": 42.0,
+            "DelayMinutes": 0,
+            "IncidentReason": "RAS",
+            "DriverVoiceTranscript": "Trafic fluide sur l'axe A7, vitesse nominale.",
+            "WarehouseTextNote": "Quai disponible à l'heure prévue.",
+            "InitialEta": "18:00",
+            "DelayedEta": "18:00",
+            "Timestamp": now_str,
+        },
+        {
+            "TruckId": "TRUCK-01",
+            "DriverToken": "DRV-901",
+            "CurrentAxis": "A1 - Paris-Lille",
+            "WarehouseId": "WH-LIL",
+            "Priority": 3,
+            "CargoType": "Vaccins & Produits Frais (Frigo)",
+            "Latitude": 49.42,
+            "Longitude": 2.81,
+            "ProgressPct": 38.5,
+            "DelayMinutes": 65,
+            "IncidentReason": "Alerte température groupe frigorifique (+7°C)",
+            "DriverVoiceTranscript": (
+                "Voyant alarme frigo orange sur l'A1, température remontée à +7 degrés sur lot vaccins."
+            ),
+            "WarehouseTextNote": "Priorité absolue : déchargement d'urgence requis dès l'arrivée.",
+            "InitialEta": "18:00",
+            "DelayedEta": "19:05",
+            "Timestamp": now_str,
+        },
+    ]
+
+    producer = EventHubProducerClient.from_connection_string(
+        conn_str=conn_str, eventhub_name=hub_name
+    )
+    with producer:
+        batch = producer.create_batch()
+        for item in samples:
+            batch.add(EventData(json.dumps(item, ensure_ascii=False)))
+        producer.send_batch(batch)
+    return len(samples)
+
+
+async def _restart_azure_container_app(
+    token: str, sub_id: str, rg_name: str, app_name: str
+) -> str:
+    """Assure minReplicas=1 puis redémarre la révision active d'une Container App."""
+    base_url = (
+        f"https://management.azure.com/subscriptions/{sub_id}"
+        f"/resourceGroups/{rg_name}/providers/Microsoft.App/containerApps/{app_name}"
+    )
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        patch_resp = await client.patch(
+            f"{base_url}?api-version=2024-03-01",
+            headers=headers,
+            json={
+                "properties": {
+                    "template": {"scale": {"minReplicas": 1, "maxReplicas": 1}}
+                }
+            },
+        )
+        if patch_resp.status_code >= 400:
+            return f"{app_name}: erreur scale ({patch_resp.status_code})"
+
+        get_resp = await client.get(f"{base_url}?api-version=2024-03-01", headers=headers)
+        if get_resp.status_code == 200:
+            rev_name = (
+                get_resp.json()
+                .get("properties", {})
+                .get("latestReadyRevisionName")
+            )
+            if rev_name:
+                await client.post(
+                    f"{base_url}/revisions/{rev_name}/restart?api-version=2024-03-01",
+                    headers=headers,
+                )
+                return f"{app_name}: révision {rev_name} relancée"
+
+    return f"{app_name}: activé (1 réplica)"
+
+
+# -----------------------------------------------------------------------------
+# Endpoints API
+# -----------------------------------------------------------------------------
 @router.get("/api/config")
 def get_public_config():
     return JSONResponse(
@@ -320,29 +451,289 @@ async def local_tts_endpoint(req: LocalTtsRequest):
 
 @router.post("/api/hitl/resolve")
 async def resolve_hitl_endpoint(req: HitlResolutionRequest):
-    dossier = await asyncio.to_thread(resolve_hitl_dossier, req.event_id, req.choice)
-    if not dossier:
+    if req.choice not in ("approve", "postpone"):
+        return JSONResponse(
+            {"status": "error", "detail": "Choix invalide (approve ou postpone attendu)."},
+            status_code=400,
+        )
+
+    now_iso = datetime.now(UTC).isoformat()
+    sqlite_dossier = await asyncio.to_thread(
+        resolve_hitl_dossier, req.event_id, req.choice
+    )
+    dossier: dict[str, Any] = dict(sqlite_dossier) if sqlite_dossier else {}
+
+    container = _get_cosmos_container()
+    truck_id = (
+        req.truck_id
+        or dossier.get("truck_id")
+        or (req.event_id.split("-")[1] if req.event_id.startswith("EVT-") else "TRUCK")
+    )
+
+    existing_truck: dict[str, Any] = {}
+    if container is not None and truck_id:
+        try:
+            existing_truck = await asyncio.to_thread(
+                lambda: container.read_item(item=truck_id, partition_key=truck_id)
+            )
+        except Exception:  # noqa: BLE001
+            existing_truck = {}
+
+    if not dossier and not existing_truck and not req.truck_id:
         return JSONResponse({"status": "not_found"}, status_code=404)
+
+    axis = (
+        req.axis
+        or dossier.get("axis")
+        or existing_truck.get("axis")
+        or "Axe non spécifié"
+    )
+    cargo_type = (
+        req.cargo_type
+        or dossier.get("cargo_type")
+        or existing_truck.get("cargo_type")
+        or existing_truck.get("cargo")
+        or "Fret standard"
+    )
+    incident_reason = (
+        req.incident_reason
+        or dossier.get("incident_reason")
+        or dossier.get("incident")
+        or existing_truck.get("incident_reason")
+        or existing_truck.get("incident")
+        or "Incident logistique critique"
+    )
+    driver_voice = (
+        req.driver_voice_transcript
+        or dossier.get("driver_voice_transcript")
+        or existing_truck.get("driver_voice_transcript")
+        or ""
+    )
+    warehouse_note = (
+        req.warehouse_text_note
+        or dossier.get("warehouse_text_note")
+        or existing_truck.get("warehouse_text_note")
+        or ""
+    )
+    priority = (
+        req.priority
+        if req.priority is not None
+        else int(dossier.get("priority") or existing_truck.get("priority") or 2)
+    )
+    delay_minutes = (
+        req.delay_minutes
+        if req.delay_minutes is not None
+        else int(
+            dossier.get("delay_minutes")
+            or dossier.get("delay")
+            or existing_truck.get("delay_minutes")
+            or existing_truck.get("delay")
+            or 0
+        )
+    )
+    cost_eur = (
+        req.cost_eur
+        if req.cost_eur is not None
+        else float(
+            dossier.get("cost_eur")
+            or dossier.get("cost")
+            or existing_truck.get("cost_eur")
+            or existing_truck.get("cost")
+            or 0.0
+        )
+    )
+    license_plate = (
+        req.license_plate
+        or dossier.get("license_plate")
+        or existing_truck.get("license_plate")
+        or "XX-000-XX"
+    )
+    driver_token = (
+        req.driver_token
+        or dossier.get("driver_token")
+        or existing_truck.get("driver_token")
+        or "DRV-TOKEN"
+    )
+    alert_timestamp = (
+        req.alert_timestamp
+        or dossier.get("alert_timestamp")
+        or dossier.get("timestamp")
+        or existing_truck.get("alert_timestamp")
+        or existing_truck.get("timestamp")
+        or now_iso
+    )
+    projected_eta = (
+        req.projected_eta
+        or dossier.get("projected_eta")
+        or existing_truck.get("projected_eta")
+        or ""
+    )
+
+    raw_summary = (
+        req.decision_summary
+        or dossier.get("decision_summary")
+        or dossier.get("decision")
+        or existing_truck.get("decision")
+        or existing_truck.get("arbitration_summary")
+        or ""
+    ).strip()
+
+    if not raw_summary or raw_summary.startswith("Dossier résolu manuellement"):
+        decision_summary = (
+            f"Retard de +{delay_minutes} min sur {axis} ({cargo_type}). "
+            f"Motif : {incident_reason}. Impact SLA estimé à {cost_eur:.0f} €."
+        )
+    else:
+        decision_summary = raw_summary
+
+    history_id = f"HIST-HITL-{uuid.uuid4().hex[:10]}"
+
+    if container is not None:
+        try:
+            history_doc = {
+                "id": history_id,
+                "type": "HISTORY_HITL",
+                "event_id": req.event_id,
+                "truck_id": truck_id,
+                "license_plate": license_plate,
+                "driver_token": driver_token,
+                "axis": axis,
+                "cargo_type": cargo_type,
+                "priority": priority,
+                "delay": delay_minutes,
+                "delay_minutes": delay_minutes,
+                "cost": cost_eur,
+                "cost_eur": cost_eur,
+                "choice": req.choice,
+                "incident_reason": incident_reason,
+                "driver_voice_transcript": driver_voice,
+                "warehouse_text_note": warehouse_note,
+                "decision_summary": decision_summary,
+                "decision": decision_summary,
+                "alert_timestamp": alert_timestamp,
+                "projected_eta": projected_eta,
+                "resolved_at": now_iso,
+                "timestamp": now_iso,
+            }
+            await asyncio.to_thread(container.upsert_item, history_doc)
+
+            if existing_truck:
+                existing_truck["requires_human"] = False
+                existing_truck["requires_hitl"] = False
+                existing_truck["hitl_resolved"] = True
+                existing_truck["status"] = "RESOLVED"
+                existing_truck["delay"] = 0
+                existing_truck["delay_minutes"] = 0
+                existing_truck["cost"] = 0.0
+                existing_truck["cost_eur"] = 0.0
+                existing_truck["decision"] = decision_summary
+                existing_truck["last_resolved_choice"] = req.choice
+                existing_truck["timestamp"] = now_iso
+                await asyncio.to_thread(container.upsert_item, existing_truck)
+        except Exception as err:  # noqa: BLE001
+            logger.error(f"❌ Erreur persistance HITL dans Cosmos DB : {err}")
 
     decision_label = "HUMAN_APPROVED" if req.choice == "approve" else "HUMAN_POSTPONED"
     operator_note = (
-        f"[VALIDATION EXPLOITANT : SURCOÛT {dossier.get('cost', 0)} € ACCEPTÉ] Quai réouvert."
+        f"[VALIDATION EXPLOITANT : SURCOÛT {cost_eur:.0f} € ACCEPTÉ] {decision_summary}"
         if req.choice == "approve"
-        else "[REPORT EXPLOITANT : 0 €] Tournée reportée au lendemain matin sans pénalité."
+        else f"[REPORT EXPLOITANT : 0 €] {decision_summary}"
     )
 
     await asyncio.to_thread(
         auditer_decision_agent,
-        truck_id=dossier.get("truck_id", "TRUCK"),
-        driver_name=dossier.get("driver_token", "DRV-TOKEN"),
-        delay_minutes=int(dossier.get("delay", 0)),
-        incident_reason=f"[P{dossier.get('priority', 1)}] {dossier.get('incident', 'Validation HITL')}",
+        truck_id=truck_id,
+        driver_name=driver_token,
+        delay_minutes=delay_minutes,
+        incident_reason=f"[P{priority}] {incident_reason}",
         prompt_tokens=0,
         completion_tokens=0,
         decision_agent=decision_label,
         justification=operator_note,
     )
-    return JSONResponse({"status": "ok", "decision_logged": decision_label})
+    return JSONResponse(
+        {
+            "status": "ok",
+            "history_id": history_id,
+            "truck_id": truck_id,
+            "decision_logged": decision_label,
+            "decision_summary": decision_summary,
+        }
+    )
+
+
+@router.post("/api/system/restart-pipeline")
+async def restart_full_pipeline():
+    actions_report: list[str] = []
+    now_iso = datetime.now(UTC).isoformat()
+
+    # 1. Réactivation de la gouvernance IA dans Cosmos DB
+    container = _get_cosmos_container()
+    if container is not None:
+        try:
+            await asyncio.to_thread(
+                container.upsert_item,
+                {
+                    "id": "SYSTEM_AI_CONFIG",
+                    "truck_id": "SYSTEM_AI_CONFIG",
+                    "enabled": True,
+                    "allowed_priorities": [1, 2, 3],
+                    "updated_at": now_iso,
+                },
+            )
+            actions_report.append("Gouvernance IA réactivée (P1, P2, P3)")
+        except Exception as exc:  # noqa: BLE001
+            actions_report.append(f"Config Cosmos DB : {exc}")
+
+    # 2. Redémarrage des workers Azure Container Apps ou des scripts locaux
+    sub_id = os.getenv("AZURE_SUBSCRIPTION_ID")
+    rg_name = os.getenv("AZURE_RESOURCE_GROUP", "rg-tourcontrole-prod")
+
+    if sub_id and (os.getenv("WEBSITE_SITE_NAME") or os.getenv("CONTAINER_APP_NAME")):
+        try:
+            credential = DefaultAzureCredential()
+            arm_token = await asyncio.to_thread(
+                lambda: credential.get_token(
+                    "https://management.azure.com/.default"
+                ).token
+            )
+            for worker in ("worker-simulateur", "worker-agent-ia"):
+                status_msg = await _restart_azure_container_app(
+                    arm_token, sub_id, rg_name, worker
+                )
+                actions_report.append(status_msg)
+        except Exception as exc:  # noqa: BLE001
+            actions_report.append(f"Redémarrage Azure ARM partiel : {exc}")
+    else:
+        env_vars = os.environ.copy()
+        env_vars["CLOUD_HEADLESS_MODE"] = "true"
+        for script_name in ("fabric_agent_consumer.py", "fabric_realtime_simulator.py"):
+            old_proc = _local_workers.get(script_name)
+            if old_proc and old_proc.poll() is None:
+                old_proc.terminate()
+            if os.path.exists(script_name):
+                _local_workers[script_name] = subprocess.Popen(  # noqa: S603
+                    [sys.executable, script_name], env=env_vars
+                )
+                actions_report.append(f"Script local relancé : {script_name}")
+
+    # 3. Injection immédiate d'une salve télémétrique dans Event Hubs
+    try:
+        sent_count = await asyncio.to_thread(_emit_bootstrap_telemetry_burst)
+        if sent_count > 0:
+            actions_report.append(
+                f"{sent_count} trames de démarrage injectées dans Event Hubs"
+            )
+    except Exception as exc:  # noqa: BLE001
+        actions_report.append(f"Event Hubs : {exc}")
+
+    return JSONResponse(
+        {
+            "status": "success",
+            "message": "Pipeline complet relancé.",
+            "details": actions_report,
+        }
+    )
 
 
 @router.post("/api/simulate/custom-truck")

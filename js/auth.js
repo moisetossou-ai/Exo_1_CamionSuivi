@@ -2,8 +2,8 @@
 import { state } from './state.js';
 import { showNotification, formatRoleLabel } from './utils.js';
 
-// Helper pour récupérer le bon jeton d'API (ID Token valide pour notre backend)
-async function getAuthToken() {
+// Helper pour récupérer le bon jeton d'API (Access Token valide pour notre backend)
+export async function getAuthToken() {
     if (!state.msalInstance || !state.currentUser) return null;
     try {
         const clientId = state.msalInstance.config.auth.clientId;
@@ -267,7 +267,7 @@ export function applyRoleRestrictions() {
 
   const wsBlock = document.getElementById('websocket-admin-block');
   if (wsBlock) {
-      wsBlock.style.display = isSuperAdmin ? "block" : "none";
+      wsBlock.style.display = isSuperAdmin ? "flex" : "none";
   }
 }
 
