@@ -365,14 +365,10 @@ def _extract_summary_and_tokens(response: Any) -> tuple[str, int, int]:
     resp_meta = getattr(response, "response_metadata", {}).get("token_usage", {})
 
     p_tokens = int(
-        usage_meta.get("input_tokens")
-        or resp_meta.get("prompt_tokens")
-        or 0
+        usage_meta.get("input_tokens") or resp_meta.get("prompt_tokens") or 0
     )
     c_tokens = int(
-        usage_meta.get("output_tokens")
-        or resp_meta.get("completion_tokens")
-        or 0
+        usage_meta.get("output_tokens") or resp_meta.get("completion_tokens") or 0
     )
     return summary_text, p_tokens, c_tokens
 
@@ -463,9 +459,15 @@ Format de réponse JSON strict :
                         last_err = None
                         if llm_span is not None:
                             llm_span.set_attribute("gen_ai.response.model", used_model)
-                            llm_span.set_attribute("gen_ai.usage.input_tokens", p_tokens)
-                            llm_span.set_attribute("gen_ai.usage.output_tokens", c_tokens)
-                            llm_span.set_attribute("gen_ai.completion.0.role", "assistant")
+                            llm_span.set_attribute(
+                                "gen_ai.usage.input_tokens", p_tokens
+                            )
+                            llm_span.set_attribute(
+                                "gen_ai.usage.output_tokens", c_tokens
+                            )
+                            llm_span.set_attribute(
+                                "gen_ai.completion.0.role", "assistant"
+                            )
                             llm_span.set_attribute(
                                 "gen_ai.completion.0.content", summary_text[:2000]
                             )

@@ -20,9 +20,7 @@ EVENTSTREAM_NAME = os.getenv("FABRIC_EVENTSTREAM_NAME") or os.getenv(
 )
 
 # Paramètres FinOps & cadence configurables via variables d'environnement
-SIMULATOR_INTERVAL_SECONDS = max(
-    5, int(os.getenv("SIMULATOR_INTERVAL_SECONDS", "30"))
-)
+SIMULATOR_INTERVAL_SECONDS = max(5, int(os.getenv("SIMULATOR_INTERVAL_SECONDS", "30")))
 INCIDENT_RATE = min(1.0, max(0.0, float(os.getenv("INCIDENT_RATE", "0.12"))))
 
 CORRIDOR_COORDS = {

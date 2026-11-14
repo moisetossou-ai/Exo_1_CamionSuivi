@@ -169,6 +169,7 @@ async def run_single_inference(
 
     try:
         from agent_graph import logistics_agent_graph
+
         return await logistics_agent_graph.ainvoke(payload)
     except Exception:  # noqa: BLE001
         return await run_single_inference(payload, use_mock=True)
@@ -190,17 +191,17 @@ def generate_github_markdown_report(report_data: dict[str, Any]) -> None:
     if not summary_file:
         return
 
-    success_pct = report_data['success_rate'] * 100
+    success_pct = report_data["success_rate"] * 100
     status_emoji = "✅" if success_pct >= 85 else "❌"
-    
+
     md = f"""### 📊 Rapport d'Évaluation LLMOps (Qualité de l'Agent)
-**Date d'exécution :** {report_data['timestamp']}
-**Mode :** `{report_data['execution_mode']}` | **Modèle :** `{report_data['model']}`
+**Date d'exécution :** {report_data["timestamp"]}
+**Mode :** `{report_data["execution_mode"]}` | **Modèle :** `{report_data["model"]}`
 
 #### 🎯 Résumé des Performances
 | Métrique | Valeur |
 | :--- | :---: |
-| **Scénarios Validés** | **{report_data['passed']}/{report_data['total_tests']}** |
+| **Scénarios Validés** | **{report_data["passed"]}/{report_data["total_tests"]}** |
 | **Taux de Succès Global** | **{success_pct:.1f}%** {status_emoji} |
 
 #### 🧪 Détail du Golden Dataset (Logistique & Transports)
@@ -209,11 +210,11 @@ def generate_github_markdown_report(report_data: dict[str, Any]) -> None:
 """
     for res in report_data["results"]:
         icon = "🟢" if res["status"] == "PASSED" else "🔴"
-        hitl_status = "Requise" if res['metrics']['hitl_actual'] else "Non Requise"
+        hitl_status = "Requise" if res["metrics"]["hitl_actual"] else "Non Requise"
         md += f"| **{res['test_id']}** | {res['description']} | {icon} {res['status']} | `{res['metrics']['decision']}` | {hitl_status} |\n"
-        
+
     md += "\n> **Audit Zero-Trust :** L'agent identifie correctement les requêtes logistiques selon les règles d'arbitrage. Les résultats ci-dessus conditionnent l'autorisation de déploiement en production."
-    
+
     with open(summary_file, "a", encoding="utf-8") as f:
         f.write(md)
 
@@ -271,19 +272,21 @@ async def run_benchmark_tests(use_mock: bool, passes: int) -> float:
         if test_success:
             passed_count += 1
 
-        results.append({
-            "test_id": test_id,
-            "description": test["description"],
-            "status": "PASSED" if test_success else "FAILED",
-            "evaluated_at": datetime.now(UTC).isoformat(),
-            "metrics": {
-                "hitl_expected": test["expected"]["requires_hitl"],
-                "hitl_actual": actual_hitl,
-                "effective_cost": actual_cost,
-                "decision": actual_decision,
-                "pass_rate": pass_rate,
-            },
-        })
+        results.append(
+            {
+                "test_id": test_id,
+                "description": test["description"],
+                "status": "PASSED" if test_success else "FAILED",
+                "evaluated_at": datetime.now(UTC).isoformat(),
+                "metrics": {
+                    "hitl_expected": test["expected"]["requires_hitl"],
+                    "hitl_actual": actual_hitl,
+                    "effective_cost": actual_cost,
+                    "decision": actual_decision,
+                    "pass_rate": pass_rate,
+                },
+            }
+        )
 
     success_rate = passed_count / len(TEST_BENCHMARKS)
 
@@ -300,7 +303,7 @@ async def run_benchmark_tests(use_mock: bool, passes: int) -> float:
     }
 
     await asyncio.to_thread(save_report_sync, report_file, report_data)
-    
+
     # APPEL DE LA NOUVELLE FONCTION POUR GITHUB
     generate_github_markdown_report(report_data)
 
@@ -331,6 +334,7 @@ def main() -> None:
     else:
         print(f"\n✅ SUCCÈS : Score ({score:.2f}) respecte le seuil.")
         sys.exit(0)
+
 
 if __name__ == "__main__":
     main()

@@ -27,9 +27,7 @@ EVENTHUB_NAME = os.getenv("FABRIC_CONSUMER_EVENTHUB_NAME") or os.getenv(
 )
 CONSUMER_GROUP = os.getenv("FABRIC_CONSUMER_GROUP", "$Default")
 BLOB_CONN_STR = os.getenv("AZURE_STORAGE_CONNECTION_STRING")
-BLOB_CONTAINER = os.getenv(
-    "AZURE_STORAGE_CHECKPOINT_CONTAINER", "eventhub-checkpoints"
-)
+BLOB_CONTAINER = os.getenv("AZURE_STORAGE_CHECKPOINT_CONTAINER", "eventhub-checkpoints")
 
 # Initialisation défensive du tracer OpenTelemetry pour englober les simulations Web
 _listener_tracer = None
@@ -56,31 +54,21 @@ async def run_multi_agent_arbitration(data: dict[str, Any]) -> dict[str, Any]:
         data.get("license_plate") or data.get("LicensePlate") or "XX-000-XX"
     )
     voice_transcript = str(
-        data.get("driver_voice_transcript")
-        or data.get("DriverVoiceTranscript")
-        or ""
+        data.get("driver_voice_transcript") or data.get("DriverVoiceTranscript") or ""
     )
     warehouse_note = str(
         data.get("warehouse_text_note") or data.get("WarehouseTextNote") or ""
     )
     priority = int(data.get("priority") or data.get("Priority") or 1)
     delay_minutes = int(data.get("delay_minutes") or data.get("DelayMinutes") or 0)
-    current_axis = str(
-        data.get("axis") or data.get("CurrentAxis") or "Axe standard"
-    )
+    current_axis = str(data.get("axis") or data.get("CurrentAxis") or "Axe standard")
     incident_reason = str(
-        data.get("incident_reason")
-        or data.get("IncidentReason")
-        or "Trafic nominal"
+        data.get("incident_reason") or data.get("IncidentReason") or "Trafic nominal"
     )
     cargo = str(
-        data.get("cargo_type")
-        or data.get("CargoType")
-        or "Marchandise standard"
+        data.get("cargo_type") or data.get("CargoType") or "Marchandise standard"
     )
-    token = str(
-        data.get("driver_token") or data.get("DriverToken") or "DRV-UNKNOWN"
-    )
+    token = str(data.get("driver_token") or data.get("DriverToken") or "DRV-UNKNOWN")
 
     initial_state = {
         "truck_id": truck_id,
@@ -88,9 +76,7 @@ async def run_multi_agent_arbitration(data: dict[str, Any]) -> dict[str, Any]:
         "driver_token": token,
         "delay_minutes": delay_minutes,
         "current_axis": current_axis,
-        "warehouse_id": data.get("warehouse_id")
-        or data.get("WarehouseId")
-        or "WH-LIL",
+        "warehouse_id": data.get("warehouse_id") or data.get("WarehouseId") or "WH-LIL",
         "incident_reason": incident_reason,
         "priority": priority,
         "cargo_type": cargo,
@@ -134,9 +120,7 @@ async def run_multi_agent_arbitration(data: dict[str, Any]) -> dict[str, Any]:
             p_tok = int(final_state.get("prompt_tokens", 0))
             c_tok = int(final_state.get("completion_tokens", 0))
             t_tok = int(final_state.get("total_tokens") or (p_tok + c_tok))
-            model_used = str(
-                final_state.get("model_name") or "Filtre local (0 token)"
-            )
+            model_used = str(final_state.get("model_name") or "Filtre local (0 token)")
 
             if span is not None:
                 span.set_attribute("logistics.requires_hitl", requires_hitl)
@@ -202,9 +186,7 @@ def get_fabric_listener_task(manager):
         delay = int(data.get("delay_minutes") or data.get("DelayMinutes") or 0)
         truck_id = str(data.get("truck_id") or data.get("TruckId") or "INCONNU")
         license_plate = str(
-            data.get("license_plate")
-            or data.get("LicensePlate")
-            or "XX-000-XX"
+            data.get("license_plate") or data.get("LicensePlate") or "XX-000-XX"
         )
         driver_token = str(
             data.get("driver_token") or data.get("DriverToken") or "DRV-INDET"
@@ -217,29 +199,19 @@ def get_fabric_listener_task(manager):
         )
         priority = int(data.get("priority") or data.get("Priority") or 1)
         cargo = str(
-            data.get("cargo_type")
-            or data.get("CargoType")
-            or "Marchandise standard"
+            data.get("cargo_type") or data.get("CargoType") or "Marchandise standard"
         )
         latitude = float(data.get("latitude") or data.get("Latitude") or 46.6033)
-        longitude = float(
-            data.get("longitude") or data.get("Longitude") or 1.8883
-        )
-        eta_initial = str(
-            data.get("initial_eta") or data.get("InitialEta") or "--:--"
-        )
-        delayed_eta = str(
-            data.get("delayed_eta") or data.get("DelayedEta") or "--:--"
-        )
+        longitude = float(data.get("longitude") or data.get("Longitude") or 1.8883)
+        eta_initial = str(data.get("initial_eta") or data.get("InitialEta") or "--:--")
+        delayed_eta = str(data.get("delayed_eta") or data.get("DelayedEta") or "--:--")
         voice_transcript = str(
             data.get("driver_voice_transcript")
             or data.get("DriverVoiceTranscript")
             or ""
         )
         warehouse_note = str(
-            data.get("warehouse_text_note")
-            or data.get("WarehouseTextNote")
-            or ""
+            data.get("warehouse_text_note") or data.get("WarehouseTextNote") or ""
         )
 
         event_id = f"EVT-{truck_id}-P{pid}-{seq_num}"
@@ -393,10 +365,8 @@ def get_fabric_listener_task(manager):
                             BlobCheckpointStore,
                         )
 
-                        checkpoint_store = (
-                            BlobCheckpointStore.from_connection_string(
-                                BLOB_CONN_STR, BLOB_CONTAINER
-                            )
+                        checkpoint_store = BlobCheckpointStore.from_connection_string(
+                            BLOB_CONN_STR, BLOB_CONTAINER
                         )
                         logger.info("✅ Checkpoint Store (Blob) configuré.")
                     except Exception as store_err:  # noqa: BLE001
@@ -422,9 +392,7 @@ def get_fabric_listener_task(manager):
                         props = await client.get_partition_properties(p)
                         last_seq = props["last_enqueued_sequence_number"]
                         is_empty = props["is_empty"]
-                        saved_seq = await asyncio.to_thread(
-                            get_partition_checkpoint, p
-                        )
+                        saved_seq = await asyncio.to_thread(get_partition_checkpoint, p)
 
                         if saved_seq is not None and saved_seq >= 0:
                             start_pos = saved_seq

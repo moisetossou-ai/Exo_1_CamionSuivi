@@ -4,7 +4,7 @@ import sys
 import pytest
 
 # Ajoute le dossier racine au chemin Python pour pouvoir importer l'agent
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 
 from agent_graph import LogisticsState, supervisor_node
 
@@ -42,9 +42,13 @@ async def test_sla_priority_3_critical_delay():
 
     result = await supervisor_node(state)
     expected_cost = (40 * 15.0) + 500.0  # 1100.0 €
-    
-    assert result["effective_cost_eur"] == expected_cost, f"Erreur de calcul P3. Attendu: {expected_cost}"
-    assert result["requires_hitl"] is True, "Un coût de 1100€ doit déclencher le HITL (>300€)"
+
+    assert result["effective_cost_eur"] == expected_cost, (
+        f"Erreur de calcul P3. Attendu: {expected_cost}"
+    )
+    assert result["requires_hitl"] is True, (
+        "Un coût de 1100€ doit déclencher le HITL (>300€)"
+    )
 
 
 @pytest.mark.asyncio
@@ -56,7 +60,7 @@ async def test_sla_priority_1_nominal():
         "current_axis": "A1",
         "warehouse_id": "WH-TEST",
         "priority": 1,
-        "delay_minutes": 45, 
+        "delay_minutes": 45,
         "incident_reason": "Bouchon classique",
         "cargo_type": "Fret",
         "driver_voice_transcript": "",
@@ -78,5 +82,7 @@ async def test_sla_priority_1_nominal():
         del os.environ["AZURE_OPENAI_API_KEY"]
 
     result = await supervisor_node(state)
-    assert result["effective_cost_eur"] == 0.0, "Le coût doit être de 0€ car < 120min de retard"
+    assert result["effective_cost_eur"] == 0.0, (
+        "Le coût doit être de 0€ car < 120min de retard"
+    )
     assert result["requires_hitl"] is False

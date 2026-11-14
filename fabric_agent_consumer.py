@@ -311,9 +311,7 @@ def should_trigger_llm(event_data: dict[str, Any]) -> tuple[bool, str, int]:
 
 async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, Any]:
     """Exécute le graphe LangGraph complet (avec KQL, RSE et Tracing Foundry) de manière asynchrone."""
-    truck_id = str(
-        event_data.get("TruckId") or event_data.get("truck_id") or "INCONNU"
-    )
+    truck_id = str(event_data.get("TruckId") or event_data.get("truck_id") or "INCONNU")
     delay_minutes = int(
         event_data.get("DelayMinutes") or event_data.get("delay_minutes") or 0
     )
@@ -447,7 +445,9 @@ async def on_event(partition_context, event):
                     f"   => Décision IA : {label} (Coût: {ai_res['cost']}€ | ETA: {ai_res.get('projected_eta')} | Tokens: {tot_tok})"
                 )
             except Exception as e:  # noqa: BLE001
-                print(f"❌ Erreur lors de l'appel Agentique (Fallback HITL activé) : {e}")
+                print(
+                    f"❌ Erreur lors de l'appel Agentique (Fallback HITL activé) : {e}"
+                )
                 fallback_hitl = priority >= 3 or delay >= 45 or is_sim
                 ai_res = {
                     "requires_human": fallback_hitl,
@@ -593,9 +593,7 @@ async def on_event(partition_context, event):
             root_span.set_attribute(
                 "finops.mode", "llm-langgraph" if ai_res else "0-token-rules"
             )
-            root_span.set_attribute(
-                "gen_ai.request.model", str(document["model_name"])
-            )
+            root_span.set_attribute("gen_ai.request.model", str(document["model_name"]))
             root_span.set_attribute(
                 "gen_ai.response.model", str(document["model_name"])
             )

@@ -106,6 +106,7 @@ def init_llm():
             api_version=api_version,
         )
 
+
 llm = init_llm()
 llm_with_tools = llm.bind_tools(tools)
 

@@ -157,10 +157,10 @@ def logistics_agent(state: AgentState):
     """Agent 1 : Analyse la situation logistique et utilise l'outil GPS."""
     if not state.get("messages"):
         prompt = f"""Tu es l'Expert Logistique de la Tour de Contrôle.
-        Incident : {state['incident_reason']} (Retard annoncé : {state['delay_minutes']} min).
-        Camion : {state['truck_id']} ({state['driver_name']})
-        Localisation actuelle : {state['current_axis']}. Destination : {state['warehouse_id']}.
-        Note vocale chauffeur : {state['driver_voice_transcript']}
+        Incident : {state["incident_reason"]} (Retard annoncé : {state["delay_minutes"]} min).
+        Camion : {state["truck_id"]} ({state["driver_name"]})
+        Localisation actuelle : {state["current_axis"]}. Destination : {state["warehouse_id"]}.
+        Note vocale chauffeur : {state["driver_voice_transcript"]}
         
         1. Utilise l'outil 'calculer_itineraire_camion' pour vérifier la distance réelle.
         2. Fais un résumé strict de la situation opérationnelle en une phrase."""
@@ -189,7 +189,7 @@ def logistics_agent(state: AgentState):
 def rse_agent(state: AgentState):
     """Agent 3 : Contrôle de la Réglementation Sociale Européenne (Temps de Repos)."""
     prompt = f"""Tu es l'Expert RSE (Réglementation Sociale Européenne).
-    Le chauffeur {state['driver_name']} subit un retard imprévu de {state['delay_minutes']} minutes.
+    Le chauffeur {state["driver_name"]} subit un retard imprévu de {state["delay_minutes"]} minutes.
     
     Analyse brièvement l'impact de ce retard sur son temps de conduite légal et sa nécessité de prendre une pause obligatoire.
     Réponds en une seule phrase claire décrivant le risque RSE."""
@@ -217,9 +217,9 @@ def financial_supervisor(state: AgentState):
     warehouse_note = state.get("warehouse_text_note", "Aucune consigne.")
 
     prompt = f"""Tu es l'Agent Superviseur Financier.
-    Le retard déclaré est de {state['delay_minutes']} minutes pour une livraison de priorité P{state.get('priority', 3)}.
+    Le retard déclaré est de {state["delay_minutes"]} minutes pour une livraison de priorité P{state.get("priority", 3)}.
     
-    Le moteur de règles SLA a calculé une pénalité contractuelle EXACTE de {penalty} € pour le dépôt {state['warehouse_id']}.
+    Le moteur de règles SLA a calculé une pénalité contractuelle EXACTE de {penalty} € pour le dépôt {state["warehouse_id"]}.
     Information en direct du quai : "{warehouse_note}"
     
     Rapport Logistique : "{log_analysis}"
@@ -346,15 +346,14 @@ def run_arbitration(data: dict[str, Any] | None = None) -> dict[str, Any]:
     priority = int(data.get("priority") or data.get("Priority") or 3)
     current_axis = data.get("axis") or data.get("CurrentAxis", "Axe standard")
     warehouse_id = data.get("warehouse_id") or data.get("WarehouseId", "WH-LIL")
-    incident_reason = (
-        data.get("incident_reason") or data.get("IncidentReason", "Trafic nominal")
+    incident_reason = data.get("incident_reason") or data.get(
+        "IncidentReason", "Trafic nominal"
     )
-    voice_transcript = (
-        data.get("driver_voice_transcript")
-        or data.get("DriverVoiceTranscript", "")
+    voice_transcript = data.get("driver_voice_transcript") or data.get(
+        "DriverVoiceTranscript", ""
     )
-    warehouse_note = (
-        data.get("warehouse_text_note") or data.get("WarehouseTextNote", "")
+    warehouse_note = data.get("warehouse_text_note") or data.get(
+        "WarehouseTextNote", ""
     )
     gps_coords = data.get("current_gps_coords", "0,0")
 
