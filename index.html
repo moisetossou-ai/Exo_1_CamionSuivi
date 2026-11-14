@@ -920,6 +920,9 @@
                 <i class="fa-solid fa-diagram-project text-cyan-600"></i> Architecture &amp; Flux Live
                 <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
               </button>
+              <button type="button" id="btn-rules-tab-agents" class="px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer flex items-center gap-1.5">
+                <i class="fa-solid fa-sitemap text-purple-600"></i> Topologie Multi-Agents
+              </button>
             </div>
 
             <button id="btn-save-rules" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-xs transition shadow-sm cursor-pointer flex items-center justify-center gap-2 shrink-0">
@@ -1330,6 +1333,169 @@
                 <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">PROTOCOLE</span><strong>AMQP / Event Hubs TLS</strong></div>
                 <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">LATENCE CIBLE</span><strong>&lt; 150 ms (0-Token) / ~1.8 s (LLM)</strong></div>
                 <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">RÉSILIENCE</span><strong>Fallback HITL &amp; Anti-écrasement</strong></div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- SOUS-ONGLET C : TOPOLOGIE MULTI-AGENTS LANGGRAPH ANIMÉE -->
+        <div id="rules-subview-agents" class="space-y-5 hidden">
+
+          <!-- Barre de contrôle des scénarios multi-agents -->
+          <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-xl bg-purple-50 border border-purple-200 text-purple-700 flex items-center justify-center text-lg shrink-0">
+                <i class="fa-solid fa-sitemap"></i>
+              </div>
+              <div>
+                <h3 class="text-sm font-black text-slate-900">Graphe d'États Multi-Agents (LangGraph StateGraph &bull; TourDeControle-Supervisor)</h3>
+                <p class="text-xs text-slate-500">Visualisez la collaboration séquentielle et conditionnelle entre le Superviseur et ses 4 agents spécialisés.</p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 text-xs shrink-0">
+              <button type="button" id="btn-ma-sim-auto" class="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold transition cursor-pointer flex items-center gap-1.5">
+                <i class="fa-solid fa-check-circle text-emerald-600"></i> Résolution Auto (P2)
+              </button>
+              <button type="button" id="btn-ma-sim-rse" class="px-3 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-200 font-bold transition cursor-pointer flex items-center gap-1.5">
+                <i class="fa-solid fa-clock-rotate-left text-purple-600"></i> Alerte RSE (Coupure 45m)
+              </button>
+              <button type="button" id="btn-ma-sim-hitl" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-900 border border-rose-200 font-bold transition cursor-pointer flex items-center gap-1.5">
+                <i class="fa-solid fa-user-shield text-rose-600"></i> Urgence Frigo P3 + HITL
+              </button>
+            </div>
+          </div>
+
+          <!-- Bandeau d'état d'exécution du graphe -->
+          <div class="p-3.5 rounded-xl bg-slate-900 text-slate-100 border border-slate-700 flex items-center justify-between gap-4 text-xs font-mono">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full bg-purple-400 animate-ping shrink-0"></span>
+              <span id="ma-step-text" class="truncate">Prêt : sélectionnez un scénario ci-dessus pour tracer l'exécution du graphe LangGraph.</span>
+            </div>
+            <span id="ma-step-badge" class="px-2.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/40 shrink-0">STATEGRAPH IDLE</span>
+          </div>
+
+          <!-- Schéma Topologique : Superviseur Central + 4 Agents Spécialisés + Sortie -->
+          <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-6">
+
+            <!-- NIVEAU 1 : SUPERVISEUR LANGGRAPH -->
+            <div class="max-w-2xl mx-auto">
+              <div data-ma-node="supervisor" class="ma-node p-4 rounded-2xl bg-gradient-to-r from-indigo-50 via-purple-50 to-indigo-50 border-2 border-indigo-300 cursor-pointer transition-all duration-300 shadow-sm">
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-indigo-700 text-white">ORCHESTRATEUR CENTRAL (STATEGRAPH)</span>
+                  <span class="text-[10px] font-mono text-indigo-800 font-bold"><i class="fa-solid fa-microchip mr-1"></i>gpt-5-mini via APIM</span>
+                </div>
+                <div class="font-black text-slate-900 text-sm">TourDeControle-Supervisor (LangGraph)</div>
+                <p class="text-[11px] text-slate-600 mt-1">Maintient le dictionnaire partagé <code class="bg-white px-1 py-0.5 rounded border border-indigo-100 text-indigo-700">LogisticsAgentState</code>, route conditionnellement les nœuds et synthétise l'arbitrage final.</p>
+              </div>
+            </div>
+
+            <!-- CONNECTEURS SVG EN ÉTOILE (SUPERVISEUR -> 4 AGENTS) -->
+            <div class="hidden lg:block w-full h-14 -my-2">
+              <svg class="w-full h-full" viewBox="0 0 1000 60" preserveAspectRatio="none">
+                <line x1="500" y1="0" x2="500" y2="25" stroke="#6366f1" stroke-width="3" class="arch-flow-line" />
+                <line x1="125" y1="25" x2="875" y2="25" stroke="#6366f1" stroke-width="2.5" class="arch-flow-line" />
+                <line x1="125" y1="25" x2="125" y2="56" stroke="#0891b2" stroke-width="2.5" class="arch-flow-line" />
+                <line x1="375" y1="25" x2="375" y2="56" stroke="#7c3aed" stroke-width="2.5" class="arch-flow-line" />
+                <line x1="625" y1="25" x2="625" y2="56" stroke="#059669" stroke-width="2.5" class="arch-flow-line" />
+                <line x1="875" y1="25" x2="875" y2="56" stroke="#d97706" stroke-width="2.5" class="arch-flow-line" />
+                <circle r="4" fill="#0891b2"><animateMotion dur="1.6s" repeatCount="indefinite" path="M 500,0 L 500,25 L 125,25 L 125,56" /></circle>
+                <circle r="4" fill="#7c3aed"><animateMotion dur="1.6s" begin="0.3s" repeatCount="indefinite" path="M 500,0 L 500,25 L 375,25 L 375,56" /></circle>
+                <circle r="4" fill="#059669"><animateMotion dur="1.6s" begin="0.6s" repeatCount="indefinite" path="M 500,0 L 500,25 L 625,25 L 625,56" /></circle>
+                <circle r="4" fill="#d97706"><animateMotion dur="1.6s" begin="0.9s" repeatCount="indefinite" path="M 500,0 L 500,25 L 875,25 L 875,56" /></circle>
+              </svg>
+            </div>
+
+            <!-- NIVEAU 2 : LES 4 AGENTS SPÉCIALISÉS -->
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+
+              <!-- AGENT 1 : RGPD -->
+              <div data-ma-node="agent_rgpd" class="ma-node p-4 rounded-2xl bg-cyan-50/70 border-2 border-cyan-200 cursor-pointer transition-all duration-300 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-cyan-700 text-white">NŒUD 1 &bull; RGPD</span>
+                  <i class="fa-solid fa-user-secret text-cyan-700"></i>
+                </div>
+                <div class="font-black text-slate-900 text-xs">Agent Garde-Fou PII</div>
+                <p class="text-[11px] text-slate-600 leading-snug">Vérifie l'anonymisation (<code class="text-cyan-800">DriverToken</code>) et purge toute donnée nominative avant inférence.</p>
+                <div class="pt-1.5 border-t border-cyan-200/70 text-[10px] font-mono text-cyan-900 font-bold flex justify-between">
+                  <span>Outil :</span><span>privacy_guard()</span>
+                </div>
+              </div>
+
+              <!-- AGENT 2 : RSE KQL -->
+              <div data-ma-node="agent_rse" class="ma-node p-4 rounded-2xl bg-purple-50/70 border-2 border-purple-200 cursor-pointer transition-all duration-300 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-purple-700 text-white">NŒUD 2 &bull; RSE</span>
+                  <i class="fa-solid fa-stopwatch-20 text-purple-700"></i>
+                </div>
+                <div class="font-black text-slate-900 text-xs">Agent Conformité RSE</div>
+                <p class="text-[11px] text-slate-600 leading-snug">Interroge Fabric Eventhouse (<code class="text-purple-800">CheckDriverRSE</code>) et impose +45 min si quota atteint.</p>
+                <div class="pt-1.5 border-t border-purple-200/70 text-[10px] font-mono text-purple-900 font-bold flex justify-between">
+                  <span>Outil :</span><span>KQL Eventhouse</span>
+                </div>
+              </div>
+
+              <!-- AGENT 3 : LOGISTIQUE & QUAI WMS -->
+              <div data-ma-node="agent_wms" class="ma-node p-4 rounded-2xl bg-emerald-50/70 border-2 border-emerald-200 cursor-pointer transition-all duration-300 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-700 text-white">NŒUD 3 &bull; WMS</span>
+                  <i class="fa-solid fa-warehouse text-emerald-700"></i>
+                </div>
+                <div class="font-black text-slate-900 text-xs">Agent Routage &amp; Quai</div>
+                <p class="text-[11px] text-slate-600 leading-snug">Analyse la radio STT, recalcule <code class="text-emerald-800">projected_eta</code> et réserve un quai de délestage.</p>
+                <div class="pt-1.5 border-t border-emerald-200/70 text-[10px] font-mono text-emerald-900 font-bold flex justify-between">
+                  <span>Outil :</span><span>wms_dock_router()</span>
+                </div>
+              </div>
+
+              <!-- AGENT 4 : FINOPS & ARBITRAGE SLA -->
+              <div data-ma-node="agent_finops" class="ma-node p-4 rounded-2xl bg-amber-50/80 border-2 border-amber-300 cursor-pointer transition-all duration-300 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-amber-600 text-white">NŒUD 4 &bull; SLA/HITL</span>
+                  <i class="fa-solid fa-scale-balanced text-amber-700"></i>
+                </div>
+                <div class="font-black text-slate-900 text-xs">Agent Arbitre FinOps</div>
+                <p class="text-[11px] text-slate-600 leading-snug">Chiffre les pénalités SLA et déclenche l'escalade humaine si <code class="text-rose-700">cost &gt; seuil HITL</code>.</p>
+                <div class="pt-1.5 border-t border-amber-200/70 text-[10px] font-mono text-amber-900 font-bold flex justify-between">
+                  <span>Sortie :</span><span>AUTO vs HITL</span>
+                </div>
+              </div>
+
+            </div>
+
+            <!-- NIVEAU 3 : INSPECTEUR + ÉTAT AGENTSTATE EN DIRECT -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-3 border-t border-slate-100">
+              <!-- Inspecteur détaillé du nœud sélectionné -->
+              <div class="lg:col-span-7 p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+                  <span class="font-black text-slate-800 uppercase flex items-center gap-2">
+                    <i class="fa-solid fa-robot text-purple-600"></i>
+                    <span id="ma-insp-title">Inspecteur d'Agent — Cliquez sur un nœud</span>
+                  </span>
+                  <span id="ma-insp-file" class="mono text-[10px] px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-bold">agent_graph.py</span>
+                </div>
+                <p id="ma-insp-desc" class="text-slate-600 leading-relaxed">
+                  Sélectionnez le Superviseur ou l'un des 4 agents spécialisés pour inspecter ses entrées, ses outils Azure/Fabric et ses règles de décision.
+                </p>
+                <div id="ma-insp-specs" class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 font-mono text-[10px]">
+                  <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">PATTERN</span><strong>Supervisor + Workers</strong></div>
+                  <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">ÉTAT PARTAGÉ</span><strong>TypedDict AgentState</strong></div>
+                  <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">TRAÇABILITÉ</span><strong>Foundry OpenTelemetry</strong></div>
+                </div>
+              </div>
+
+              <!-- Aperçu live de l'objet AgentState pendant l'animation -->
+              <div class="lg:col-span-5 p-4 rounded-xl bg-slate-900 text-emerald-300 border border-slate-700 font-mono text-[11px] flex flex-col justify-between space-y-2">
+                <div class="flex items-center justify-between border-b border-slate-700 pb-1.5 text-[10px] text-slate-400">
+                  <span><i class="fa-solid fa-code mr-1 text-purple-400"></i>LogisticsAgentState (Live)</span>
+                  <span id="ma-state-badge" class="text-cyan-400">JSON</span>
+                </div>
+                <pre id="ma-state-json" class="overflow-x-auto custom-scroll text-[10px] leading-relaxed text-emerald-300">{
+  "truck_id": "TRUCK-01",
+  "priority": 3,
+  "status": "WAITING_SCENARIO"
+}</pre>
               </div>
             </div>
 

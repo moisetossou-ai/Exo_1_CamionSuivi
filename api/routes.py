@@ -279,12 +279,12 @@ async def _restart_azure_container_app(
         if patch_resp.status_code >= 400:
             return f"{app_name}: erreur scale ({patch_resp.status_code})"
 
-        get_resp = await client.get(f"{base_url}?api-version=2024-03-01", headers=headers)
+        get_resp = await client.get(
+            f"{base_url}?api-version=2024-03-01", headers=headers
+        )
         if get_resp.status_code == 200:
             rev_name = (
-                get_resp.json()
-                .get("properties", {})
-                .get("latestReadyRevisionName")
+                get_resp.json().get("properties", {}).get("latestReadyRevisionName")
             )
             if rev_name:
                 await client.post(
@@ -409,9 +409,7 @@ async def get_usage_history_endpoint():
                 req_hitl = (
                     True
                     if doc_type == "HISTORY_HITL"
-                    else bool(
-                        doc.get("requires_hitl") or doc.get("requires_human")
-                    )
+                    else bool(doc.get("requires_hitl") or doc.get("requires_human"))
                 )
 
                 consolidated.append(
@@ -713,9 +711,9 @@ async def restart_full_pipeline():
         try:
             credential = DefaultAzureCredential()
             arm_token = await asyncio.to_thread(
-                lambda: credential.get_token(
-                    "https://management.azure.com/.default"
-                ).token
+                lambda: (
+                    credential.get_token("https://management.azure.com/.default").token
+                )
             )
             for worker in ("worker-simulateur", "worker-agent-ia"):
                 status_msg = await _restart_azure_container_app(
@@ -753,10 +751,7 @@ async def simulate_custom_truck_endpoint(
     user: dict = Depends(verify_azure_token),  # noqa: B008
 ):
     operator_name = (
-        user.get("preferred_username")
-        or user.get("name")
-        or user.get("sub")
-        or "Admin"
+        user.get("preferred_username") or user.get("name") or user.get("sub") or "Admin"
     )
     print(f"🔒 Injection certifiée par : {operator_name} pour {req.truck_id}")
 
@@ -841,9 +836,7 @@ async def simulate_custom_truck_endpoint(
     t_tok = int(payload.get("total_tokens") or (p_tok + c_tok))
     model_used = str(payload.get("model_name") or default_model)
     eta_val = str(
-        payload.get("eta_calculated")
-        or payload.get("delayed_eta")
-        or req.delayed_eta
+        payload.get("eta_calculated") or payload.get("delayed_eta") or req.delayed_eta
     )
 
     payload["requires_hitl"] = requires_hitl_bool

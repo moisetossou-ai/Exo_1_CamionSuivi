@@ -2603,7 +2603,7 @@ function exportSelectedToCSV(mode) {
 }
 
 // ==========================================
-// 7. VUE ANIMÉE ARCHITECTURE & FLUX TEMPS RÉEL
+// 7. VUE ANIMÉE ARCHITECTURE & TOPOLOGIE MULTI-AGENTS
 // ==========================================
 const ARCH_NODE_DETAILS = {
   ingestion: {
@@ -2664,6 +2664,49 @@ const ARCH_NODE_DETAILS = {
   }
 };
 
+const MULTI_AGENT_NODE_DETAILS = {
+  supervisor: {
+    title: "Superviseur Central : TourDeControle-Supervisor",
+    file: "agent_graph.py :: build_logistics_graph()",
+    desc: "Compile le StateGraph LangGraph, initialise l'état partagé LogisticsAgentState et orchestre séquentiellement la vérification RGPD, le contrôle RSE, le routage WMS et l'arbitrage financier SLA.",
+    pattern: "LangGraph StateGraph",
+    tool: "Azure OpenAI gpt-5-mini (APIM)",
+    guardrail: "Fallback déterministe si timeout/429"
+  },
+  agent_rgpd: {
+    title: "Nœud 1 : Garde-Fou RGPD & Pseudonymisation",
+    file: "agent_graph.py :: node_privacy_guard()",
+    desc: "S'assure qu'aucun nom, téléphone ou plaque non autorisée ne transite vers le LLM externe. Seul le jeton pseudonymisé DriverToken (ex: DRV-901) est conservé dans le contexte.",
+    pattern: "Data Minimization (RGPD Art. 5)",
+    tool: "Regex & Token Validator",
+    guardrail: "Blocage PII avant appel modèle"
+  },
+  agent_rse: {
+    title: "Nœud 2 : Spécialiste Réglementation Sociale (RSE)",
+    file: "fabric_kql_service.py :: check_driver_rse()",
+    desc: "Interroge la fonction KQL CheckDriverRSE dans Microsoft Fabric Eventhouse pour connaître le temps de conduite continu restant. Ajoute automatiquement +45 min de coupure légale si le seuil de 4h30 est atteint.",
+    pattern: "Tool Calling KQL Temps Réel",
+    tool: "Azure Kusto Data SDK",
+    guardrail: "Majoration automatique ETA si infraction"
+  },
+  agent_wms: {
+    title: "Nœud 3 : Coordinateur Logistique & Quai WMS",
+    file: "agent_graph.py :: node_wms_routing()",
+    desc: "Croise le motif télémétrique, la transcription radio STT du chauffeur et les consignes du quai récepteur pour calculer l'heure d'arrivée projetée (projected_eta) et réaffecter un quai prioritaire.",
+    pattern: "Multimodal Context Fusion",
+    tool: "Calculateur ETA & Matrice Dépôts",
+    guardrail: "Priorisation dynamique des flux P3"
+  },
+  agent_finops: {
+    title: "Nœud 4 : Arbitre Financier SLA & Escalade HITL",
+    file: "agent_graph.py :: node_sla_arbitration()",
+    desc: "Applique la matrice SLA (franchise en minutes, pénalité/min, forfait de réacheminement). Si le coût dépasse le seuil HITL configuré (300 €) ou sur alerte critique P3, bascule le dossier en PENDING_HITL.",
+    pattern: "Human-in-the-Loop (4-Yeux)",
+    tool: "SLA Rules Engine + Cosmos DB",
+    guardrail: "Verrouillage tant que non validé"
+  }
+};
+
 function updateArchitectureLiveMetrics() {
   const rateEl = document.getElementById('arch-live-rate');
   const mainRateEl = document.getElementById('events-per-minute');
@@ -2684,25 +2727,34 @@ function updateArchitectureLiveMetrics() {
 function initArchitectureFlowView() {
   const btnSla = document.getElementById('btn-rules-tab-sla');
   const btnArch = document.getElementById('btn-rules-tab-arch');
+  const btnAgents = document.getElementById('btn-rules-tab-agents');
   const viewSla = document.getElementById('rules-subview-sla');
   const viewArch = document.getElementById('rules-subview-arch');
+  const viewAgents = document.getElementById('rules-subview-agents');
 
-  if (btnSla && btnArch && viewSla && viewArch) {
-    btnSla.addEventListener('click', () => {
+  const activeTabClass = "px-3.5 py-1.5 rounded-lg bg-white text-indigo-700 shadow-sm transition cursor-pointer flex items-center gap-1.5";
+  const inactiveTabClass = "px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer flex items-center gap-1.5";
+
+  const switchRulesSubtab = (target) => {
+    [viewSla, viewArch, viewAgents].forEach(v => v?.classList.add('hidden'));
+    [btnSla, btnArch, btnAgents].forEach(b => { if (b) b.className = inactiveTabClass; });
+
+    if (target === 'sla' && viewSla && btnSla) {
       viewSla.classList.remove('hidden');
-      viewArch.classList.add('hidden');
-      btnSla.className = "px-3.5 py-1.5 rounded-lg bg-white text-indigo-700 shadow-sm transition cursor-pointer flex items-center gap-1.5";
-      btnArch.className = "px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer flex items-center gap-1.5";
-    });
-
-    btnArch.addEventListener('click', () => {
+      btnSla.className = activeTabClass;
+    } else if (target === 'arch' && viewArch && btnArch) {
       viewArch.classList.remove('hidden');
-      viewSla.classList.add('hidden');
       btnArch.className = "px-3.5 py-1.5 rounded-lg bg-white text-cyan-700 shadow-sm transition cursor-pointer flex items-center gap-1.5";
-      btnSla.className = "px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer flex items-center gap-1.5";
       updateArchitectureLiveMetrics();
-    });
-  }
+    } else if (target === 'agents' && viewAgents && btnAgents) {
+      viewAgents.classList.remove('hidden');
+      btnAgents.className = "px-3.5 py-1.5 rounded-lg bg-white text-purple-700 shadow-sm transition cursor-pointer flex items-center gap-1.5";
+    }
+  };
+
+  btnSla?.addEventListener('click', () => switchRulesSubtab('sla'));
+  btnArch?.addEventListener('click', () => switchRulesSubtab('arch'));
+  btnAgents?.addEventListener('click', () => switchRulesSubtab('agents'));
 
   document.querySelectorAll('[data-arch-node]').forEach(card => {
     card.addEventListener('click', () => {
@@ -2725,6 +2777,30 @@ function initArchitectureFlowView() {
           <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">PROTOCOLE</span><strong>${info.proto}</strong></div>
           <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">PERFORMANCE</span><strong>${info.latency}</strong></div>
           <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">RÉSILIENCE</span><strong>${info.resilience}</strong></div>
+        `;
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-ma-node]').forEach(card => {
+    card.addEventListener('click', () => {
+      document.querySelectorAll('[data-ma-node]').forEach(c => c.classList.remove('arch-node-active'));
+      card.classList.add('arch-node-active');
+      const info = MULTI_AGENT_NODE_DETAILS[card.dataset.maNode];
+      if (!info) return;
+
+      const tEl = document.getElementById('ma-insp-title');
+      const fEl = document.getElementById('ma-insp-file');
+      const dEl = document.getElementById('ma-insp-desc');
+      const sEl = document.getElementById('ma-insp-specs');
+      if (tEl) tEl.innerText = info.title;
+      if (fEl) fEl.innerText = info.file;
+      if (dEl) dEl.innerText = info.desc;
+      if (sEl) {
+        sEl.innerHTML = `
+          <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">PATTERN</span><strong>${info.pattern}</strong></div>
+          <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">OUTIL / SDK</span><strong>${info.tool}</strong></div>
+          <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">GARDE-FOU</span><strong>${info.guardrail}</strong></div>
         `;
       }
     });
@@ -2792,5 +2868,108 @@ function initArchitectureFlowView() {
     if (bannerBadge) bannerBadge.innerText = "LIVE TELEMETRY";
     if (bannerText) bannerText.innerText = "Flux temps réel actif : ingestion Eventstream -> filtrage FinOps -> persistance Cosmos DB.";
     updateArchitectureLiveMetrics();
+  });
+
+  let maTimer = null;
+  const runMultiAgentAnimation = (steps, badgeLabel) => {
+    if (maTimer) clearInterval(maTimer);
+    const stepText = document.getElementById('ma-step-text');
+    const stepBadge = document.getElementById('ma-step-badge');
+    const statePre = document.getElementById('ma-state-json');
+    if (stepBadge) stepBadge.innerText = badgeLabel;
+
+    let idx = 0;
+    const tick = () => {
+      document.querySelectorAll('[data-ma-node]').forEach(c => c.classList.remove('arch-node-active'));
+      const cur = steps[idx];
+      if (!cur) {
+        clearInterval(maTimer);
+        return;
+      }
+      cur.nodes.forEach(n => {
+        document.querySelector(`[data-ma-node="${n}"]`)?.classList.add('arch-node-active');
+      });
+      if (stepText) stepText.innerText = cur.msg;
+      if (statePre) statePre.innerText = JSON.stringify(cur.stateObj, null, 2);
+      idx++;
+    };
+
+    tick();
+    maTimer = setInterval(tick, 1600);
+  };
+
+  document.getElementById('btn-ma-sim-auto')?.addEventListener('click', () => {
+    runMultiAgentAnimation([
+      {
+        nodes: ['supervisor', 'agent_rgpd'],
+        msg: "Étape 1/4 : Superviseur -> Garde-Fou RGPD valide le jeton DRV-905 (TRUCK-05, retard +35 min P2).",
+        stateObj: { truck_id: "TRUCK-05", driver_token: "DRV-905", pii_verified: true, delay_min: 35 }
+      },
+      {
+        nodes: ['supervisor', 'agent_rse'],
+        msg: "Étape 2/4 : Agent RSE KQL -> 2h15 de conduite restante. Aucune coupure obligatoire requise.",
+        stateObj: { truck_id: "TRUCK-05", rse_remaining_min: 135, rse_break_added: 0 }
+      },
+      {
+        nodes: ['supervisor', 'agent_wms'],
+        msg: "Étape 3/4 : Agent WMS -> Recalcul ETA (18h35), réaffectation automatique sur le Quai B4.",
+        stateObj: { truck_id: "TRUCK-05", projected_eta: "18:35", assigned_dock: "QUAI-B4" }
+      },
+      {
+        nodes: ['supervisor', 'agent_finops'],
+        msg: "Étape 4/4 : Agent FinOps -> Surcoût SLA = 175 € (< seuil 300 €). Clôture AUTO_RESOLVED sans HITL.",
+        stateObj: { truck_id: "TRUCK-05", sla_cost_eur: 175, requires_hitl: false, status: "AUTO_RESOLVED" }
+      }
+    ], "SCÉNARIO AUTO (P2)");
+  });
+
+  document.getElementById('btn-ma-sim-rse')?.addEventListener('click', () => {
+    runMultiAgentAnimation([
+      {
+        nodes: ['supervisor', 'agent_rgpd'],
+        msg: "Étape 1/4 : Superviseur -> Validation RGPD DRV-911 sur contrôle douanier (+20 min).",
+        stateObj: { truck_id: "TRUCK-11", driver_token: "DRV-911", incident: "Contrôle douanier", delay_min: 20 }
+      },
+      {
+        nodes: ['supervisor', 'agent_rse'],
+        msg: "Étape 2/4 : Agent RSE KQL -> Alerte ! Plus que 5 min de conduite légale : ajout coupure +45 min obligatoire.",
+        stateObj: { truck_id: "TRUCK-11", rse_remaining_min: 5, rse_break_added: 45, total_delay_min: 65 }
+      },
+      {
+        nodes: ['supervisor', 'agent_wms'],
+        msg: "Étape 3/4 : Agent WMS -> Décalage créneau entrepôt WH-NTE à 19h05.",
+        stateObj: { truck_id: "TRUCK-11", total_delay_min: 65, projected_eta: "19:05", dock_rescheduled: true }
+      },
+      {
+        nodes: ['supervisor', 'agent_finops'],
+        msg: "Étape 4/4 : Agent FinOps -> Pénalité SLA = 325 € (> 300 €). Escalade HITL pour validation exploitant.",
+        stateObj: { truck_id: "TRUCK-11", sla_cost_eur: 325, requires_hitl: true, status: "PENDING_HITL" }
+      }
+    ], "SCÉNARIO ALERTE RSE");
+  });
+
+  document.getElementById('btn-ma-sim-hitl')?.addEventListener('click', () => {
+    runMultiAgentAnimation([
+      {
+        nodes: ['supervisor', 'agent_rgpd'],
+        msg: "Étape 1/4 : Superviseur -> Alerte critique P3 (Vaccins Frigo +7°C) sur TRUCK-01 (DRV-901).",
+        stateObj: { truck_id: "TRUCK-01", priority: 3, cargo: "Vaccins (Frigo)", alert: "+7°C" }
+      },
+      {
+        nodes: ['supervisor', 'agent_rse'],
+        msg: "Étape 2/4 : Agent RSE KQL -> Temps de conduite conforme (3h10 disponibles).",
+        stateObj: { truck_id: "TRUCK-01", rse_remaining_min: 190, rse_status: "OK" }
+      },
+      {
+        nodes: ['supervisor', 'agent_wms'],
+        msg: "Étape 3/4 : Agent WMS -> Ouverture urgence Quai Frigo #1 à Lille, ETA 19h05 (+65 min).",
+        stateObj: { truck_id: "TRUCK-01", projected_eta: "19:05", emergency_cold_dock: "WH-LIL-01" }
+      },
+      {
+        nodes: ['supervisor', 'agent_finops'],
+        msg: "Étape 4/4 : Agent FinOps -> Enjeu P3 = 1 475 € (> seuil HITL). Verrouillage dossier dans Arbitrages & Suivi.",
+        stateObj: { truck_id: "TRUCK-01", sla_cost_eur: 1475, requires_hitl: true, status: "PENDING_HITL" }
+      }
+    ], "SCÉNARIO URGENCE P3 + HITL");
   });
 }
