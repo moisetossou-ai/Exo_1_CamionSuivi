@@ -499,7 +499,7 @@
       </div>
 
       <section class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm">
-        <div class="overflow-x-auto max-h-[calc(100vh-445px)] min-h-[220px] overflow-y-auto custom-scroll">
+        <div class="overflow-x-auto max-h-[calc(100vh-495px)] min-h-[200px] overflow-y-auto custom-scroll">
           <table class="w-full text-left text-xs text-slate-700" id="history-table">
             <thead class="bg-slate-50 font-mono text-[11px] border-b border-slate-200 sticky top-0 z-10">
               <tr>
@@ -940,7 +940,7 @@
 
       <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm">
         <h3 class="text-xs font-bold text-slate-800 uppercase mb-2.5">Historique d'Audit des Invocations LLM</h3>
-        <div class="overflow-x-auto max-h-[calc(100vh-565px)] min-h-[220px] overflow-y-auto custom-scroll">
+        <div class="overflow-x-auto max-h-[calc(100vh-615px)] min-h-[200px] overflow-y-auto custom-scroll">
           <table class="w-full text-left text-xs text-slate-700" id="usage-table">
             <thead class="bg-slate-50 font-mono text-[11px] border-b border-slate-200 sticky top-0 z-10">
               <tr>
@@ -1624,24 +1624,55 @@
 
             </div>
 
-            <!-- NIVEAU 3 : INSPECTEUR + ÉTAT AGENTSTATE EN DIRECT -->
+            <!-- NIVEAU 3 : INSPECTEUR COMPLET (PARAMÈTRES, PROMPT SYSTÈME & AGENTSTATE LIVE) -->
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-3 border-t border-slate-100">
               <!-- Inspecteur détaillé du nœud sélectionné -->
-              <div class="lg:col-span-7 p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+              <div class="lg:col-span-7 p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
                 <div class="flex items-center justify-between border-b border-slate-200 pb-2">
                   <span class="font-black text-slate-800 uppercase flex items-center gap-2">
                     <i class="fa-solid fa-robot text-purple-600"></i>
-                    <span id="ma-insp-title">Inspecteur d'Agent — Cliquez sur un nœud</span>
+                    <span id="ma-insp-title">Superviseur Central : TourDeControle-Supervisor</span>
                   </span>
-                  <span id="ma-insp-file" class="mono text-[10px] px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-bold">agent_graph.py</span>
+                  <span id="ma-insp-file" class="mono text-[10px] px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-bold">agent_graph.py :: build_logistics_graph()</span>
                 </div>
+
                 <p id="ma-insp-desc" class="text-slate-600 leading-relaxed">
-                  Sélectionnez le Superviseur ou l'un des 4 agents spécialisés pour inspecter ses entrées, ses outils Azure/Fabric et ses règles de décision.
+                  Compile le StateGraph LangGraph, initialise l'état partagé LogisticsAgentState et orchestre séquentiellement la vérification RGPD, le contrôle RSE, le routage WMS et l'arbitrage financier SLA.
                 </p>
-                <div id="ma-insp-specs" class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 font-mono text-[10px]">
-                  <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">PATTERN</span><strong>Supervisor + Workers</strong></div>
-                  <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">ÉTAT PARTAGÉ</span><strong>TypedDict AgentState</strong></div>
-                  <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">TRAÇABILITÉ</span><strong>Foundry OpenTelemetry</strong></div>
+
+                <!-- 3 cartes techniques -->
+                <div id="ma-insp-specs" class="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono text-[10px]">
+                  <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">PATTERN</span><strong>LangGraph StateGraph</strong></div>
+                  <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">MODÈLE / APIM</span><strong>gpt-5-mini (temp=0.1)</strong></div>
+                  <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">GARDE-FOU</span><strong>Fallback déterministe 0-tok</strong></div>
+                </div>
+
+                <!-- Paramètres actifs de l'agent -->
+                <div class="p-3 rounded-lg bg-white border border-slate-200 space-y-1.5">
+                  <div class="text-[10px] font-bold uppercase text-indigo-700 flex items-center gap-1.5">
+                    <i class="fa-solid fa-sliders"></i> Paramètres &amp; Seuils Configurés
+                  </div>
+                  <div id="ma-insp-params" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 font-mono text-[10px] text-slate-700">
+                    <div><span class="text-slate-400">Déploiement :</span> <strong>AZURE_OPENAI_DEPLOYMENT</strong></div>
+                    <div><span class="text-slate-400">Température :</span> <strong>0.1 (Déterministe)</strong></div>
+                    <div><span class="text-slate-400">Max Tokens :</span> <strong>600 tokens / arbitrage</strong></div>
+                    <div><span class="text-slate-400">Cooldown :</span> <strong>900 s (15 min / camion)</strong></div>
+                  </div>
+                </div>
+
+                <!-- System Prompt / Logique métier de l'agent -->
+                <div class="space-y-1">
+                  <div class="flex items-center justify-between text-[10px] font-bold uppercase text-slate-600">
+                    <span><i class="fa-solid fa-terminal text-purple-600 mr-1"></i> System Prompt &amp; Directives de l'Agent</span>
+                    <span id="ma-insp-prompt-type" class="mono text-[9px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-800">PROMPT SYSTÈME LLM</span>
+                  </div>
+                  <pre id="ma-insp-prompt" class="p-3 rounded-lg bg-slate-900 text-slate-100 font-mono text-[10px] leading-relaxed whitespace-pre-wrap overflow-x-auto max-h-44 custom-scroll border border-slate-700">Tu es le Superviseur Logistique IA (TourDeControle-Supervisor).
+Analyse l'incident télémétrique, la conformité RSE (KQL), la disponibilité des quais WMS et les pénalités contractuelles SLA.
+Règles strictes :
+1. Ne jamais exposer de données nominatives (utiliser uniquement DriverToken).
+2. Calculer l'ETA projeté en intégrant les coupures obligatoires RSE (+45 min si conduite >= 4h30).
+3. Escalader en PENDING_HITL uniquement si le surcoût dépasse le seuil HITL (300 €) ou sur alerte critique P3.
+4. Produire une synthèse opérationnelle concise en français.</pre>
                 </div>
               </div>
 
@@ -1651,9 +1682,15 @@
                   <span><i class="fa-solid fa-code mr-1 text-purple-400"></i>LogisticsAgentState (Live)</span>
                   <span id="ma-state-badge" class="text-cyan-400">JSON</span>
                 </div>
-                <pre id="ma-state-json" class="overflow-x-auto custom-scroll text-[10px] leading-relaxed text-emerald-300">{
+                <pre id="ma-state-json" class="overflow-x-auto custom-scroll text-[10px] leading-relaxed text-emerald-300 flex-1">{
   "truck_id": "TRUCK-01",
+  "driver_token": "DRV-901",
   "priority": 3,
+  "delay_minutes": 0,
+  "rse_status": "PENDING",
+  "dock_status": "PENDING",
+  "effective_cost_eur": 0.0,
+  "requires_hitl": false,
   "status": "WAITING_SCENARIO"
 }</pre>
               </div>

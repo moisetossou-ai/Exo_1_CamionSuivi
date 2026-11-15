@@ -2938,42 +2938,108 @@ const MULTI_AGENT_NODE_DETAILS = {
   supervisor: {
     title: "Superviseur Central : TourDeControle-Supervisor",
     file: "agent_graph.py :: build_logistics_graph()",
-    desc: "Compile le StateGraph LangGraph, initialise l'état partagé LogisticsAgentState et orchestre séquentiellement la vérification RGPD, le contrôle RSE, le routage WMS et l'arbitrage financier SLA.",
+    desc: "Compile le StateGraph LangGraph, initialise l'état partagé LogisticsAgentState et orchestre la vérification RGPD, le contrôle RSE, le routage WMS et l'arbitrage financier SLA.",
     pattern: "LangGraph StateGraph",
     tool: "Azure OpenAI gpt-5-mini (APIM)",
-    guardrail: "Fallback déterministe si timeout/429"
+    guardrail: "Fallback déterministe 0-tok",
+    promptType: "PROMPT SYSTÈME LLM",
+    params: [
+      { label: "Déploiement", value: "gpt-5-mini / gpt-4o-mini" },
+      { label: "Température", value: "0.1 (Déterministe)" },
+      { label: "Max Tokens", value: "600 tokens / arbitrage" },
+      { label: "Cooldown", value: "900 s (15 min / camion)" }
+    ],
+    prompt: `Tu es le Superviseur Logistique IA (TourDeControle-Supervisor).
+Analyse l'incident télémétrique, la conformité RSE (KQL), la disponibilité des quais WMS et les pénalités contractuelles SLA.
+Règles strictes :
+1. Ne jamais exposer de données nominatives (utiliser uniquement DriverToken).
+2. Calculer l'ETA projeté en intégrant les coupures obligatoires RSE (+45 min si conduite >= 4h30).
+3. Escalader en PENDING_HITL uniquement si le surcoût dépasse le seuil HITL (300 €) ou sur alerte critique P3.
+4. Produire une synthèse opérationnelle concise en français.`
   },
   agent_rgpd: {
     title: "Nœud 1 : Garde-Fou RGPD & Pseudonymisation",
     file: "agent_graph.py :: node_privacy_guard()",
-    desc: "S'assure qu'aucun nom, téléphone ou plaque non autorisée ne transite vers le LLM externe. Seul le jeton pseudonymisé DriverToken (ex: DRV-901) est conservé dans le contexte.",
+    desc: "Vérifie qu'aucune donnée personnelle (nom, prénom, téléphone, email) ne transite vers Azure OpenAI. Seul le jeton pseudonymisé DriverToken (ex: DRV-901) est conservé dans le contexte.",
     pattern: "Data Minimization (RGPD Art. 5)",
-    tool: "Regex & Token Validator",
-    guardrail: "Blocage PII avant appel modèle"
+    tool: "privacy_guard() + Regex PII",
+    guardrail: "Blocage PII avant appel LLM",
+    promptType: "DIRECTIVE CONFORMITÉ RGPD",
+    params: [
+      { label: "Identifiant autorisé", value: "DriverToken (DRV-XXX)" },
+      { label: "Champs purgés", value: "Nom, Téléphone, Email" },
+      { label: "Rétention Audit", value: "TTL 90 jours (7 776 000 s)" },
+      { label: "Exécution", value: "Locale Python (0 token)" }
+    ],
+    prompt: `[RÈGLE DE SÉCURITÉ RGPD - ART. 5]
+- Vérifier la présence d'un DriverToken pseudonymisé valide.
+- Masquer automatiquement toute chaîne correspondant à un nom propre, numéro de téléphone ou adresse email dans DriverVoiceTranscript avant sérialisation vers le LLM.
+- Journaliser uniquement l'identifiant technique du véhicule (TruckId) et le jeton conducteur.`
   },
   agent_rse: {
     title: "Nœud 2 : Spécialiste Réglementation Sociale (RSE)",
     file: "fabric_kql_service.py :: check_driver_rse()",
-    desc: "Interroge la fonction KQL CheckDriverRSE dans Microsoft Fabric Eventhouse pour connaître le temps de conduite continu restant. Ajoute automatiquement +45 min de coupure légale si le seuil de 4h30 est atteint.",
+    desc: "Interroge la fonction KQL CheckDriverRSE dans Microsoft Fabric Eventhouse pour vérifier le temps de conduite continu restant. Impose automatiquement +45 min de coupure légale si le plafond de 4h30 est atteint.",
     pattern: "Tool Calling KQL Temps Réel",
-    tool: "Azure Kusto Data SDK",
-    guardrail: "Majoration automatique ETA si infraction"
+    tool: "Azure Kusto Data SDK (KQL)",
+    guardrail: "Majoration ETA si quota atteint",
+    promptType: "REQUÊTE & RÈGLE MÉTIER RSE",
+    params: [
+      { label: "Fonction KQL", value: "CheckDriverRSE(DriverToken)" },
+      { label: "Seuil conduite", value: "4h30 (270 min max continu)" },
+      { label: "Pause imposée", value: "+45 min (CE n° 561/2006)" },
+      { label: "Fallback local", value: "Détection mots-clés tachy" }
+    ],
+    prompt: `// Requête KQL exécutée sur Microsoft Fabric Eventhouse :
+CheckDriverRSE(driver_token='{DriverToken}')
+
+// Directive d'arbitrage transmise au Superviseur :
+- Si RemainingDrivingMinutes <= 15 ou mention d'arrêt obligatoire :
+  -> Ajouter +45 minutes de coupure réglementaire au retard total.
+  -> Signaler 'Coupure RSE obligatoire intégrée à l'ETA' dans la synthèse.`
   },
   agent_wms: {
     title: "Nœud 3 : Coordinateur Logistique & Quai WMS",
     file: "agent_graph.py :: node_wms_routing()",
-    desc: "Croise le motif télémétrique, la transcription radio STT du chauffeur et les consignes du quai récepteur pour calculer l'heure d'arrivée projetée (projected_eta) et réaffecter un quai prioritaire.",
+    desc: "Croise le motif télémétrique, la transcription radio STT du chauffeur et les consignes de l'entrepôt récepteur pour recalculer projected_eta et réaffecter un quai de délestage.",
     pattern: "Multimodal Context Fusion",
-    tool: "Calculateur ETA & Matrice Dépôts",
-    guardrail: "Priorisation dynamique des flux P3"
+    tool: "wms_dock_router() + KQL",
+    guardrail: "Priorisation dynamique flux P3",
+    promptType: "PROMPT & LOGIQUE ROUTAGE WMS",
+    params: [
+      { label: "Horizon base ETA", value: "T0 + 120 min + DelayMinutes" },
+      { label: "Sources fusionnées", value: "GPS + Radio STT + Note Quai" },
+      { label: "Mode délestage", value: "Quai secondaire / Urgence P3" },
+      { label: "Format sortie", value: "HH:MM + ISO 8601" }
+    ],
+    prompt: `Tu es le Coordinateur Quais & Routage WMS.
+À partir de CurrentAxis, WarehouseId, DriverVoiceTranscript et WarehouseTextNote :
+1. Évaluer si l'entrepôt accorde une clause dérogatoire (ex: météo exceptionnelle).
+2. Recalculer l'heure d'arrivée estimée (projected_eta) en intégrant le retard et la coupure RSE éventuelle.
+3. Proposer une réaffectation de quai (ex: Quai Frigo #1 en urgence pour P3, Quai secondaire pour P2).`
   },
   agent_finops: {
     title: "Nœud 4 : Arbitre Financier SLA & Escalade HITL",
     file: "agent_graph.py :: node_sla_arbitration()",
-    desc: "Applique la matrice SLA (franchise en minutes, pénalité/min, forfait de réacheminement). Si le coût dépasse le seuil HITL configuré (300 €) ou sur alerte critique P3, bascule le dossier en PENDING_HITL.",
+    desc: "Chiffre les pénalités contractuelles selon la matrice SLA (P1/P2/P3) et décide de la clôture autonome (AUTO_RESOLVED) ou du verrouillage humain (PENDING_HITL).",
     pattern: "Human-in-the-Loop (4-Yeux)",
     tool: "SLA Rules Engine + Cosmos DB",
-    guardrail: "Verrouillage tant que non validé"
+    guardrail: "Escalade si > 300 € ou P3 critique",
+    promptType: "MATRICE FINOPS & RÈGLE HITL",
+    params: [
+      { label: "Seuil HITL", value: "300.00 € (Cosmos DB)" },
+      { label: "P3 Sensible", value: "0 min franchise | 15 €/m + 500 €" },
+      { label: "P2 Prioritaire", value: "30 min franchise | 5 €/m + 150 €" },
+      { label: "P1 Standard", value: "120 min franchise | 1.50 €/m + 50 €" }
+    ],
+    prompt: `Formule de calcul contractuel SLA :
+Coût_SLA = max(0, Retard_Total - Franchise_Priorité) × Tarif_Minute + Forfait_Réacheminement
+
+Règle de décision finale (AUTO vs HITL) :
+- SI Coût_SLA > Seuil_HITL (300 €) OU (Priorité == P3 ET avarie critique / retard >= 30 min) :
+  -> Statut = PENDING_HITL (Validation exploitant obligatoire).
+- SINON :
+  -> Statut = AUTO_RESOLVED (Clôture autonome par l'agent IA).`
   }
 };
 
@@ -3063,6 +3129,10 @@ function initArchitectureFlowView() {
       const fEl = document.getElementById('ma-insp-file');
       const dEl = document.getElementById('ma-insp-desc');
       const sEl = document.getElementById('ma-insp-specs');
+      const pEl = document.getElementById('ma-insp-params');
+      const prEl = document.getElementById('ma-insp-prompt');
+      const ptEl = document.getElementById('ma-insp-prompt-type');
+
       if (tEl) tEl.innerText = info.title;
       if (fEl) fEl.innerText = info.file;
       if (dEl) dEl.innerText = info.desc;
@@ -3073,6 +3143,11 @@ function initArchitectureFlowView() {
           <div class="p-2 rounded-lg bg-white border border-slate-200"><span class="text-slate-400 block text-[9px]">GARDE-FOU</span><strong>${info.guardrail}</strong></div>
         `;
       }
+      if (pEl && Array.isArray(info.params)) {
+        pEl.innerHTML = info.params.map(p => `<div><span class="text-slate-400">${p.label} :</span> <strong>${p.value}</strong></div>`).join('');
+      }
+      if (ptEl && info.promptType) ptEl.innerText = info.promptType;
+      if (prEl && info.prompt) prEl.innerText = info.prompt;
     });
   });
 
