@@ -1,20 +1,22 @@
 from __future__ import annotations
 
 """
-agent_graph.py - VERSION CONFORME RGPD & EU AI ACT & SLA PRO (AVEC TRACING AUTO)
-===============================================================================
+agent_graph.py - VERSION CONFORME RGPD & EU AI ACT & SLA PRO (AVEC TRACING AUTO & AZURE MAPS)
+=============================================================================================
 GRAPHE MULTI-AGENTS PARALLÈLE (FAN-OUT/FAN-IN) D'ARBITRAGE LOGISTIQUE TEMPS RÉEL
-===============================================================================
+=============================================================================================
 """
 
 import asyncio
 import json
+import math
 import os
 import re
 from contextlib import nullcontext
-from datetime import UTC, datetime
-from typing import Any, TypedDict
+from datetime import UTC, datetime, timedelta
+from typing import Any, NotRequired, TypedDict
 
+import httpx
 from dotenv import load_dotenv
 
 # Ne jamais écraser les variables injectées par Azure Container Apps
@@ -106,6 +108,37 @@ DEPLOYMENT_NAME = (
     or "gpt-4o-mini"
 )
 
+AZURE_MAPS_KEY = os.getenv("AZURE_MAPS_SUBSCRIPTION_KEY")
+AZURE_MAPS_ROUTE_URL = "https://atlas.microsoft.com/route/directions/json"
+
+# Référentiel GPS des entrepôts et dépôts cibles (aligné avec le simulateur et l'IHM)
+WAREHOUSE_COORDS: dict[str, tuple[float, float]] = {
+    "WH-LIL": (50.6292, 3.0573),
+    "WH-MRS": (43.2965, 5.3698),
+    "WH-BDX": (44.8378, -0.5792),
+    "WH-STR": (48.5734, 7.7521),
+    "WH-LYO": (45.7640, 4.8357),
+    "WH-ROU": (49.4432, 1.0999),
+    "WH-CLE": (45.7772, 3.0870),
+    "WH-TLS": (43.6047, 1.4442),
+    "WH-MET": (49.1193, 6.1757),
+    "WH-NTE": (47.2184, -1.5536),
+    "WH-MPL": (43.6108, 3.8767),
+    "WH-NCE": (43.7102, 7.2620),
+    "WH-LMG": (45.8336, 1.2611),
+    "WH-LMS": (48.0061, 0.1996),
+    "WH-MLH": (47.7508, 7.3359),
+    "WH-RNS": (48.1173, -1.6778),
+    "WH-CHM": (45.5646, 5.9178),
+    "WH-PAU": (43.2951, -0.3708),
+    "WH-HAV": (49.4944, 0.1079),
+    "JIT_FACTORY": (48.9570, 2.8850),
+    "PORT_EXPORT": (49.4750, 0.1250),
+    "ECOMMERCE_HUB": (48.6250, 2.4350),
+    "STANDARD_WH": (48.8566, 2.3522),
+    "WH-GEN": (48.8566, 2.3522),
+}
+
 CRITICAL_INCIDENT_KEYWORDS = {
     "accident",
     "panne",
@@ -114,18 +147,12 @@ CRITICAL_INCIDENT_KEYWORDS = {
     "frigo",
     "chaine du froid",
     "chaîne du froid",
-    "barrage",
-    "manifestation",
-    "grève",
-    "refus",
-    "quai",
     "douane",
     "blessé",
     "incendie",
     "fuite",
     "vol",
     "urgence",
-    "bloqué",
     "critique",
 }
 
@@ -133,6 +160,111 @@ CRITICAL_INCIDENT_KEYWORDS = {
 def _has_critical_keyword(text: str) -> bool:
     lowered = text.lower()
     return any(kw in lowered for kw in CRITICAL_INCIDENT_KEYWORDS)
+
+
+# =============================================================================
+# CONNECTEUR ROUTAGE POIDS LOURD : AZURE MAPS ROUTE DIRECTIONS (TRAFIC LIVE)
+# =============================================================================
+def _haversine_fallback(
+    origin: tuple[float, float], destination: tuple[float, float]
+) -> dict[str, Any]:
+    """Calcul géodésique de secours (vitesse moyenne poids lourd 72 km/h) si Azure Maps est absent."""
+    lat1, lon1 = map(math.radians, origin)
+    lat2, lon2 = map(math.radians, destination)
+    dlat = lat2 - lat1
+    dlon = lon2 - lon1
+    a = (
+        math.sin(dlat / 2) ** 2
+        + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+    )
+    distance_km = round(6371.0 * 2 * math.asin(math.sqrt(a)) * 1.18, 1)
+    travel_min = max(15, round((distance_km / 72.0) * 60))
+    return {
+        "source": "fallback-haversine",
+        "distance_km": distance_km,
+        "travel_time_minutes": travel_min,
+        "traffic_delay_minutes": 0,
+        "no_traffic_minutes": travel_min,
+        "route_points": [
+            [origin[0], origin[1]],
+            [destination[0], destination[1]],
+        ],
+    }
+
+
+async def fetch_azure_maps_truck_route(
+    origin_lat: float,
+    origin_lng: float,
+    warehouse_id: str,
+) -> dict[str, Any]:
+    """
+    Interroge Azure Maps Route Directions avec trafic temps réel et profil Poids Lourd (truck).
+    Retourne la durée réelle avec trafic, le retard dû aux bouchons, la distance et la polyligne GPS.
+    """
+    dest_lat, dest_lng = WAREHOUSE_COORDS.get(
+        str(warehouse_id).upper().strip(), WAREHOUSE_COORDS["WH-GEN"]
+    )
+    origin = (float(origin_lat), float(origin_lng))
+    destination = (dest_lat, dest_lng)
+
+    if not AZURE_MAPS_KEY:
+        return _haversine_fallback(origin, destination)
+
+    params = {
+        "api-version": "1.0",
+        "subscription-key": AZURE_MAPS_KEY,
+        "query": f"{origin[0]},{origin[1]}:{destination[0]},{destination[1]}",
+        "traffic": "true",
+        "travelMode": "truck",
+        "routeType": "fastest",
+        "computeTravelTimeFor": "all",
+        "vehicleCommercial": "true",
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.get(AZURE_MAPS_ROUTE_URL, params=params)
+            resp.raise_for_status()
+            payload = resp.json()
+
+        routes = payload.get("routes") or []
+        if not routes:
+            return _haversine_fallback(origin, destination)
+
+        best_route = routes[0]
+        summary = best_route.get("summary", {})
+
+        travel_sec = int(summary.get("travelTimeInSeconds", 0))
+        traffic_delay_sec = int(summary.get("trafficDelayInSeconds", 0))
+        no_traffic_sec = int(
+            summary.get(
+                "noTrafficTravelTimeInSeconds", max(0, travel_sec - traffic_delay_sec)
+            )
+        )
+        length_meters = int(summary.get("lengthInMeters", 0))
+
+        route_points: list[list[float]] = []
+        for leg in best_route.get("legs", []):
+            for pt in leg.get("points", []):
+                lat = pt.get("latitude")
+                lng = pt.get("longitude")
+                if lat is not None and lng is not None:
+                    route_points.append([float(lat), float(lng)])
+
+        return {
+            "source": "azure-maps-live",
+            "distance_km": round(length_meters / 1000.0, 1),
+            "travel_time_minutes": max(1, round(travel_sec / 60)),
+            "traffic_delay_minutes": max(0, round(traffic_delay_sec / 60)),
+            "no_traffic_minutes": max(1, round(no_traffic_sec / 60)),
+            "route_points": route_points
+            or [[origin[0], origin[1]], [destination[0], destination[1]]],
+        }
+    except Exception as exc:  # noqa: BLE001
+        print(
+            f"⚠️ [AZURE MAPS] Erreur API Route Directions ({exc}), bascule Haversine."
+        )
+        return _haversine_fallback(origin, destination)
 
 
 # =============================================================================
@@ -229,11 +361,16 @@ class LogisticsState(TypedDict):
     warehouse_id: str
     incident_reason: str
     priority: int
+    latitude: NotRequired[float | None]
+    longitude: NotRequired[float | None]
     cargo_type: str | None
     driver_voice_transcript: str | None
     warehouse_text_note: str | None
     rse_status: dict[str, Any] | None
     dock_status: dict[str, Any] | None
+    projected_eta: NotRequired[str | None]
+    eta_breakdown: NotRequired[str | None]
+    route_points: NotRequired[list[list[float]] | None]
     final_decision: str | None
     requires_hitl: bool
     effective_cost_eur: float
@@ -303,11 +440,28 @@ async def dispatcher_node(state: LogisticsState) -> dict[str, Any]:
     with _node_span("Node_2_Dispatcher_RSE") as span:
         token = state["driver_token"]
         delay = state["delay_minutes"]
+        voice = str(state.get("driver_voice_transcript") or "").lower()
         try:
             rse_info = await query_driver_rse_fabric(token, delay)
+            if not isinstance(rse_info, dict):
+                rse_info = {"raw": str(rse_info)}
+
+            # Détermination de la coupure obligatoire de 45 min (CE n° 561/2006)
+            remaining_min = rse_info.get("remaining_driving_minutes")
+            rse_break_min = int(rse_info.get("mandatory_break_minutes") or 0)
+            if rse_break_min == 0 and (
+                (remaining_min is not None and int(remaining_min) <= 15)
+                or "coupure" in voice
+                or "temps de conduite" in voice
+                or "infraction rse" in voice
+            ):
+                rse_break_min = 45
+            rse_info["mandatory_break_minutes"] = rse_break_min
+
             if span is not None:
                 span.set_attribute("langgraph.node", "dispatcher")
                 span.set_attribute("logistics.driver_token", str(token))
+                span.set_attribute("logistics.rse_break_minutes", rse_break_min)
                 span.set_attribute(
                     "logistics.rse_result", json.dumps(rse_info, default=str)
                 )
@@ -319,30 +473,73 @@ async def dispatcher_node(state: LogisticsState) -> dict[str, Any]:
 
 
 # =============================================================================
-# 4. AGENT 3 : ROUTER (CAPACITÉ DES QUAIS & CRÉNEAUX WMS VIA FABRIC KQL)
+# 4. AGENT 3 : ROUTER (AZURE MAPS TRAFIC LIVE + CAPACITÉ DES QUAIS WMS KQL)
 # =============================================================================
 async def router_node(state: LogisticsState) -> dict[str, Any]:
     with _node_span("Node_3_Router_Dock_WMS") as span:
-        wh_id = state["warehouse_id"]
-        projected_eta = datetime.now(UTC).replace(hour=17, minute=30, second=0)
+        wh_id = str(state.get("warehouse_id") or "WH-GEN")
+        lat = float(state.get("latitude") or 48.8566)
+        lng = float(state.get("longitude") or 2.3522)
+        telemetry_delay = int(state.get("delay_minutes") or 0)
+
         try:
-            dock_info = await query_dock_availability_fabric(wh_id, projected_eta)
+            # 1. Calcul d'itinéraire réel Poids Lourd via Azure Maps Route Directions
+            route_info = await fetch_azure_maps_truck_route(lat, lng, wh_id)
+            effective_road_delay = max(
+                telemetry_delay, int(route_info["traffic_delay_minutes"])
+            )
+            road_eta_dt = datetime.now(UTC) + timedelta(
+                minutes=int(route_info["no_traffic_minutes"]) + effective_road_delay
+            )
+
+            # 2. Vérification de disponibilité des quais WMS dans Fabric Eventhouse (KQL)
+            dock_info = await query_dock_availability_fabric(wh_id, road_eta_dt)
+            if not isinstance(dock_info, dict):
+                dock_info = {"status": str(dock_info)}
+
+            dock_info.update(
+                {
+                    "warehouse_id": wh_id,
+                    "route_source": route_info["source"],
+                    "distance_km": route_info["distance_km"],
+                    "no_traffic_minutes": route_info["no_traffic_minutes"],
+                    "traffic_delay_minutes": effective_road_delay,
+                    "road_eta_iso": road_eta_dt.isoformat(),
+                    "route_points": route_info["route_points"],
+                }
+            )
+
             if span is not None:
                 span.set_attribute("langgraph.node", "router")
-                span.set_attribute("logistics.warehouse_id", str(wh_id))
-                span.set_attribute("logistics.projected_eta", projected_eta.isoformat())
+                span.set_attribute("logistics.warehouse_id", wh_id)
+                span.set_attribute("logistics.route_source", route_info["source"])
                 span.set_attribute(
-                    "logistics.dock_result", json.dumps(dock_info, default=str)
+                    "logistics.distance_km", float(route_info["distance_km"])
+                )
+                span.set_attribute("logistics.projected_eta", road_eta_dt.isoformat())
+                span.set_attribute(
+                    "logistics.dock_result",
+                    json.dumps(
+                        {k: v for k, v in dock_info.items() if k != "route_points"},
+                        default=str,
+                    ),
                 )
                 _mark_span_ok(span)
-            return {"dock_status": dock_info}
+
+            return {
+                "dock_status": dock_info,
+                "projected_eta": road_eta_dt.isoformat(),
+                "route_points": route_info["route_points"],
+            }
         except Exception as err:
-            _mark_span_error(span, f"Erreur requête Quais WMS Fabric : {err}", err)
+            _mark_span_error(
+                span, f"Erreur routage Azure Maps / Quais WMS : {err}", err
+            )
             raise
 
 
 # =============================================================================
-# 5. AGENT 4 : SUPERVISEUR COGNITIF (ARBITRAGE DÉTERMINISTE + SYNTHÈSE LLM)
+# 5. AGENT 4 : SUPERVISEUR COGNITIF (CONVERGENCE FAN-IN + SLA + SYNTHÈSE LLM)
 # =============================================================================
 def _extract_summary_and_tokens(response: Any) -> tuple[str, int, int]:
     """Extrait de façon résiliente le résumé JSON (ou texte brut) et l'usage réel des tokens."""
@@ -376,13 +573,41 @@ def _extract_summary_and_tokens(response: Any) -> tuple[str, int, int]:
 async def supervisor_node(state: LogisticsState) -> dict[str, Any]:
     with _node_span("Node_4_Supervisor_Arbitrage") as span:
         priority = int(state.get("priority") or 1)
-        delay = int(state.get("delay_minutes") or 0)
+        telemetry_delay = int(state.get("delay_minutes") or 0)
         incident = str(state.get("incident_reason") or "RAS")
         voice_msg = (
             state.get("driver_voice_transcript") or "Aucun message audio transmis."
         )
 
-        # 1. CALCUL DÉTERMINISTE DES RÈGLES SLA
+        # 1. FUSION FAN-IN DES RÉSULTATS RSE (NODE 2) + AZURE MAPS / WMS (NODE 3)
+        rse_info = state.get("rse_status") or {}
+        dock_info = state.get("dock_status") or {}
+
+        rse_break_min = int(rse_info.get("mandatory_break_minutes") or 0)
+        base_road_min = int(dock_info.get("no_traffic_minutes") or 120)
+        effective_traffic_delay = max(
+            telemetry_delay, int(dock_info.get("traffic_delay_minutes") or 0)
+        )
+        total_delay = effective_traffic_delay + rse_break_min
+
+        final_eta_dt = datetime.now(UTC) + timedelta(
+            minutes=base_road_min + total_delay
+        )
+        final_eta_iso = final_eta_dt.isoformat()
+        final_eta_hhmm = final_eta_dt.strftime("%H:%M")
+
+        distance_km = dock_info.get("distance_km", "--")
+        route_source = dock_info.get("route_source", "estimation-locale")
+        eta_breakdown = (
+            f"{distance_km} km ({route_source}) : {base_road_min}m trajet base "
+            f"+ {effective_traffic_delay}m retard/trafic + {rse_break_min}m pause RSE = {final_eta_hhmm}"
+        )
+
+        dock_info["projected_eta"] = final_eta_iso
+        dock_info["eta_hhmm"] = final_eta_hhmm
+        dock_info["eta_breakdown"] = eta_breakdown
+
+        # 2. CALCUL DÉTERMINISTE DES RÈGLES SLA
         sla_matrix = {
             3: {"tol": 0, "min": 15.0, "fix": 500.0},
             2: {"tol": 30, "min": 5.0, "fix": 150.0},
@@ -396,29 +621,30 @@ async def supervisor_node(state: LogisticsState) -> dict[str, Any]:
         calculated_cost = 0.0
         is_refused = False
 
-        billable_delay = delay - rules["tol"]
+        billable_delay = total_delay - rules["tol"]
         if billable_delay > 0:
             calculated_cost += (billable_delay * rules["min"]) + rules["fix"]
 
-        if delay >= refusal_threshold:
+        if total_delay >= refusal_threshold:
             calculated_cost += overnight_fee
             is_refused = True
 
         has_critical_kw = _has_critical_keyword(f"{incident} {voice_msg}")
         needs_hitl = (
-            calculated_cost >= hitl_threshold
+            calculated_cost > hitl_threshold
             or is_refused
-            or (priority >= 3 and delay >= 15)
-            or (has_critical_kw and delay >= 30)
+            or (priority >= 3 and total_delay >= 20)
+            or (has_critical_kw and priority >= 3)
         )
 
-        # 2. PROMPT LLM POUR L'ANALYSE QUALITATIVE ET LA SYNTHÈSE
+        # 3. PROMPT LLM POUR L'ANALYSE QUALITATIVE ET LA SYNTHÈSE
         prompt = f"""Tu es le Superviseur IA d'une Tour de Contrôle Fret.
 Ton rôle est de rédiger un compte-rendu d'arbitrage de 2 à 3 phrases claires.
 
-CONTEXTE DE L'INCIDENT :
+CONTEXTE DE L'INCIDENT & ITINÉRAIRE :
 - Véhicule : {state["truck_id"]}
-- Priorité : P{priority} | Retard : +{delay} min | Motif : {incident}
+- Priorité : P{priority} | Retard cumulé : +{total_delay} min (dont {rse_break_min} min coupure RSE) | Motif : {incident}
+- Calcul d'itinéraire & ETA : {eta_breakdown}
 - Transcription Radio : "{voice_msg}"
 
 DÉCISION FINANCIÈRE (DÉJÀ CALCULÉE PAR LE MOTEUR DE RÈGLES) :
@@ -427,7 +653,7 @@ DÉCISION FINANCIÈRE (DÉJÀ CALCULÉE PAR LE MOTEUR DE RÈGLES) :
 - L'escalade vers un opérateur humain (HITL) est : {"OBLIGATOIRE" if needs_hitl else "NON REQUISE"}.
 
 INSTRUCTION :
-Rédige uniquement le résumé d'arbitrage ("arbitration_summary"). N'invente pas de chiffres. Analyse la détresse du chauffeur si la radio l'exige.
+Rédige uniquement le résumé d'arbitrage ("arbitration_summary") en mentionnant l'ETA projeté ({final_eta_hhmm}) et l'impact RSE/trafic. N'invente pas de chiffres.
 Format de réponse JSON strict :
 {{
   "arbitration_summary": "Ton texte ici..."
@@ -491,7 +717,7 @@ Format de réponse JSON strict :
                     f"❌ [SUPERVISOR FALLBACK] Tous les endpoints LLM ont échoué ({error_reason})."
                 )
                 summary_text = (
-                    f"[Secours local - Erreur LLM] Incident {incident} (+{delay} min, P{priority}). "
+                    f"[Secours local] Incident {incident} (+{total_delay} min, ETA {final_eta_hhmm}). "
                     f"Pénalité SLA calculée : {calculated_cost}€. "
                     f"Validation superviseur HITL : {'Requise' if needs_hitl else 'Non requise'}."
                 )
@@ -504,7 +730,7 @@ Format de réponse JSON strict :
             fallback_triggered = True
             error_reason = "Aucun client LLM cloud configuré"
             summary_text = (
-                f"[Hors-ligne] Analyse locale. Coût calculé : {calculated_cost}€."
+                f"[Hors-ligne] Analyse locale (ETA {final_eta_hhmm}). Coût calculé : {calculated_cost}€."
             )
             used_model = "Moteur Hors-Ligne"
             p_tokens, c_tokens, t_tokens = 0, 0, 0
@@ -515,6 +741,8 @@ Format de réponse JSON strict :
         if span is not None:
             span.set_attribute("langgraph.node", "supervisor")
             span.set_attribute("logistics.calculated_cost_eur", calculated_cost)
+            span.set_attribute("logistics.projected_eta", final_eta_iso)
+            span.set_attribute("logistics.eta_breakdown", eta_breakdown)
             span.set_attribute("logistics.dock_refused", is_refused)
             span.set_attribute("logistics.requires_hitl", needs_hitl)
             span.set_attribute("logistics.final_decision", decision)
@@ -535,8 +763,8 @@ Format de réponse JSON strict :
             auditer_decision_agent,
             truck_id=state["truck_id"],
             driver_name=state["driver_token"],
-            delay_minutes=delay,
-            incident_reason=f"[P{priority}] {incident}",
+            delay_minutes=total_delay,
+            incident_reason=f"[P{priority}] {incident} | {eta_breakdown}",
             prompt_tokens=p_tokens,
             completion_tokens=c_tokens,
             decision_agent=decision,
@@ -547,6 +775,11 @@ Format de réponse JSON strict :
             "final_decision": decision,
             "requires_hitl": needs_hitl,
             "effective_cost_eur": calculated_cost,
+            "delay_minutes": total_delay,
+            "projected_eta": final_eta_iso,
+            "eta_breakdown": eta_breakdown,
+            "dock_status": dock_info,
+            "route_points": dock_info.get("route_points"),
             "arbitration_summary": summary_text,
             "model_name": used_model,
             "prompt_tokens": p_tokens,

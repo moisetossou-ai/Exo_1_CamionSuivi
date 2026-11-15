@@ -64,6 +64,43 @@ export function updateMenuVisibility(isAuthenticated) {
 window.updateMenuVisibility = updateMenuVisibility;
 
 // ==========================================
+// TRACÉ POLYLIGNE AZURE MAPS SUR LEAFLET
+// ==========================================
+let dashRouteLayer = null;
+let hitlRouteLayer = null;
+
+function drawRoutePolylineOnMap(mapInstance, routePoints, targetType = 'dash', isCritical = false) {
+  if (!mapInstance || typeof L === 'undefined') return;
+
+  if (targetType === 'dash' && dashRouteLayer) {
+    mapInstance.removeLayer(dashRouteLayer);
+    dashRouteLayer = null;
+  }
+  if (targetType === 'hitl' && hitlRouteLayer) {
+    mapInstance.removeLayer(hitlRouteLayer);
+    hitlRouteLayer = null;
+  }
+
+  if (!Array.isArray(routePoints) || routePoints.length < 2) return;
+
+  const validCoords = routePoints
+    .filter(pt => Array.isArray(pt) && pt.length >= 2 && !isNaN(Number(pt[0])) && !isNaN(Number(pt[1])))
+    .map(pt => [Number(pt[0]), Number(pt[1])]);
+
+  if (validCoords.length < 2) return;
+
+  const polyline = L.polyline(validCoords, {
+    color: isCritical ? '#e11d48' : '#0891b2',
+    weight: 4,
+    opacity: 0.85,
+    dashArray: validCoords.length === 2 ? '8, 8' : null
+  }).addTo(mapInstance);
+
+  if (targetType === 'dash') dashRouteLayer = polyline;
+  else if (targetType === 'hitl') hitlRouteLayer = polyline;
+}
+
+// ==========================================
 // 2. ÉVÉNEMENTS GLOBAUX & INITIALISATION
 // ==========================================
 document.addEventListener('brandingLoaded', loadCompanyBranding);
@@ -669,7 +706,15 @@ function setupEventListeners() {
     if (action === 'focus-map') {
         focusTruckOnMap(id);
     }
-    else if (action === 'focus-hitl') focusTruckOnHitlMap(id);
+    else if (action === 'focus-hitl') {
+        focusTruckOnHitlMap(id);
+        const hitlItem = state.pendingArbitrations.find(p => p.truck_id === id);
+        const truckObj = state.FLEET_MAP[id] || {};
+        const pts = (hitlItem && hitlItem.route_points) || truckObj.route_points;
+        if (pts && state.maps.hitl) {
+          drawRoutePolylineOnMap(state.maps.hitl, pts, 'hitl', true);
+        }
+    }
     else if (action === 'resolve-valider') { e.stopPropagation(); resolveArbitrage(parseInt(idx, 10), 'valider'); }
     else if (action === 'resolve-reporter') { e.stopPropagation(); resolveArbitrage(parseInt(idx, 10), 'reporter'); }
     else if (action === 'edit-truck') editTruck(id);
@@ -1022,6 +1067,8 @@ function processIncomingCosmosEvent(data) {
   truck.comment = data.incident_reason || data.incident || truck.comment || "";
   truck.decision = data.decision || data.arbitration_summary || truck.decision || "";
   truck.eta_calculated = data.eta_calculated || data.delayed_eta || data.eta || (data.projected_eta ? data.projected_eta.slice(11, 16) : null) || truck.eta_calculated || "";
+  truck.eta_breakdown = data.eta_breakdown || (data.dock_status && data.dock_status.eta_breakdown) || truck.eta_breakdown || "";
+  truck.route_points = data.route_points || (data.dock_status && data.dock_status.route_points) || truck.route_points || null;
   if (!truck.origin || truck.origin === "COSMOS_DB") truck.origin = "FABRIC_STREAM";
   
   truck.status = requiresHuman ? "critical" : "ok";
@@ -1071,6 +1118,8 @@ function processIncomingCosmosEvent(data) {
     data.cost = costEur;
     data.cost_eur = costEur;
     data.eta_calculated = truck.eta_calculated;
+    data.eta_breakdown = truck.eta_breakdown;
+    data.route_points = truck.route_points;
     data.incident = data.incident_reason || data.incident || "Incident critique";
     data.decision = data.decision || data.arbitration_summary || "Escalade HITL requise.";
     
@@ -1143,6 +1192,7 @@ function buildDetailedSynthesis(row) {
   const incident = row.incident_reason || row.incident || (!isGenericDecision ? rawDecision : "") || truck.comment || "Retard supérieur au seuil de tolérance SLA";
   const voice = row.driver_voice_transcript || "";
   const whNote = row.warehouse_text_note || "";
+  const etaBreakdown = row.eta_breakdown || truck.eta_breakdown || "";
   const aiSummary = !isGenericDecision
     ? rawDecision
     : `Anomalie détectée sur ${axis} (${cargo}, priorité ${prioLabel}) générant un retard de +${delay} min et un impact financier SLA évalué à ${cost.toLocaleString('fr-FR')} €.`;
@@ -1162,6 +1212,7 @@ function buildDetailedSynthesis(row) {
     incident,
     voice,
     whNote,
+    etaBreakdown,
     aiSummary,
     operatorConclusion
   };
@@ -1184,6 +1235,7 @@ async function resolveArbitrage(idx, action, skipRender = false) {
 
   const rawEtaStr = item.eta_calculated || item.delayed_eta || item.eta || truck.eta_calculated || (item.projected_eta ? item.projected_eta.slice(11, 16) : "");
   const estimatedArrivalIso = computeEstimatedArrivalIso(item, alertIso, delayVal);
+  const etaBreakdownVal = item.eta_breakdown || truck.eta_breakdown || "";
 
   const axisVal = item.axis || truck.axis || "Axe non spécifié";
   const cargoVal = item.cargo_type || item.cargo || truck.cargo || "Fret standard";
@@ -1212,6 +1264,7 @@ async function resolveArbitrage(idx, action, skipRender = false) {
     driver_voice_transcript: voiceVal,
     warehouse_text_note: whNoteVal,
     decision: aiAnalysisVal,
+    eta_breakdown: etaBreakdownVal,
     model_name: modelUsed,
     prompt_tokens: pTok,
     completion_tokens: cTok,
@@ -1268,7 +1321,8 @@ async function resolveArbitrage(idx, action, skipRender = false) {
         license_plate: licensePlateVal,
         driver_token: driverTokenVal,
         alert_timestamp: alertIso,
-        projected_eta: estimatedArrivalIso
+        projected_eta: estimatedArrivalIso,
+        eta_breakdown: etaBreakdownVal
       })
     });
     await fetch('/api/fleet/resolve-cosmos', {
@@ -1433,7 +1487,8 @@ function rebuildFleetFromHistory() {
         id: item.truck_id, license_plate: item.license_plate || "XX-HIST-XX", driver_token: item.driver_token || "DRV-STREAM",
         axis: item.axis || "Axe inconnu", priority: Number(item.priority) || 3, cargo: item.cargo_type || "Fret",
         lat: item.latitude, lng: item.longitude, delay: Number(item.delay) || 0, cost: Number(item.cost) || 0,
-        status: "critical", requires_human: true, origin: "FABRIC_STREAM", comment: item.incident || "", last_update: Date.now()
+        status: "critical", requires_human: true, origin: "FABRIC_STREAM", comment: item.incident || "",
+        eta_breakdown: item.eta_breakdown || "", route_points: item.route_points || null, last_update: Date.now()
       };
     }
     const timeStr = formatDisplayDateTime(item.timestamp).split(' ')[1];
@@ -1450,7 +1505,8 @@ function rebuildFleetFromHistory() {
         id: item.truck_id, license_plate: item.license_plate || "XX-HIST-XX", driver_token: item.driver_token || "DRV-HIST",
         axis: item.axis || "Axe historique", priority: Number(item.priority) || 1, cargo: item.cargo_type || "Fret Historique",
         lat: lat, lng: lng, delay: Number(item.delay) || 0, cost: 0, status: "ok", requires_human: false, origin: "FABRIC_STREAM",
-        comment: "", last_update: parseEventDate(item.timestamp || item.resolved_at).getTime() || (Date.now() - 100000)
+        comment: "", eta_breakdown: item.eta_breakdown || "", route_points: item.route_points || null,
+        last_update: parseEventDate(item.timestamp || item.resolved_at).getTime() || (Date.now() - 100000)
       };
     }
     const action = item.choice === 'approve' ? 'VALIDÉ' : 'REPORTÉ';
@@ -1706,6 +1762,7 @@ function renderArbitrageQueue() {
     const incident = item.incident_reason || item.incident || truck.comment || "Anomalie détectée";
     const voiceTranscript = item.driver_voice_transcript || "";
     const warehouseNote = item.warehouse_text_note || "";
+    const etaBreakdown = item.eta_breakdown || truck.eta_breakdown || "";
 
     const rawEta = item.eta_calculated || item.delayed_eta || item.eta || truck.eta_calculated || (item.projected_eta ? item.projected_eta.slice(11, 16) : null);
     const etaBase = rawEta || (() => {
@@ -1738,6 +1795,7 @@ function renderArbitrageQueue() {
           <div class="truncate" title="${incident}"><i class="fa-solid fa-triangle-exclamation text-amber-500 mr-1"></i><strong class="text-slate-700">Motif :</strong> ${incident}</div>
         </div>
 
+        ${etaBreakdown ? `<div class="px-3 py-1.5 rounded-lg bg-cyan-50/80 border border-cyan-200/80 text-[11px] text-cyan-950 font-mono flex items-center justify-between gap-2"><span><i class="fa-solid fa-location-arrow mr-1.5 text-cyan-600"></i><strong>Itinéraire GPS &amp; ETA :</strong> ${etaBreakdown}</span></div>` : ''}
         ${voiceTranscript ? `<div class="px-3 py-1.5 rounded-lg bg-indigo-50/60 border border-indigo-100 text-[11px] text-indigo-900 italic"><i class="fa-solid fa-headset mr-1.5 text-indigo-600"></i>« ${voiceTranscript} »</div>` : ''}
         ${warehouseNote ? `<div class="px-3 py-1.5 rounded-lg bg-amber-50/70 border border-amber-100 text-[11px] text-amber-900"><i class="fa-solid fa-warehouse mr-1.5 text-amber-600"></i><strong>Quai :</strong> ${warehouseNote}</div>` : ''}
 
@@ -1899,6 +1957,7 @@ function applyFilters() {
           <span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 font-bold border border-amber-200">${syn.prioLabel}</span>
         </div>
         <div class="text-slate-800"><strong class="text-slate-900">Motif :</strong> ${syn.incident}</div>
+        ${syn.etaBreakdown ? `<div class="text-[11px] font-mono text-cyan-900 bg-cyan-50/70 px-2 py-1 rounded border border-cyan-100"><i class="fa-solid fa-location-arrow mr-1 text-cyan-600"></i>${syn.etaBreakdown}</div>` : ''}
         <div class="text-slate-600"><strong class="text-indigo-700">Analyse IA :</strong> ${syn.aiSummary}</div>
         ${syn.voice ? `<div class="text-[11px] italic text-indigo-900 bg-indigo-50/60 px-2 py-1 rounded border border-indigo-100"><i class="fa-solid fa-headset mr-1"></i>« ${syn.voice} »</div>` : ''}
         ${syn.whNote ? `<div class="text-[11px] text-amber-900 bg-amber-50/60 px-2 py-1 rounded border border-amber-100"><i class="fa-solid fa-warehouse mr-1"></i>${syn.whNote}</div>` : ''}
@@ -2646,6 +2705,9 @@ function renderActiveEventCard(data) {
   const incident = data.incident || data.incident_reason || truck.comment || "Trafic suivi manuellement";
   const axis = data.axis || truck.axis || "--";
   const cargo = data.cargo_type || data.cargo || truck.cargo || "--";
+  const etaBreakdown = data.eta_breakdown || (data.dock_status && data.dock_status.eta_breakdown) || truck.eta_breakdown || "";
+  const routePoints = data.route_points || (data.dock_status && data.dock_status.route_points) || truck.route_points || null;
+
   const rawEta = data.eta_calculated || data.delayed_eta || data.eta || truck.eta_calculated || (data.projected_eta ? data.projected_eta.slice(11, 16) : null);
   const etaBase = rawEta || (() => {
     const d = new Date(Date.now() + (120 + delay) * 60000);
@@ -2654,26 +2716,31 @@ function renderActiveEventCard(data) {
   const eta = String(etaBase).replace(':', 'h');
   const decision = data.decision || data.arbitration_summary || truck.decision || (isCritical ? "Arbitrage requis par l'exploitant." : null);
 
+  if (routePoints && state.maps.main) {
+    drawRoutePolylineOnMap(state.maps.main, routePoints, 'dash', isCritical);
+  }
+
   const badge = delay > 0 ? `<span class="mono px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold">+${delay} min de retard</span>` : `<span class="mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">Trafic nominal</span>`;
   cardContainer.className = isCritical ? "p-4 rounded-xl border text-xs text-slate-800 transition-all border-amber-400 bg-amber-50/85 shadow-md ring-2 ring-amber-300" : "p-4 rounded-xl border text-xs text-slate-700 transition-all border-slate-200 bg-white shadow-sm";
 
   cardContainer.innerHTML = `
-    <div class="space-y-3">
-      <div class="flex items-center justify-between border-b ${isCritical ? 'border-amber-200' : 'border-slate-100'} pb-2.5">
-        <div class="flex items-center gap-2">
+    <div class="space-y-2.5">
+      <div class="flex items-center justify-between border-b ${isCritical ? 'border-amber-200' : 'border-slate-100'} pb-2">
+        <div class="flex items-center gap-2 flex-wrap">
           <span class="font-bold text-sm ${isCritical ? 'text-amber-950 font-extrabold' : 'text-slate-900'}">${truckId} <span class="text-slate-500 font-mono text-[11px] mr-1">(${licensePlate})</span> <span class="text-cyan-700 font-mono text-[11px]">(${driverToken})</span> &bull; ${incident}</span>
           ${isCritical ? '<span class="mono text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-amber-600 text-white animate-pulse">ACTION REQUISE</span>' : ''}
           ${getPriorityBadge(priority)}
         </div>
         ${badge}
       </div>
-      <div class="grid grid-cols-2 gap-3 text-slate-600 text-xs">
-        <div><strong class="text-slate-800">Position :</strong> ${axis}</div>
+      <div class="grid grid-cols-2 gap-2.5 text-slate-600 text-xs">
+        <div><strong class="text-slate-800">Axe :</strong> ${axis}</div>
         <div><strong class="text-slate-800">Coût estimé :</strong> <span class="font-bold ${cost > 0 ? 'text-rose-600' : 'text-emerald-700'}">${cost} €</span></div>
         <div><strong class="text-slate-800">Cargaison :</strong> <span class="italic text-cyan-800">${cargo}</span></div>
         <div><strong class="text-slate-800">ETA calculé :</strong> <span class="text-amber-700 font-bold">${eta}</span></div>
       </div>
-      ${decision ? `<div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-700 leading-relaxed"><strong class="text-emerald-700"><i class="fa-solid fa-circle-info mr-1.5"></i>Infos :</strong> ${decision}</div>` : ''}
+      ${etaBreakdown ? `<div class="px-3 py-1.5 rounded-lg bg-cyan-50/90 border border-cyan-200 text-[11px] text-cyan-950 font-mono"><i class="fa-solid fa-route mr-1.5 text-cyan-600"></i><strong>Trajet &amp; Calcul ETA :</strong> ${etaBreakdown}</div>` : ''}
+      ${decision ? `<div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-700 leading-relaxed"><strong class="text-emerald-700"><i class="fa-solid fa-circle-info mr-1.5"></i>Infos :</strong> ${decision}</div>` : ''}
     </div>`;
 }
 
@@ -2780,7 +2847,7 @@ function exportArbitrationPDF(id) {
 
   // Bloc 2 : Chronologie & Horodatages
   setText('pdf-alert-time', alertEmissionDisplay);
-  setText('pdf-eta-time', etaFullDisplay);
+  setText('pdf-eta-time', syn.etaBreakdown ? `${etaFullDisplay} (${syn.etaBreakdown})` : etaFullDisplay);
   setText('pdf-resolved-time', resolutionDisplay);
   setText('pdf-delay', `+${syn.delay} min`);
 
@@ -2854,7 +2921,7 @@ function exportSelectedToCSV(mode) {
     const etaEstimated = formatDisplayDateTime(computeEstimatedArrivalIso(item, rawAlertTs, delay));
     const cost = item.cost || item.cost_eur || 0;
     const decision = (item.choice || item.decision || "N/A").replace(/"/g, '""');
-    const fullSynthesis = `${syn.incident} | ${syn.aiSummary} | ${syn.operatorConclusion}`.replace(/"/g, '""');
+    const fullSynthesis = `${syn.incident} | ${syn.etaBreakdown ? syn.etaBreakdown + ' | ' : ''}${syn.aiSummary} | ${syn.operatorConclusion}`.replace(/"/g, '""');
     
     csv += `"${item.id || item.truck_id}";"${date}";"${item.truck_id}";"${item.driver_token || '--'}";"${syn.axis}";"${syn.cargo}";"${syn.prioLabel}";"${delay}";"${alertEmission}";"${etaEstimated}";"${cost}";"${decision}";"${fullSynthesis}"\n`;
   });
@@ -2878,8 +2945,8 @@ function exportSelectedToCSV(mode) {
 const ARCH_NODE_DETAILS = {
   ingestion: {
     title: "1. Ingestion Télémétrique & Simulation Certifiée",
-    file: "fabric_producer.py / api/routes.py",
-    desc: "Les capteurs IoT de la flotte (31 véhicules) publient en continu dans Microsoft Fabric Eventstream (Event Hubs). Le simulateur TMS (/api/simulate/custom-truck) injecte des scénarios signés par jeton Entra ID avec transcription vocale Web Speech API.",
+    file: "fabric_realtime_simulator.py / api/routes.py",
+    desc: "Les capteurs IoT de la flotte (30 véhicules) publient dans Microsoft Fabric Eventstream (Event Hubs) à cadence réaliste (30s, 4% d'incidents pondérés). Le simulateur TMS (/api/simulate/custom-truck) injecte des scénarios signés par jeton Entra ID avec coords GPS et transcription vocale.",
     proto: "Event Hubs (AMQP) & REST POST",
     latency: "Streaming continu (tr/min)",
     resilience: "Checkpointing partitionné EventHubConsumerClient"
@@ -2887,23 +2954,23 @@ const ARCH_NODE_DETAILS = {
   finops: {
     title: "2. Edge Gating FinOps (Filtrage 0-Token)",
     file: "fabric_agent_consumer.py :: should_trigger_llm()",
-    desc: "Avant d'invoquer un LLM, un moteur déterministe évalue la priorité (P1-P3), le retard (<=15m nominal, >30m P2, >60m P1) et les mots-clés critiques (accident, frigo, crevaison, douane). Environ 80 % des trames nominales sont résolues à 0 token.",
+    desc: "Avant d'invoquer un LLM, un moteur déterministe évalue la priorité (P1-P3), les franchises SLA (120m P1, 30m P2, 20m P3), un cooldown anti-rafale de 15 min par véhicule et les avaries critiques. Plus de 90 % des trames nominales sont résolues à 0 token.",
     proto: "Rules Engine Python in-memory",
     latency: "< 2 ms (0 € coût LLM)",
     resilience: "Respect du bouton Pause IA (SYSTEM_HEARTBEAT)"
   },
   langgraph: {
-    title: "3. Orchestration Multi-Agents LangGraph",
+    title: "3. Orchestration Multi-Agents LangGraph & Azure Maps",
     file: "agent_graph.py :: logistics_agent_graph",
-    desc: "Graphe d'états exécutant séquentiellement : (1) Pseudonymisation RGPD (DriverToken), (2) Interrogation KQL du temps de conduite légal (RSE), (3) Calcul de l'ETA projeté (projected_eta), ouverture de quai WMS et pénalités contractuelles SLA.",
-    proto: "Azure API Management (APIM) -> Azure OpenAI",
+    desc: "Graphe parallèle Fan-Out/Fan-In : (1) Pseudonymisation RGPD (DriverToken), (2) Interrogation KQL du temps de conduite légal (RSE +45m), (3) Routage GPS Poids Lourd temps réel via Azure Maps Route Directions (route_points + eta_breakdown) et (4) Arbitrage SLA + synthèse LLM.",
+    proto: "Azure Maps REST + APIM -> Azure OpenAI",
     latency: "~1.2 s à 2.4 s par arbitrage",
-    resilience: "Fallback déterministe sécurisé si quota/timeout LLM"
+    resilience: "Repli Haversine & Fallback déterministe 0-token"
   },
   cosmos_hitl: {
     title: "4. Persistance Cosmos DB & Boucle Humaine (HITL)",
     file: "fabric_agent_consumer.py / main.py / js/main.js",
-    desc: "Upsert temps réel dans TourDeControleDB/production_state avec protection anti-écrasement tant qu'un dossier HITL n'est pas tranché. Si le surcoût dépasse le seuil configuré ou en cas d'alerte critique P3, l'exploitant valide ou reporte l'opération.",
+    desc: "Upsert temps réel dans TourDeControleDB/production_state avec protection anti-écrasement tant qu'un dossier HITL n'est pas tranché. Les dossiers P1/P2 <= 300 € sont auto-résolus ; seuls les enjeux > 300 € ou alertes critiques P3 remontent à l'exploitant.",
     proto: "Azure Cosmos DB SDK + Polling REST 30s",
     latency: "< 40 ms lecture/écriture",
     resilience: "Archivage audit HISTORY_USAGE (TTL 90 jours)"
@@ -2938,90 +3005,97 @@ const MULTI_AGENT_NODE_DETAILS = {
   supervisor: {
     title: "Superviseur Central : TourDeControle-Supervisor",
     file: "agent_graph.py :: build_logistics_graph()",
-    desc: "Compile le StateGraph LangGraph, initialise l'état partagé LogisticsAgentState et orchestre la vérification RGPD, le contrôle RSE, le routage WMS et l'arbitrage financier SLA.",
-    pattern: "LangGraph StateGraph",
-    tool: "Azure OpenAI gpt-5-mini (APIM)",
+    desc: "Compile le StateGraph LangGraph (Fan-Out / Fan-In), fusionne les résultats RSE (KQL) et GPS Poids Lourd (Azure Maps Route Directions), chiffre les pénalités SLA et rédige le compte-rendu d'arbitrage.",
+    pattern: "LangGraph StateGraph (Fan-Out/In)",
+    tool: "Azure OpenAI gpt-5-mini + Azure Maps",
     guardrail: "Fallback déterministe 0-tok",
     promptType: "PROMPT SYSTÈME LLM",
     params: [
       { label: "Déploiement", value: "gpt-5-mini / gpt-4o-mini" },
-      { label: "Température", value: "0.1 (Déterministe)" },
+      { label: "Routage GPS", value: "Azure Maps (travelMode=truck)" },
       { label: "Max Tokens", value: "600 tokens / arbitrage" },
       { label: "Cooldown", value: "900 s (15 min / camion)" }
     ],
-    prompt: `Tu es le Superviseur Logistique IA (TourDeControle-Supervisor).
-Analyse l'incident télémétrique, la conformité RSE (KQL), la disponibilité des quais WMS et les pénalités contractuelles SLA.
+    prompt: `Tu es le Superviseur IA d'une Tour de Contrôle Fret.
+Rédige un compte-rendu d'arbitrage opérationnel de 2 à 3 phrases claires.
+Contexte fusionné :
+- Itinéraire GPS & ETA réel : {eta_breakdown} (distance_km, trajet base + retard trafic + pause RSE).
+- Pénalités SLA calculées par le moteur déterministe : {calculated_cost} €.
 Règles strictes :
 1. Ne jamais exposer de données nominatives (utiliser uniquement DriverToken).
-2. Calculer l'ETA projeté en intégrant les coupures obligatoires RSE (+45 min si conduite >= 4h30).
-3. Escalader en PENDING_HITL uniquement si le surcoût dépasse le seuil HITL (300 €) ou sur alerte critique P3.
-4. Produire une synthèse opérationnelle concise en français.`
+2. Mentionner explicitement l'ETA projeté et l'impact RSE/trafic Azure Maps.
+3. Escalader en PENDING_HITL uniquement si Coût > 300 € ou alerte critique P3.`
   },
   agent_rgpd: {
     title: "Nœud 1 : Garde-Fou RGPD & Pseudonymisation",
-    file: "agent_graph.py :: node_privacy_guard()",
-    desc: "Vérifie qu'aucune donnée personnelle (nom, prénom, téléphone, email) ne transite vers Azure OpenAI. Seul le jeton pseudonymisé DriverToken (ex: DRV-901) est conservé dans le contexte.",
+    file: "agent_graph.py :: monitor_node()",
+    desc: "Filtre FinOps Edge Gating et contrôle RGPD : vérifie qu'aucune donnée personnelle (nom, prénom, téléphone, email) ne transite vers Azure OpenAI. Seul le jeton pseudonymisé DriverToken (ex: DRV-901) est conservé.",
     pattern: "Data Minimization (RGPD Art. 5)",
-    tool: "privacy_guard() + Regex PII",
-    guardrail: "Blocage PII avant appel LLM",
-    promptType: "DIRECTIVE CONFORMITÉ RGPD",
+    tool: "monitor_node() + Token Validator",
+    guardrail: "Court-circuit 0-token si nominal",
+    promptType: "DIRECTIVE CONFORMITÉ RGPD & FINOPS",
     params: [
       { label: "Identifiant autorisé", value: "DriverToken (DRV-XXX)" },
       { label: "Champs purgés", value: "Nom, Téléphone, Email" },
       { label: "Rétention Audit", value: "TTL 90 jours (7 776 000 s)" },
       { label: "Exécution", value: "Locale Python (0 token)" }
     ],
-    prompt: `[RÈGLE DE SÉCURITÉ RGPD - ART. 5]
+    prompt: `[RÈGLE DE SÉCURITÉ RGPD & FINOPS - ART. 5]
 - Vérifier la présence d'un DriverToken pseudonymisé valide.
-- Masquer automatiquement toute chaîne correspondant à un nom propre, numéro de téléphone ou adresse email dans DriverVoiceTranscript avant sérialisation vers le LLM.
-- Journaliser uniquement l'identifiant technique du véhicule (TruckId) et le jeton conducteur.`
+- Masquer toute donnée nominative dans DriverVoiceTranscript avant sérialisation LLM.
+- Court-circuiter l'appel LLM (MAINTAIN_ROUTE, 0 token) si priorité < P3, retard < 15 min et absence d'avarie critique.`
   },
   agent_rse: {
     title: "Nœud 2 : Spécialiste Réglementation Sociale (RSE)",
-    file: "fabric_kql_service.py :: check_driver_rse()",
-    desc: "Interroge la fonction KQL CheckDriverRSE dans Microsoft Fabric Eventhouse pour vérifier le temps de conduite continu restant. Impose automatiquement +45 min de coupure légale si le plafond de 4h30 est atteint.",
+    file: "agent_graph.py :: dispatcher_node()",
+    desc: "Interroge en parallèle la fonction KQL CheckDriverRSE dans Microsoft Fabric Eventhouse pour vérifier le temps de conduite continu restant. Impose automatiquement +45 min de coupure légale si le plafond de 4h30 est atteint.",
     pattern: "Tool Calling KQL Temps Réel",
-    tool: "Azure Kusto Data SDK (KQL)",
-    guardrail: "Majoration ETA si quota atteint",
+    tool: "query_driver_rse_fabric() (KQL)",
+    guardrail: "Majoration ETA (+45m) si quota atteint",
     promptType: "REQUÊTE & RÈGLE MÉTIER RSE",
     params: [
       { label: "Fonction KQL", value: "CheckDriverRSE(DriverToken)" },
       { label: "Seuil conduite", value: "4h30 (270 min max continu)" },
       { label: "Pause imposée", value: "+45 min (CE n° 561/2006)" },
-      { label: "Fallback local", value: "Détection mots-clés tachy" }
+      { label: "Exécution", value: "Parallèle avec Azure Maps" }
     ],
     prompt: `// Requête KQL exécutée sur Microsoft Fabric Eventhouse :
 CheckDriverRSE(driver_token='{DriverToken}')
 
 // Directive d'arbitrage transmise au Superviseur :
 - Si RemainingDrivingMinutes <= 15 ou mention d'arrêt obligatoire :
-  -> Ajouter +45 minutes de coupure réglementaire au retard total.
-  -> Signaler 'Coupure RSE obligatoire intégrée à l'ETA' dans la synthèse.`
+  -> Ajouter mandatory_break_minutes = +45 min au calcul d'ETA.
+  -> Intégrer la coupure RSE dans eta_breakdown.`
   },
   agent_wms: {
-    title: "Nœud 3 : Coordinateur Logistique & Quai WMS",
-    file: "agent_graph.py :: node_wms_routing()",
-    desc: "Croise le motif télémétrique, la transcription radio STT du chauffeur et les consignes de l'entrepôt récepteur pour recalculer projected_eta et réaffecter un quai de délestage.",
-    pattern: "Multimodal Context Fusion",
-    tool: "wms_dock_router() + KQL",
-    guardrail: "Priorisation dynamique flux P3",
-    promptType: "PROMPT & LOGIQUE ROUTAGE WMS",
+    title: "Nœud 3 : Coordinateur GPS Azure Maps & Quai WMS",
+    file: "agent_graph.py :: router_node() / fetch_azure_maps_truck_route()",
+    desc: "Interroge l'API Azure Maps Route Directions (profil Poids Lourd + trafic live) entre la position GPS du camion et l'entrepôt cible, extrait la polyligne routière Leaflet, interroge les quais WMS (KQL) et construit la justification détaillée de l'ETA.",
+    pattern: "GPS Truck Routing + WMS KQL",
+    tool: "Azure Maps Route Directions + KQL",
+    guardrail: "Repli géodésique Haversine si offline",
+    promptType: "PIPELINE GPS AZURE MAPS & ROUTAGE WMS",
     params: [
-      { label: "Horizon base ETA", value: "T0 + 120 min + DelayMinutes" },
-      { label: "Sources fusionnées", value: "GPS + Radio STT + Note Quai" },
-      { label: "Mode délestage", value: "Quai secondaire / Urgence P3" },
-      { label: "Format sortie", value: "HH:MM + ISO 8601" }
+      { label: "API GPS", value: "atlas.microsoft.com/route/directions" },
+      { label: "Profil véhicule", value: "travelMode=truck & traffic=true" },
+      { label: "Formule ETA", value: "Trajet_Base + Max(Télémétrie, Trafic) + RSE" },
+      { label: "Sorties Carte", value: "route_points (Leaflet) & eta_breakdown" }
     ],
-    prompt: `Tu es le Coordinateur Quais & Routage WMS.
-À partir de CurrentAxis, WarehouseId, DriverVoiceTranscript et WarehouseTextNote :
-1. Évaluer si l'entrepôt accorde une clause dérogatoire (ex: météo exceptionnelle).
-2. Recalculer l'heure d'arrivée estimée (projected_eta) en intégrant le retard et la coupure RSE éventuelle.
-3. Proposer une réaffectation de quai (ex: Quai Frigo #1 en urgence pour P3, Quai secondaire pour P2).`
+    prompt: `// 1. Appel GPS Temps Réel Azure Maps Route Directions :
+GET /route/directions/json?travelMode=truck&traffic=true&vehicleCommercial=true
+    &query={origin_lat},{origin_lng}:{warehouse_lat},{warehouse_lng}
+
+// 2. Calcul déterministe de l'heure d'arrivée (projected_eta) :
+ETA = T_now + no_traffic_minutes + max(delay_minutes, trafficDelayInSeconds/60) + mandatory_break_minutes
+
+// 3. Sortie structurée :
+- Polyligne GPS (route_points) tracée sur Leaflet
+- Justification lisible (eta_breakdown) affichée dans Tour de Contrôle & Arbitrages HITL`
   },
   agent_finops: {
     title: "Nœud 4 : Arbitre Financier SLA & Escalade HITL",
-    file: "agent_graph.py :: node_sla_arbitration()",
-    desc: "Chiffre les pénalités contractuelles selon la matrice SLA (P1/P2/P3) et décide de la clôture autonome (AUTO_RESOLVED) ou du verrouillage humain (PENDING_HITL).",
+    file: "agent_graph.py :: supervisor_node()",
+    desc: "Chiffre les pénalités contractuelles selon la matrice SLA (P1/P2/P3) à partir du retard cumulé (trafic Azure Maps + coupure RSE) et décide de la clôture autonome (AUTO_RESOLVED) ou du verrouillage humain (PENDING_HITL).",
     pattern: "Human-in-the-Loop (4-Yeux)",
     tool: "SLA Rules Engine + Cosmos DB",
     guardrail: "Escalade si > 300 € ou P3 critique",
@@ -3036,7 +3110,7 @@ CheckDriverRSE(driver_token='{DriverToken}')
 Coût_SLA = max(0, Retard_Total - Franchise_Priorité) × Tarif_Minute + Forfait_Réacheminement
 
 Règle de décision finale (AUTO vs HITL) :
-- SI Coût_SLA > Seuil_HITL (300 €) OU (Priorité == P3 ET avarie critique / retard >= 30 min) :
+- SI Coût_SLA > Seuil_HITL (300 €) OU (Priorité == P3 ET avarie critique / retard >= 20 min) :
   -> Statut = PENDING_HITL (Validation exploitant obligatoire).
 - SINON :
   -> Statut = AUTO_RESOLVED (Clôture autonome par l'agent IA).`
@@ -3187,7 +3261,7 @@ function initArchitectureFlowView() {
     runStepAnimation([
       { node: 'ingestion', msg: "Étape 1/3 : Trame GPS reçue sur Eventstream (TRUCK-07, retard +10 min, fret P1)." },
       { node: 'finops', msg: "Étape 2/3 : Edge Gating FinOps -> Retard <= 15 min sans mot-clé critique. Bypass LLM (0 token consommé)." },
-      { node: 'cosmos_hitl', msg: "Étape 3/3 : Upsert direct dans Cosmos DB (status: NOMINAL, ETA recalculé) et mise à jour carte." }
+      { node: 'cosmos_hitl', msg: "Étape 3/3 : Upsert direct dans Cosmos DB (status: NOMINAL) et mise à jour carte." }
     ], "SIMULATION 0-TOKEN");
   });
 
@@ -3197,8 +3271,8 @@ function initArchitectureFlowView() {
       { node: 'finops', msg: "Étape 2/6 : Edge Gating FinOps -> Seuil P3 dépassé + mot-clé 'crevaison'. Escalade vers LangGraph." },
       { node: 'langgraph', subnode: 'subnode-rgpd', msg: "Étape 3/6 : Node 1 RGPD -> Pseudonymisation du conducteur (DRV-TEST-999) avant appel GPT-5." },
       { node: 'langgraph', subnode: 'subnode-rse', msg: "Étape 4/6 : Node 2 RSE KQL -> Vérification temps de conduite légal dans Fabric Eventhouse." },
-      { node: 'langgraph', subnode: 'subnode-wms', msg: "Étape 5/6 : Node 3 Router WMS -> Recalcul ETA (19h21) et pénalités SLA (1 850 € > seuil HITL)." },
-      { node: 'cosmos_hitl', msg: "Étape 6/6 : Persistance Cosmos DB (PENDING_HITL) + Trace OpenTelemetry Foundry + File Arbitrage." }
+      { node: 'langgraph', subnode: 'subnode-wms', msg: "Étape 5/6 : Node 3 Azure Maps & WMS -> Calcul trajet poids lourd (218 km, 185m + 90m trafic = 19h21) + Quai." },
+      { node: 'cosmos_hitl', msg: "Étape 6/6 : Persistance Cosmos DB (PENDING_HITL + polyligne GPS) + Trace OpenTelemetry Foundry." }
     ], "SIMULATION LANGGRAPH + HITL");
   });
 
@@ -3257,12 +3331,12 @@ function initArchitectureFlowView() {
       },
       {
         nodes: ['supervisor', 'agent_wms'],
-        msg: "Étape 3/4 : Agent WMS -> Recalcul ETA (18h35), réaffectation automatique sur le Quai B4.",
-        stateObj: { truck_id: "TRUCK-05", projected_eta: "18:35", assigned_dock: "QUAI-B4" }
+        msg: "Étape 3/4 : Agent GPS Azure Maps & WMS -> 142 km via A4 (115m base + 35m trafic = 18h35), Quai B4.",
+        stateObj: { truck_id: "TRUCK-05", route_source: "azure-maps-live", distance_km: 142, projected_eta: "18:35" }
       },
       {
         nodes: ['supervisor', 'agent_finops'],
-        msg: "Étape 4/4 : Agent FinOps -> Surcoût SLA = 175 € (< seuil 300 €). Clôture AUTO_RESOLVED sans HITL.",
+        msg: "Étape 4/4 : Agent FinOps -> Surcoût SLA = 175 € (<= seuil 300 €). Clôture AUTO_RESOLVED sans HITL.",
         stateObj: { truck_id: "TRUCK-05", sla_cost_eur: 175, requires_hitl: false, status: "AUTO_RESOLVED" }
       }
     ], "SCÉNARIO AUTO (P2)");
@@ -3282,8 +3356,8 @@ function initArchitectureFlowView() {
       },
       {
         nodes: ['supervisor', 'agent_wms'],
-        msg: "Étape 3/4 : Agent WMS -> Décalage créneau entrepôt WH-NTE à 19h05.",
-        stateObj: { truck_id: "TRUCK-11", total_delay_min: 65, projected_eta: "19:05", dock_rescheduled: true }
+        msg: "Étape 3/4 : Agent GPS Azure Maps & WMS -> 185 km via A11 (145m base + 20m retard + 45m RSE = 19h05).",
+        stateObj: { truck_id: "TRUCK-11", route_source: "azure-maps-live", distance_km: 185, projected_eta: "19:05" }
       },
       {
         nodes: ['supervisor', 'agent_finops'],
@@ -3307,13 +3381,13 @@ function initArchitectureFlowView() {
       },
       {
         nodes: ['supervisor', 'agent_wms'],
-        msg: "Étape 3/4 : Agent WMS -> Ouverture urgence Quai Frigo #1 à Lille, ETA 19h05 (+65 min).",
-        stateObj: { truck_id: "TRUCK-01", projected_eta: "19:05", emergency_cold_dock: "WH-LIL-01" }
+        msg: "Étape 3/4 : Agent GPS Azure Maps & WMS -> 164 km via A1 (130m base + 50m trafic = 19h05), Quai Frigo #1.",
+        stateObj: { truck_id: "TRUCK-01", route_source: "azure-maps-live", distance_km: 164, projected_eta: "19:05" }
       },
       {
         nodes: ['supervisor', 'agent_finops'],
-        msg: "Étape 4/4 : Agent FinOps -> Enjeu P3 = 1 475 € (> seuil HITL). Verrouillage dossier dans Arbitrages & Suivi.",
-        stateObj: { truck_id: "TRUCK-01", sla_cost_eur: 1475, requires_hitl: true, status: "PENDING_HITL" }
+        msg: "Étape 4/4 : Agent FinOps -> Enjeu P3 = 1 250 € (> seuil HITL). Verrouillage dossier dans Arbitrages & Suivi.",
+        stateObj: { truck_id: "TRUCK-01", sla_cost_eur: 1250, requires_hitl: true, status: "PENDING_HITL" }
       }
     ], "SCÉNARIO URGENCE P3 + HITL");
   });

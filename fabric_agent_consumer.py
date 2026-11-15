@@ -387,11 +387,11 @@ def _should_escalate_to_human(
     return False
 
 
-# === INTÉGRATION LANGGRAPH (RGPD + HISTORISATION KQL + TRACING FOUNDRY) ===
+# === INTÉGRATION LANGGRAPH (RGPD + AZURE MAPS + KQL + TRACING FOUNDRY) ===
 
 
 async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, Any]:
-    """Exécute le graphe LangGraph complet (avec KQL, RSE et Tracing Foundry) de manière asynchrone."""
+    """Exécute le graphe LangGraph complet (avec Azure Maps, KQL, RSE et Tracing Foundry)."""
     truck_id = str(event_data.get("TruckId") or event_data.get("truck_id") or "INCONNU")
     delay_minutes = int(
         event_data.get("DelayMinutes") or event_data.get("delay_minutes") or 0
@@ -403,6 +403,8 @@ async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, 
     incident_reason = str(
         event_data.get("IncidentReason") or event_data.get("incident_reason") or "RAS"
     )
+    lat_raw = event_data.get("Latitude") or event_data.get("latitude")
+    lng_raw = event_data.get("Longitude") or event_data.get("longitude")
 
     initial_state = {
         "truck_id": truck_id,
@@ -416,6 +418,8 @@ async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, 
         or "WH-GEN",
         "incident_reason": incident_reason,
         "priority": priority,
+        "latitude": float(lat_raw) if lat_raw is not None else None,
+        "longitude": float(lng_raw) if lng_raw is not None else None,
         "cargo_type": event_data.get("CargoType") or event_data.get("cargo_type"),
         "driver_voice_transcript": event_data.get("DriverVoiceTranscript")
         or event_data.get("driver_voice_transcript"),
@@ -423,6 +427,9 @@ async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, 
         or event_data.get("warehouse_text_note"),
         "rse_status": None,
         "dock_status": None,
+        "projected_eta": None,
+        "eta_breakdown": None,
+        "route_points": None,
         "final_decision": None,
         "requires_hitl": False,
         "effective_cost_eur": 0.0,
@@ -459,11 +466,19 @@ async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, 
         projected_eta = final_state.get("projected_eta") or (
             dock_status.get("projected_eta") if isinstance(dock_status, dict) else None
         )
+        eta_breakdown = final_state.get("eta_breakdown") or (
+            dock_status.get("eta_breakdown") if isinstance(dock_status, dict) else None
+        )
+        route_points = final_state.get("route_points") or (
+            dock_status.get("route_points") if isinstance(dock_status, dict) else None
+        )
 
         if span is not None:
             span.set_attribute("logistics.requires_human", requires_human)
             span.set_attribute("logistics.cost_eur", cost_eur)
             span.set_attribute("logistics.decision", decision_summary)
+            if eta_breakdown:
+                span.set_attribute("logistics.eta_breakdown", str(eta_breakdown))
             span.set_attribute("gen_ai.request.model", model_used)
             span.set_attribute("gen_ai.response.model", model_used)
             span.set_attribute("gen_ai.usage.input_tokens", prompt_tokens)
@@ -474,6 +489,9 @@ async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, 
             "cost": cost_eur,
             "decision": decision_summary,
             "projected_eta": projected_eta,
+            "eta_breakdown": eta_breakdown,
+            "route_points": route_points,
+            "effective_delay": int(final_state.get("delay_minutes") or delay_minutes),
             "prompt_tokens": prompt_tokens,
             "completion_tokens": completion_tokens,
             "model_name": model_used,
@@ -570,6 +588,9 @@ async def on_event(partition_context, event):
                         else f"[AUTO-RÉSOLU FALLBACK] {filter_reason} — Traitement autonome sans escalade (enjeu {rule_cost:.0f} € <= {hitl_threshold:.0f} €)."
                     ),
                     "projected_eta": None,
+                    "eta_breakdown": None,
+                    "route_points": None,
+                    "effective_delay": delay,
                     "prompt_tokens": 0,
                     "completion_tokens": 0,
                     "model_name": DEPLOYMENT_NAME,
@@ -635,7 +656,7 @@ async def on_event(partition_context, event):
         effective_delay = (
             max(delay, int(existing_doc.get("delay_minutes", 0)))
             if keep_existing_hitl
-            else delay
+            else (int(ai_res["effective_delay"]) if ai_res else delay)
         )
         raw_eta = (
             (ai_res.get("projected_eta") if ai_res else None)
@@ -646,6 +667,15 @@ async def on_event(partition_context, event):
             or (existing_doc.get("projected_eta") if keep_existing_hitl else None)
         )
         eta_hhmm, eta_iso = _compute_eta_fields(raw_eta, now_dt, effective_delay)
+        eta_breakdown = (
+            (ai_res.get("eta_breakdown") if ai_res else None)
+            or existing_doc.get("eta_breakdown")
+            or f"Projection déterministe : {eta_hhmm} (+{effective_delay} min)"
+        )
+        route_points = (
+            (ai_res.get("route_points") if ai_res else None)
+            or existing_doc.get("route_points")
+        )
 
         document = {
             "id": truck_id,
@@ -681,6 +711,8 @@ async def on_event(partition_context, event):
             "projected_eta": eta_iso,
             "eta_calculated": eta_hhmm,
             "delayed_eta": eta_hhmm,
+            "eta_breakdown": eta_breakdown,
+            "route_points": route_points,
             "incident_reason": incident_raw
             if incident_raw != "RAS"
             else (existing_doc.get("incident_reason") or "RAS"),
@@ -748,6 +780,7 @@ async def on_event(partition_context, event):
                         "projected_eta": eta_iso,
                         "eta_calculated": eta_hhmm,
                         "delayed_eta": eta_hhmm,
+                        "eta_breakdown": eta_breakdown,
                         "iso_time": now_iso,
                     }
                     await asyncio.to_thread(container_client.upsert_item, usage_doc)
