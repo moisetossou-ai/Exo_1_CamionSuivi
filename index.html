@@ -413,7 +413,7 @@
       </div>
     </main>
 
-<!-- VUE 4 : HISTORIQUE RESTAURÉ & FILTRES PÉRIODE + PAGINATION -->
+    <!-- VUE 4 : HISTORIQUE RESTAURÉ & FILTRES PÉRIODE + PAGINATION -->
     <main id="view-history" class="p-6 flex-1 w-full space-y-4 hidden">
       <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
         <div class="p-4 rounded-2xl bg-white border border-slate-200 space-y-1.5 shadow-sm">
@@ -797,7 +797,7 @@
       </div>
     </main>
 
-<!-- VUE 7 : USAGE IA & FILTRES PÉRIODE + PAGINATION -->
+    <!-- VUE 7 : USAGE IA & FILTRES PÉRIODE + SÉLECTION + PAGINATION -->
     <main id="view-usage" class="p-6 flex-1 w-full space-y-4 hidden">
       <!-- Filtre de ciblage IA -->
       <div class="p-3.5 bg-white rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
@@ -815,17 +815,38 @@
       </div>
       
       <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
-        <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-1.5"><div class="text-slate-500 text-xs font-medium">Modèle de Déploiement Actif</div><div id="usage-active-model" class="text-sm font-bold text-slate-900 mono truncate">gpt-5-mini</div></div>
-        <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-1.5"><div class="text-slate-500 text-xs font-medium">Tokens Entrants (Prompt)</div><div id="usage-prompt-tokens" class="text-2xl font-bold text-cyan-700 mono">0</div></div>
-        <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-1.5"><div class="text-slate-500 text-xs font-medium">Tokens Sortants (Completion)</div><div id="usage-completion-tokens" class="text-2xl font-bold text-emerald-600 mono">0</div></div>
-        <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-1.5"><div class="text-slate-500 text-xs font-medium">Total Tokens Consommés</div><div id="usage-total-tokens" class="text-2xl font-bold text-amber-600 mono">0</div></div>
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-1.5">
+          <div class="text-slate-500 text-xs font-medium">Modèle de Déploiement Actif</div>
+          <div id="usage-active-model" class="text-sm font-bold text-slate-900 mono truncate">gpt-5-mini</div>
+        </div>
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-1">
+          <div class="flex items-center justify-between text-slate-500 text-xs font-medium">
+            <span>Tokens Entrants (Prompt)</span>
+            <span id="usage-prompt-scope" class="text-[10px] font-mono text-slate-400">Période filtrée</span>
+          </div>
+          <div id="usage-prompt-tokens" class="text-2xl font-bold text-cyan-700 mono">0</div>
+        </div>
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-1">
+          <div class="flex items-center justify-between text-slate-500 text-xs font-medium">
+            <span>Tokens Sortants (Completion)</span>
+            <span id="usage-completion-scope" class="text-[10px] font-mono text-slate-400">Période filtrée</span>
+          </div>
+          <div id="usage-completion-tokens" class="text-2xl font-bold text-emerald-600 mono">0</div>
+        </div>
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-1">
+          <div class="flex items-center justify-between text-slate-500 text-xs font-medium">
+            <span>Total Tokens Consommés</span>
+            <span id="usage-total-scope" class="text-[10px] font-mono text-slate-400">Période filtrée</span>
+          </div>
+          <div id="usage-total-tokens" class="text-2xl font-bold text-amber-600 mono">0</div>
+        </div>
       </div>
 
       <section class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3">
         <div class="flex items-center justify-between border-b border-slate-100 pb-2">
           <h3 class="text-xs font-bold text-slate-800 uppercase flex items-center gap-2"><i class="fa-solid fa-calendar-days text-amber-600"></i> Filtres d'Analyse des Tokens LLM</h3>
           <div class="flex items-center gap-3">
-            <button id="btn-export-usage" type="button" class="text-[11px] text-emerald-700 hover:text-emerald-800 font-bold cursor-pointer bg-emerald-50 px-2.5 py-1 rounded"><i class="fa-solid fa-download mr-1"></i>Export CSV</button>
+            <button id="btn-export-usage" type="button" class="text-[11px] text-emerald-700 hover:text-emerald-800 font-bold cursor-pointer bg-emerald-50 px-2.5 py-1 rounded"><i class="fa-solid fa-download mr-1"></i>Export CSV (Tout)</button>
             <button id="btn-reset-usage-filters" type="button" class="text-[11px] text-slate-500 hover:text-cyan-700 cursor-pointer border border-slate-200 bg-white px-2.5 py-1 rounded shadow-sm">Réinitialiser</button>
           </div>
         </div>
@@ -896,12 +917,34 @@
         </div>
       </section>
 
+      <!-- BARRE D'ACTION SÉLECTION USAGE IA (IDENTIQUE À HISTORIQUE DES COÛTS) -->
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200 text-xs">
+        <div class="flex items-center gap-4 ml-1">
+          <label class="flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer select-none">
+            <input type="checkbox" id="usage-select-all" class="w-4 h-4 rounded border-slate-300 text-cyan-600 cursor-pointer outline-none">
+            Tout sél. (page)
+          </label>
+          <span id="usage-selected-badge" class="hidden px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono font-bold text-[11px]">
+            0 ligne(s) sélectionnée(s)
+          </span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-clear-usage-sel" type="button" class="hidden px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-bold transition shadow-sm flex items-center justify-center gap-1.5 cursor-pointer">
+            <i class="fa-solid fa-xmark"></i> Désélectionner
+          </button>
+          <button id="btn-export-usage-sel" type="button" class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold transition shadow-sm flex items-center justify-center gap-1.5 cursor-pointer">
+            <i class="fa-solid fa-file-export"></i> Exporter sél.
+          </button>
+        </div>
+      </div>
+
       <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm">
         <h3 class="text-xs font-bold text-slate-800 uppercase mb-2.5">Historique d'Audit des Invocations LLM</h3>
-        <div class="overflow-x-auto max-h-[calc(100vh-530px)] min-h-[220px] overflow-y-auto custom-scroll">
+        <div class="overflow-x-auto max-h-[calc(100vh-565px)] min-h-[220px] overflow-y-auto custom-scroll">
           <table class="w-full text-left text-xs text-slate-700" id="usage-table">
             <thead class="bg-slate-50 font-mono text-[11px] border-b border-slate-200 sticky top-0 z-10">
               <tr>
+                <th class="py-2.5 px-4 text-center w-12"><i class="fa-solid fa-check-square text-slate-400"></i></th>
                 <th class="usage-sortable py-2.5 px-4 cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="date">
                   Horodatage <i id="usage-sort-icon-date" class="fa-solid fa-sort-down ml-1 text-cyan-600"></i>
                 </th>
@@ -922,7 +965,7 @@
               </tr>
             </thead>
             <tbody id="usage-table-body" class="divide-y divide-slate-100 font-mono text-[11px]">
-              <tr><td colspan="7" class="py-6 text-center text-slate-400 italic">Aucune requête LLM enregistrée.</td></tr>
+              <tr><td colspan="8" class="py-6 text-center text-slate-400 italic">Aucune requête LLM enregistrée.</td></tr>
             </tbody>
           </table>
         </div>
@@ -980,7 +1023,7 @@
           </div>
         </div>
 
-<!-- PANNEAU DE PILOTAGE CENTRALISÉ : FLUX, SYNCHRONISATION & WORKERS -->
+        <!-- PANNEAU DE PILOTAGE CENTRALISÉ : FLUX, SYNCHRONISATION & WORKERS -->
         <div id="websocket-admin-block" class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
           <div class="flex items-center gap-3">
             <div class="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center text-cyan-600 shrink-0">

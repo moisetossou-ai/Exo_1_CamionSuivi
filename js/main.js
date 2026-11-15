@@ -496,19 +496,31 @@ function setupEventListeners() {
     });
   });
 
-  // Filtres et pagination Usage IA & Tokens (100 par 100)
+  // Filtres, sélection et pagination Usage IA & Tokens (100 par 100)
+  state.selectedUsageIds = state.selectedUsageIds || new Set();
+
   const resetUsagePageAndFilter = () => {
     state.usagePagination = state.usagePagination || { page: 1, pageSize: 100 };
     state.usagePagination.page = 1;
+    state.selectedUsageIds.clear();
     applyUsageFilters();
   };
 
-  document.getElementById('usage-limit-filter')?.addEventListener('change', resetUsagePageAndFilter);
+  document.getElementById('usage-limit-filter')?.addEventListener('change', () => {
+    state.usagePagination = state.usagePagination || { page: 1, pageSize: 100 };
+    state.usagePagination.page = 1;
+    applyUsageFilters();
+  });
   document.getElementById('usage-filter-period')?.addEventListener('change', () => { toggleCustomDateVisibility('usage'); resetUsagePageAndFilter(); });
   document.getElementById('usage-filter-time')?.addEventListener('change', () => { toggleCustomTimeVisibility('usage'); resetUsagePageAndFilter(); });
   document.getElementById('usage-filter-truck')?.addEventListener('change', resetUsagePageAndFilter);
   document.getElementById('usage-filter-status')?.addEventListener('change', resetUsagePageAndFilter);
   document.getElementById('usage-filter-search')?.addEventListener('input', resetUsagePageAndFilter);
+  document.getElementById('usage-filter-date-start')?.addEventListener('change', resetUsagePageAndFilter);
+  document.getElementById('usage-filter-date-end')?.addEventListener('change', resetUsagePageAndFilter);
+  document.getElementById('usage-filter-time-start')?.addEventListener('change', resetUsagePageAndFilter);
+  document.getElementById('usage-filter-time-end')?.addEventListener('change', resetUsagePageAndFilter);
+
   document.getElementById('btn-reset-usage-filters')?.addEventListener('click', () => {
     ['usage-limit-filter', 'usage-filter-period', 'usage-filter-date-start', 'usage-filter-date-end', 'usage-filter-time', 'usage-filter-time-start', 'usage-filter-time-end', 'usage-filter-truck', 'usage-filter-status', 'usage-filter-search'].forEach(id => { const el = document.getElementById(id); if (el) el.value = (id.includes('search') || id.includes('date') || id.includes('time-start') || id.includes('time-end')) ? "" : "ALL"; });
     const elLimit = document.getElementById('usage-limit-filter'); if (elLimit) elLimit.value = "100";
@@ -525,6 +537,13 @@ function setupEventListeners() {
     state.usagePagination = state.usagePagination || { page: 1, pageSize: 100 };
     state.usagePagination.page += 1;
     applyUsageFilters();
+  });
+  document.getElementById('btn-clear-usage-sel')?.addEventListener('click', () => {
+    state.selectedUsageIds.clear();
+    document.querySelectorAll('.usage-item-checkbox').forEach(cb => { cb.checked = false; });
+    const selAll = document.getElementById('usage-select-all');
+    if (selAll) selAll.checked = false;
+    recalculateUsageKpis();
   });
   document.getElementById('btn-export-usage')?.addEventListener('click', () => exportTableToCSV('usage-table-body', 'Export_Usage_IA.csv'));
 
@@ -600,6 +619,22 @@ function setupEventListeners() {
         selectAllCb.checked = allCbs.length > 0 && allCbs.every(cb => cb.checked);
       }
     }
+    if (e.target.id === 'usage-select-all') {
+      state.selectedUsageIds = state.selectedUsageIds || new Set();
+      document.querySelectorAll('.usage-item-checkbox').forEach(cb => {
+        cb.checked = e.target.checked;
+        if (e.target.checked) state.selectedUsageIds.add(String(cb.value));
+        else state.selectedUsageIds.delete(String(cb.value));
+      });
+      recalculateUsageKpis();
+    }
+    if (e.target.classList.contains('usage-item-checkbox')) {
+      state.selectedUsageIds = state.selectedUsageIds || new Set();
+      const rowId = String(e.target.value);
+      if (e.target.checked) state.selectedUsageIds.add(rowId);
+      else state.selectedUsageIds.delete(rowId);
+      recalculateUsageKpis();
+    }
   });
 
   document.addEventListener('click', (e) => {
@@ -609,6 +644,10 @@ function setupEventListeners() {
     }
     if (e.target.closest('#btn-export-hitl-sel')) {
       exportSelectedToCSV('hitl');
+      return;
+    }
+    if (e.target.closest('#btn-export-usage-sel')) {
+      exportSelectedUsageToCSV();
       return;
     }
     if (e.target.closest('#btn-bulk-valider')) {
@@ -685,6 +724,7 @@ function setupEventListeners() {
     }
   });
 }
+
 // ==========================================
 // LOGIQUE DE BRANDING (MODAL LOGO)
 // ==========================================
@@ -948,9 +988,10 @@ function processIncomingCosmosEvent(data) {
 
   const requiresHuman = Boolean(data.requires_human || data.requires_hitl);
   const costEur = Number(data.cost_eur ?? data.cost ?? data.effective_cost_eur) || 0;
-  const pTokens = Number(data.prompt_tokens) || 320;
-  const cTokens = Number(data.completion_tokens) || 95;
-  const totTokens = Number(data.total_tokens) || (pTokens + cTokens);
+  const isZeroTokenEngine = String(data.model_name || "").includes("0-token");
+  const pTokens = data.prompt_tokens != null ? Number(data.prompt_tokens) : (isZeroTokenEngine ? 0 : 320);
+  const cTokens = data.completion_tokens != null ? Number(data.completion_tokens) : (isZeroTokenEngine ? 0 : 95);
+  const totTokens = data.total_tokens != null ? Number(data.total_tokens) : (pTokens + cTokens);
 
   const isNew = !existingTruck;
   const truck = existingTruck || { 
@@ -1136,9 +1177,9 @@ async function resolveArbitrage(idx, action, skipRender = false) {
   const alertIso = item.alert_timestamp || item.timestamp || item.created_at || item.iso_time || nowIso;
   const delayVal = Number(item.delay ?? item.delay_minutes ?? truck.delay) || 0;
   const costVal = Number(item.cost ?? item.cost_eur ?? truck.cost) || 0;
-  const pTok = Number(item.prompt_tokens) || 320;
-  const cTok = Number(item.completion_tokens) || 95;
-  const totTok = Number(item.total_tokens) || (pTok + cTok);
+  const pTok = item.prompt_tokens != null ? Number(item.prompt_tokens) : 320;
+  const cTok = item.completion_tokens != null ? Number(item.completion_tokens) : 95;
+  const totTok = item.total_tokens != null ? Number(item.total_tokens) : (pTok + cTok);
   const modelUsed = item.model_name || "gpt-5-mini";
 
   const rawEtaStr = item.eta_calculated || item.delayed_eta || item.eta || truck.eta_calculated || (item.projected_eta ? item.projected_eta.slice(11, 16) : "");
@@ -1995,13 +2036,14 @@ async function loadUsageHistory() {
     const rawTime = item.iso_time || item.resolved_at || item.timestamp || new Date().toISOString();
     const key = `${truckId}_${String(rawTime).slice(0, 16)}`;
 
-    const pTok = Number(item.prompt_tokens) || 320;
-    const cTok = Number(item.completion_tokens) || 95;
-    const totTok = Number(item.total_tokens) || (pTok + cTok);
+    const isZeroTokenEngine = String(item.model_name || "").includes("0-token");
+    const pTok = item.prompt_tokens != null ? Number(item.prompt_tokens) : (isZeroTokenEngine ? 0 : 320);
+    const cTok = item.completion_tokens != null ? Number(item.completion_tokens) : (isZeroTokenEngine ? 0 : 95);
+    const totTok = item.total_tokens != null ? Number(item.total_tokens) : (pTok + cTok);
 
     if (!mergedMap.has(key)) {
       mergedMap.set(key, {
-        id: item.id || key,
+        id: String(item.id || key),
         truck_id: truckId,
         model_name: item.model_name || "gpt-5-mini",
         prompt_tokens: pTok,
@@ -2020,19 +2062,18 @@ async function loadUsageHistory() {
   syncGlobalKpiCounters();
 }
 
-function applyUsageFilters() {
-  state.usagePagination = state.usagePagination || { page: 1, pageSize: 100 };
-
+function getFilteredUsageRecords() {
   const fPeriod = document.getElementById('usage-filter-period')?.value || "ALL";
   const fStart = document.getElementById('usage-filter-date-start')?.value || "";
   const fEnd = document.getElementById('usage-filter-date-end')?.value || "";
   const fTime = document.getElementById('usage-filter-time')?.value || "ALL";
+  const fTimeStart = document.getElementById('usage-filter-time-start')?.value || "";
+  const fTimeEnd = document.getElementById('usage-filter-time-end')?.value || "";
   const fTruck = document.getElementById('usage-filter-truck')?.value || "ALL";
   const fStatus = document.getElementById('usage-filter-status')?.value || "ALL";
   const fSearch = (document.getElementById('usage-filter-search')?.value || "").toLowerCase().trim();
-  const limitVal = document.getElementById('usage-limit-filter')?.value || "100";
 
-  const filteredUsage = state.usageHistory.filter(r => {
+  const filteredUsage = (state.usageHistory || []).filter(r => {
     if (fTruck !== "ALL" && r.truck_id !== fTruck) return false;
     if (fStatus === "HITL" && !r.requires_hitl) return false;
     if (fStatus === "AUTO" && r.requires_hitl) return false;
@@ -2046,6 +2087,11 @@ function applyUsageFilters() {
         const diffMs = new Date().getTime() - evDate.getTime();
         if (fTime === 'last_hour' && (diffMs < 0 || diffMs > 3600000)) return false;
         if (fTime === 'half_day' && (diffMs < 0 || diffMs > 43200000)) return false;
+        if (fTime === 'custom') {
+          const hhmm = `${String(evDate.getHours()).padStart(2, '0')}:${String(evDate.getMinutes()).padStart(2, '0')}`;
+          if (fTimeStart && hhmm < fTimeStart) return false;
+          if (fTimeEnd && hhmm > fTimeEnd) return false;
+        }
       }
     }
     return true;
@@ -2063,14 +2109,27 @@ function applyUsageFilters() {
     return 0;
   });
 
-  ['date', 'truck', 'prompt', 'completion', 'total'].forEach(c => {
-    const icon = document.getElementById(`usage-sort-icon-${c}`);
-    if (icon) icon.className = state.sortParams.usage.col === c ? `fa-solid fa-sort-${state.sortParams.usage.desc ? 'down' : 'up'} ml-1 text-cyan-600` : `fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400`;
-  });
+  return filteredUsage;
+}
 
-  // 1. Calcul des totaux sur l'ensemble des audits correspondant aux filtres actifs
-  let promptSum = 0; let completionSum = 0; let totalSum = 0;
-  filteredUsage.forEach(item => {
+function recalculateUsageKpis(preFilteredList = null) {
+  state.selectedUsageIds = state.selectedUsageIds || new Set();
+  const filteredUsage = preFilteredList || getFilteredUsageRecords();
+
+  const validFilteredIds = new Set(filteredUsage.map(r => String(r.id)));
+  for (const id of Array.from(state.selectedUsageIds)) {
+    if (!validFilteredIds.has(id)) state.selectedUsageIds.delete(id);
+  }
+
+  const hasSelection = state.selectedUsageIds.size > 0;
+  const targetItems = hasSelection
+    ? filteredUsage.filter(item => state.selectedUsageIds.has(String(item.id)))
+    : filteredUsage;
+
+  let promptSum = 0;
+  let completionSum = 0;
+  let totalSum = 0;
+  targetItems.forEach(item => {
     promptSum += Number(item.prompt_tokens) || 0;
     completionSum += Number(item.completion_tokens) || 0;
     totalSum += Number(item.total_tokens) || 0;
@@ -2078,17 +2137,64 @@ function applyUsageFilters() {
 
   state.filteredUsageTotals = { prompt: promptSum, completion: completionSum, total: totalSum };
 
-  if (filteredUsage.length > 0 && filteredUsage[0].model_name) {
-    const modelEl = document.getElementById('usage-active-model');
-    if (modelEl) modelEl.innerText = filteredUsage[0].model_name;
-  }
+  const scopeLabel = hasSelection ? `Sélection (${state.selectedUsageIds.size})` : "Période filtrée";
+  const scopeClass = hasSelection
+    ? "text-[10px] font-mono font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-200"
+    : "text-[10px] font-mono text-slate-400";
+
+  ['usage-prompt-scope', 'usage-completion-scope', 'usage-total-scope'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.innerText = scopeLabel;
+      el.className = scopeClass;
+    }
+  });
 
   const elPrompt = document.getElementById('usage-prompt-tokens'); if (elPrompt) elPrompt.innerText = promptSum.toLocaleString('fr-FR');
   const elComp = document.getElementById('usage-completion-tokens'); if (elComp) elComp.innerText = completionSum.toLocaleString('fr-FR');
   const elTot = document.getElementById('usage-total-tokens'); if (elTot) elTot.innerText = totalSum.toLocaleString('fr-FR');
   const kpiTot = document.getElementById('kpi-total-tokens'); if (kpiTot) kpiTot.innerText = totalSum.toLocaleString('fr-FR');
 
-  // 2. Découpage par page (50, 100, 250 ou Tout afficher)
+  const badgeSel = document.getElementById('usage-selected-badge');
+  const clearBtn = document.getElementById('btn-clear-usage-sel');
+  if (badgeSel) {
+    if (hasSelection) {
+      badgeSel.innerText = `${state.selectedUsageIds.size} ligne(s) sélectionnée(s)`;
+      badgeSel.classList.remove('hidden');
+    } else {
+      badgeSel.classList.add('hidden');
+    }
+  }
+  if (clearBtn) {
+    if (hasSelection) clearBtn.classList.remove('hidden');
+    else clearBtn.classList.add('hidden');
+  }
+
+  const pageCbs = Array.from(document.querySelectorAll('.usage-item-checkbox'));
+  const selectAllCb = document.getElementById('usage-select-all');
+  if (selectAllCb) {
+    selectAllCb.checked = pageCbs.length > 0 && pageCbs.every(cb => cb.checked);
+  }
+}
+
+function applyUsageFilters() {
+  state.usagePagination = state.usagePagination || { page: 1, pageSize: 100 };
+  state.selectedUsageIds = state.selectedUsageIds || new Set();
+
+  const limitVal = document.getElementById('usage-limit-filter')?.value || "100";
+  const filteredUsage = getFilteredUsageRecords();
+
+  ['date', 'truck', 'prompt', 'completion', 'total'].forEach(c => {
+    const icon = document.getElementById(`usage-sort-icon-${c}`);
+    if (icon) icon.className = state.sortParams.usage.col === c ? `fa-solid fa-sort-${state.sortParams.usage.desc ? 'down' : 'up'} ml-1 text-cyan-600` : `fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400`;
+  });
+
+  if (filteredUsage.length > 0 && filteredUsage[0].model_name) {
+    const modelEl = document.getElementById('usage-active-model');
+    if (modelEl) modelEl.innerText = filteredUsage[0].model_name;
+  }
+
+  // Découpage par page (50, 100, 250 ou Tout afficher)
   const totalRecords = filteredUsage.length;
   const pageSize = limitVal === "ALL" ? Math.max(1, totalRecords) : parseInt(limitVal, 10);
   const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
@@ -2118,21 +2224,67 @@ function applyUsageFilters() {
   if (!tbody) return;
 
   if (pageItems.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="7" class="py-6 text-center text-slate-400 italic">Aucune requête LLM enregistrée pour cette période.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" class="py-6 text-center text-slate-400 italic">Aucune requête LLM enregistrée pour cette période.</td></tr>';
+    recalculateUsageKpis(filteredUsage);
     return;
   }
 
   tbody.innerHTML = pageItems.map(row => {
+    const rowId = String(row.id);
+    const isChecked = state.selectedUsageIds.has(rowId) ? "checked" : "";
     const statusBadge = row.requires_hitl ? '<span class="px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-bold border border-rose-200">HITL</span>' : '<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">AUTO</span>';
     const displayDate = formatDisplayDateTime(row.iso_time || row.timestamp);
-    return `<tr class="hover:bg-slate-50 align-top"><td class="py-2.5 px-4 text-slate-500 font-bold whitespace-nowrap">${displayDate}</td><td class="py-2.5 px-4 font-bold">${row.truck_id}</td><td class="py-2.5 px-4 text-indigo-700">${row.model_name}</td><td class="py-2.5 px-4 text-right text-cyan-700 font-bold">${Number(row.prompt_tokens).toLocaleString('fr-FR')}</td><td class="py-2.5 px-4 text-right text-emerald-700 font-bold">${Number(row.completion_tokens).toLocaleString('fr-FR')}</td><td class="py-2.5 px-4 text-right text-amber-700 font-bold">${Number(row.total_tokens).toLocaleString('fr-FR')}</td><td class="py-2.5 px-4 text-center">${statusBadge}</td></tr>`;
+    return `<tr class="hover:bg-slate-50 align-top">
+      <td class="py-2.5 px-3 text-center"><input type="checkbox" value="${rowId}" ${isChecked} class="usage-item-checkbox w-4 h-4 rounded border-slate-300 text-cyan-600 cursor-pointer"></td>
+      <td class="py-2.5 px-4 text-slate-500 font-bold whitespace-nowrap">${displayDate}</td>
+      <td class="py-2.5 px-4 font-bold">${row.truck_id}</td>
+      <td class="py-2.5 px-4 text-indigo-700">${row.model_name}</td>
+      <td class="py-2.5 px-4 text-right text-cyan-700 font-bold">${Number(row.prompt_tokens).toLocaleString('fr-FR')}</td>
+      <td class="py-2.5 px-4 text-right text-emerald-700 font-bold">${Number(row.completion_tokens).toLocaleString('fr-FR')}</td>
+      <td class="py-2.5 px-4 text-right text-amber-700 font-bold">${Number(row.total_tokens).toLocaleString('fr-FR')}</td>
+      <td class="py-2.5 px-4 text-center">${statusBadge}</td>
+    </tr>`;
   }).join('');
+
+  recalculateUsageKpis(filteredUsage);
+}
+
+function exportSelectedUsageToCSV() {
+  state.selectedUsageIds = state.selectedUsageIds || new Set();
+  if (state.selectedUsageIds.size === 0) {
+    return showNotification("Sélectionnez au moins une ligne d'audit à exporter.", "error");
+  }
+
+  const selectedRows = (state.usageHistory || []).filter(r => state.selectedUsageIds.has(String(r.id)));
+  if (selectedRows.length === 0) {
+    return showNotification("Aucune donnée correspondante à exporter.", "error");
+  }
+
+  let csv = "Horodatage;Vehicule;Modele;Tokens_Prompt;Tokens_Sortie;Total_Tokens;Statut_Decision\n";
+  selectedRows.forEach(row => {
+    const dt = formatDisplayDateTime(row.iso_time || row.timestamp);
+    const status = row.requires_hitl ? "HITL" : "AUTO";
+    csv += `"${dt}";"${row.truck_id}";"${row.model_name}";"${Number(row.prompt_tokens) || 0}";"${Number(row.completion_tokens) || 0}";"${Number(row.total_tokens) || 0}";"${status}"\n`;
+  });
+
+  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `Export_Usage_IA_Selection_${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+
+  showNotification(`Export généré : ${selectedRows.length} ligne(s) d'audit.`, "success");
 }
 
 function updateUsageView(entry) {
   if (entry.total_tokens > 0) {
     entry.iso_time = entry.iso_time || new Date().toISOString();
     entry.timestamp = entry.timestamp || entry.iso_time;
+    entry.id = String(entry.id || `${entry.truck_id}_${String(entry.iso_time).slice(0, 16)}`);
     
     state.tokenStats = state.tokenStats || {};
     state.tokenStats.model = entry.model_name || state.tokenStats.model || "gpt-5-mini";
