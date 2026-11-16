@@ -745,6 +745,9 @@ jobs:
           EH_ID=$(az eventhubs eventhub show -n "esehpart75b47fp5rtc69po_eh" --namespace-name "$EH_NS" -g $RG --query id -o tsv | tr -d '[:space:]')
           az kusto data-connection event-hub create --cluster-name "$KUSTO_NAME" --database-name CamionSuivi_Eventhouse --name "AutoIngest-EH-to-KQL" -g $RG --location $LOC --consumer-group "\$Default" --event-hub-resource-id "$EH_ID" --data-format JSON --no-wait >/dev/null 2>&1 || true
 
+          echo "🔌 Enregistrement automatique du fournisseur de ressources Microsoft.Maps..."
+          az provider register --namespace Microsoft.Maps --wait >/dev/null 2>&1 || true
+
           EXISTING_MAPS=$(az rest --method get --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.Maps/accounts?api-version=2023-06-01" --query "value[0].name" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
           MAPS_NAME=${EXISTING_MAPS:-"maps-tourcontrole-$SUB_HASH"}
           MAPS_ARM_URI="https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.Maps/accounts/$MAPS_NAME?api-version=2023-06-01"
