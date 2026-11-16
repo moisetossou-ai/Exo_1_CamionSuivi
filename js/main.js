@@ -305,6 +305,19 @@ function drawRoutePolylineOnMap(mapInstance, routePoints, targetType = 'dash', i
 
   if (validCoords.length < 2) return;
 
+  // Anti-décalage : si la position GPS actuelle du véhicule s'est éloignée de > ~5 km
+  // du point de départ de la polyligne (ex. boucle simulateur pendant le cooldown),
+  // ne pas tracer une polyligne flottante périmée.
+  const curLat = Number(destMeta.currentLat);
+  const curLng = Number(destMeta.currentLng);
+  if (Number.isFinite(curLat) && Number.isFinite(curLng)) {
+    const dLat = Math.abs(validCoords[0][0] - curLat);
+    const dLng = Math.abs(validCoords[0][1] - curLng);
+    if (dLat > 0.05 || dLng > 0.05) {
+      return;
+    }
+  }
+
   const polyline = L.polyline(validCoords, {
     color: isCritical ? '#e11d48' : '#0891b2',
     weight: 4,
@@ -975,10 +988,14 @@ function setupEventListeners() {
         if (pts && state.maps.hitl) {
           const whId = hitlItem.warehouse_id || (hitlItem.dock_status && hitlItem.dock_status.warehouse_id) || truckObj.warehouse_id || hitlItem.axis || 'Entrepôt Cible';
           const etaTxt = hitlItem.eta_calculated || hitlItem.delayed_eta || hitlItem.eta || truckObj.eta_calculated || '';
+          const curLat = Number(hitlItem.latitude ?? hitlItem.lat ?? truckObj.lat);
+          const curLng = Number(hitlItem.longitude ?? hitlItem.lng ?? truckObj.lng);
           drawRoutePolylineOnMap(state.maps.hitl, pts, 'hitl', true, {
             warehouseId: whId,
             eta: etaTxt,
-            truckId: id
+            truckId: id,
+            currentLat: curLat,
+            currentLng: curLng
           });
         }
     }
@@ -2062,7 +2079,7 @@ function renderArbitrageQueue() {
           <div class="truncate" title="${incident}"><i class="fa-solid fa-triangle-exclamation text-amber-500 mr-1"></i><strong class="text-slate-700">Motif :</strong> ${incident}</div>
         </div>
 
-        ${etaBreakdown ? `<div class="px-3 py-1.5 rounded-lg bg-cyan-50/80 border border-cyan-200/80 text-[11px] text-cyan-950 font-mono flex items-center justify-between gap-2"><span><i class="fa-solid fa-location-arrow mr-1.5 text-cyan-600"></i><strong>Itinéraire GPS &amp; ETA :</strong> ${etaBreakdown}</span></div>` : ''}
+        ${etaBreakdown ? `<div class="px-3 py-1.5 rounded-lg bg-cyan-50/80 border border-cyan-200/80 text-[11px] text-cyan-950 font-mono flex items-center justify-between gap-2"><span><i class="fa-solid fa-location-arrow mr-1.5 text-cyan-600"></i><strong>Itinéraire GPS &amp; ETA :</strong> ${etaBreakdown}</span>${etaBreakdown.includes('azure-maps-cached') ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[9px] font-bold shrink-0"><i class="fa-solid fa-bolt mr-1"></i>Cache FinOps</span>' : ''}</div>` : ''}
         ${voiceTranscript ? `<div class="px-3 py-1.5 rounded-lg bg-indigo-50/60 border border-indigo-100 text-[11px] text-indigo-900 italic"><i class="fa-solid fa-headset mr-1.5 text-indigo-600"></i>« ${voiceTranscript} »</div>` : ''}
         ${warehouseNote ? `<div class="px-3 py-1.5 rounded-lg bg-amber-50/70 border border-amber-100 text-[11px] text-amber-900"><i class="fa-solid fa-warehouse mr-1.5 text-amber-600"></i><strong>Quai :</strong> ${warehouseNote}</div>` : ''}
 
@@ -2985,10 +3002,14 @@ function renderActiveEventCard(data) {
 
   if (routePoints && state.maps.main) {
     const whId = data.warehouse_id || (data.dock_status && data.dock_status.warehouse_id) || truck.warehouse_id || axis || 'Entrepôt Cible';
+    const curLat = Number(data.latitude ?? data.lat ?? truck.lat);
+    const curLng = Number(data.longitude ?? data.lng ?? truck.lng);
     drawRoutePolylineOnMap(state.maps.main, routePoints, 'dash', isCritical, {
       warehouseId: whId,
       eta: eta,
-      truckId: truckId
+      truckId: truckId,
+      currentLat: curLat,
+      currentLng: curLng
     });
   }
 
@@ -3011,7 +3032,7 @@ function renderActiveEventCard(data) {
         <div><strong class="text-slate-800">Cargaison :</strong> <span class="italic text-cyan-800">${cargo}</span></div>
         <div><strong class="text-slate-800">ETA calculé :</strong> <span class="text-amber-700 font-bold">${eta}</span></div>
       </div>
-      ${etaBreakdown ? `<div class="px-3 py-1.5 rounded-lg bg-cyan-50/90 border border-cyan-200 text-[11px] text-cyan-950 font-mono"><i class="fa-solid fa-route mr-1.5 text-cyan-600"></i><strong>Trajet &amp; Calcul ETA :</strong> ${etaBreakdown}</div>` : ''}
+      ${etaBreakdown ? `<div class="px-3 py-1.5 rounded-lg bg-cyan-50/90 border border-cyan-200 text-[11px] text-cyan-950 font-mono flex items-center justify-between gap-2"><span><i class="fa-solid fa-route mr-1.5 text-cyan-600"></i><strong>Trajet &amp; Calcul ETA :</strong> ${etaBreakdown}</span>${etaBreakdown.includes('azure-maps-cached') ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[9px] font-bold shrink-0"><i class="fa-solid fa-bolt mr-1"></i>Cache FinOps</span>' : ''}</div>` : ''}
       ${decision ? `<div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-700 leading-relaxed"><strong class="text-emerald-700"><i class="fa-solid fa-circle-info mr-1.5"></i>Infos :</strong> ${decision}</div>` : ''}
     </div>`;
 }

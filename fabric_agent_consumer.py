@@ -627,10 +627,9 @@ async def on_event(partition_context, event):
                 f"⚡ [FINOPS 0-TOKEN] {truck_id} (P{priority}, +{delay} min) traité sans LLM."
             )
 
-        # 2. Protection anti-écrasement : si le camion a déjà un arbitrage HITL en attente dans Cosmos DB,
-        # une simple trame GPS nominale ne doit pas effacer l'alerte tant que l'opérateur ne l'a pas traitée.
+        # 2. Protection anti-écrasement : lecture de l'état précédent dans Cosmos DB
         existing_doc: dict[str, Any] = {}
-        if container_client and not ai_res and not is_sim:
+        if container_client and not is_sim:
             try:
                 existing_doc = await asyncio.to_thread(
                     container_client.read_item,
@@ -694,14 +693,44 @@ async def on_event(partition_context, event):
             or (existing_doc.get("projected_eta") if keep_existing_hitl else None)
         )
         eta_hhmm, eta_iso = _compute_eta_fields(raw_eta, now_dt, effective_delay)
+        cur_lat = float(
+            data.get("Latitude")
+            or data.get("latitude")
+            or existing_doc.get("latitude")
+            or 46.603354
+        )
+        cur_lng = float(
+            data.get("Longitude")
+            or data.get("longitude")
+            or existing_doc.get("longitude")
+            or 1.888334
+        )
+
+        # Invalidation automatique de l'ancienne polyligne si le simulateur a réinitialisé
+        # la position du camion (> ~5 km par rapport au départ de la route enregistrée)
+        existing_route = existing_doc.get("route_points")
+        existing_breakdown = existing_doc.get("eta_breakdown")
+        if (
+            ai_res is None
+            and isinstance(existing_route, list)
+            and len(existing_route) >= 2
+            and isinstance(existing_route[0], (list, tuple))
+            and len(existing_route[0]) >= 2
+        ):
+            d_lat = abs(float(existing_route[0][0]) - cur_lat)
+            d_lng = abs(float(existing_route[0][1]) - cur_lng)
+            if d_lat > 0.05 or d_lng > 0.05:
+                existing_route = None
+                existing_breakdown = None
+
         eta_breakdown = (
             (ai_res.get("eta_breakdown") if ai_res else None)
-            or existing_doc.get("eta_breakdown")
+            or existing_breakdown
             or f"Projection déterministe : {eta_hhmm} (+{effective_delay} min)"
         )
         route_points = (
             (ai_res.get("route_points") if ai_res else None)
-            or existing_doc.get("route_points")
+            or existing_route
         )
 
         document = {
