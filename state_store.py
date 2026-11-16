@@ -46,7 +46,7 @@ def init_state_store():
     # Création automatique de la BDD et du conteneur (Partitionné par 'type' de document)
     database = _cosmos_client.create_database_if_not_exists(id=DATABASE_NAME)
 
-    # CORRECTION ICI : Retrait de offer_throughput=400 pour le mode Serverless
+    # Retrait de offer_throughput=400 pour le mode Serverless
     container = database.create_container_if_not_exists(
         id=CONTAINER_NAME, partition_key=PartitionKey(path="/type")
     )
@@ -112,15 +112,20 @@ def save_partition_checkpoint(
 def save_hitl_dossier(event_id: str, truck_id: str, payload: dict[str, Any]):
     container = get_container()
     now_iso = datetime.now(UTC).isoformat()
+    enriched_payload = {
+        **payload,
+        "last_signal_at": payload.get("last_signal_at") or now_iso,
+    }
     doc = {
         "id": f"hitl_{event_id}",
         "type": "hitl_arbitration",
         "event_id": event_id,
         "truck_id": truck_id,
-        "payload": payload,
+        "payload": enriched_payload,
         "status": "PENDING",
         "operator_choice": None,
         "created_at": now_iso,
+        "last_signal_at": now_iso,
         "resolved_at": None,
     }
     container.upsert_item(doc)
@@ -130,7 +135,24 @@ def get_pending_hitl_dossiers() -> list[dict[str, Any]]:
     container = get_container()
     query = "SELECT * FROM c WHERE c.type = 'hitl_arbitration' AND c.status = 'PENDING' ORDER BY c.created_at DESC"
     items = list(container.query_items(query=query, enable_cross_partition_query=True))
-    return [item.get("payload") for item in items]
+
+    dossiers: list[dict[str, Any]] = []
+    for item in items:
+        payload = item.get("payload")
+        if isinstance(payload, dict):
+            signal_ts = (
+                payload.get("last_signal_at")
+                or item.get("last_signal_at")
+                or item.get("created_at")
+                or ""
+            )
+            dossiers.append({**payload, "last_signal_at": signal_ts})
+
+    dossiers.sort(
+        key=lambda d: str(d.get("last_signal_at") or d.get("timestamp") or ""),
+        reverse=True,
+    )
+    return dossiers
 
 
 def resolve_hitl_dossier(event_id: str, choice: str) -> dict[str, Any] | None:
@@ -138,9 +160,15 @@ def resolve_hitl_dossier(event_id: str, choice: str) -> dict[str, Any] | None:
     doc_id = f"hitl_{event_id}"
     try:
         item = container.read_item(item=doc_id, partition_key="hitl_arbitration")
+        now_iso = datetime.now(UTC).isoformat()
         item["status"] = "RESOLVED"
         item["operator_choice"] = choice
-        item["resolved_at"] = datetime.now(UTC).isoformat()
+        item["resolved_at"] = now_iso
+        item["last_signal_at"] = now_iso
+        payload = item.get("payload")
+        if isinstance(payload, dict):
+            payload["last_signal_at"] = now_iso
+            item["payload"] = payload
         container.upsert_item(item)
         return item.get("payload")
     except CosmosResourceNotFoundError:

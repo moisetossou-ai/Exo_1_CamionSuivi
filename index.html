@@ -41,6 +41,15 @@
       transform: translateY(-2px);
       box-shadow: 0 10px 25px -5px rgba(8, 145, 178, 0.28), 0 0 0 2px #06b6d4;
     }
+    .fleet-card-active {
+      border-color: #0891b2 !important;
+      background-color: #ecfeff !important;
+      box-shadow: 0 0 0 2px rgba(6, 182, 212, 0.35);
+    }
+    .log-entry-selected {
+      border-left: 4px solid #0891b2 !important;
+      background-color: #f0f9ff !important;
+    }
   </style>
 </head>
 <body class="text-slate-800 min-h-screen flex selection:bg-cyan-100 selection:text-cyan-900 overflow-x-hidden">
@@ -1993,6 +2002,145 @@ Règles strictes :
     </div>
   </div>
   <script type="module" src="./js/main.js"></script>
+
+  <!-- Synchronisation Zone 1 (dernier signal toujours en tête de flotte) & Zone 2 (clic journal -> carte camion + GPS) -->
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      const fleetGrid = document.getElementById("fleet-grid");
+      const logsContainer = document.getElementById("logs-container");
+      const activeEventCard = document.getElementById("active-event-card");
+
+      if (!fleetGrid || !logsContainer) return;
+
+      const signalOrderMap = new Map();
+      let sequenceCounter = 0;
+      let isReordering = false;
+
+      const extractTruckId = (el) => {
+        if (!el) return null;
+        if (el.dataset && el.dataset.truckId) return el.dataset.truckId.trim().toUpperCase();
+        const text = el.textContent || "";
+        const match = text.match(/\b(TRUCK-[A-Z0-9_-]+|MON-CAMION|TEST[^\s\]]*)\b/i);
+        return match ? match[1].toUpperCase() : null;
+      };
+
+      const findFleetCard = (truckId) => {
+        if (!truckId) return null;
+        const target = truckId.toUpperCase();
+        return (
+          Array.from(fleetGrid.children).find((card) => {
+            const cardId = extractTruckId(card);
+            return cardId === target;
+          }) || null
+        );
+      };
+
+      const markLatestSignal = (truckId) => {
+        if (!truckId) return;
+        sequenceCounter += 1;
+        signalOrderMap.set(truckId.toUpperCase(), sequenceCounter);
+      };
+
+      const sortFleetGridByLatestSignal = () => {
+        if (isReordering) return;
+        const cards = Array.from(fleetGrid.children).filter(
+          (el) => !el.classList.contains("col-span-full")
+        );
+        if (cards.length < 2) return;
+
+        isReordering = true;
+        try {
+          const indexed = cards.map((card, idx) => {
+            const id = extractTruckId(card);
+            const rank = id && signalOrderMap.has(id) ? signalOrderMap.get(id) : -1;
+            return { card, idx, rank };
+          });
+
+          indexed.sort((a, b) => {
+            if (b.rank !== a.rank) return b.rank - a.rank;
+            return a.idx - b.idx;
+          });
+
+          indexed.forEach(({ card }) => {
+            fleetGrid.appendChild(card);
+          });
+        } finally {
+          isReordering = false;
+        }
+      };
+
+      const highlightFleetCard = (truckId) => {
+        Array.from(fleetGrid.children).forEach((card) => {
+          card.classList.remove("fleet-card-active");
+        });
+        const targetCard = findFleetCard(truckId);
+        if (targetCard) {
+          targetCard.classList.add("fleet-card-active");
+          targetCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+        return targetCard;
+      };
+
+      const bindLogEntries = () => {
+        const entries = Array.from(logsContainer.children);
+        entries.forEach((entry) => {
+          const truckId = extractTruckId(entry);
+          if (!truckId) return;
+          entry.dataset.truckId = truckId;
+          entry.classList.add("cursor-pointer", "transition-colors");
+
+          if (entry.dataset.boundClick === "true") return;
+          entry.dataset.boundClick = "true";
+
+          entry.addEventListener("click", () => {
+            Array.from(logsContainer.children).forEach((item) =>
+              item.classList.remove("log-entry-selected")
+            );
+            entry.classList.add("log-entry-selected");
+
+            const targetCard = highlightFleetCard(truckId);
+            if (targetCard) {
+              targetCard.click();
+            } else if (typeof window.selectTruck === "function") {
+              window.selectTruck(truckId);
+            }
+          });
+        });
+      };
+
+      // Observer les nouveaux messages du journal (le plus récent est en haut)
+      const logsObserver = new MutationObserver(() => {
+        const firstEntry = logsContainer.firstElementChild;
+        const latestId = extractTruckId(firstEntry);
+        if (latestId) {
+          markLatestSignal(latestId);
+        }
+        bindLogEntries();
+        sortFleetGridByLatestSignal();
+      });
+      logsObserver.observe(logsContainer, { childList: true });
+
+      // Observer le bandeau "Dernier Signal Reçu"
+      if (activeEventCard) {
+        const signalObserver = new MutationObserver(() => {
+          const latestId = extractTruckId(activeEventCard);
+          if (latestId) {
+            markLatestSignal(latestId);
+            sortFleetGridByLatestSignal();
+          }
+        });
+        signalObserver.observe(activeEventCard, { childList: true, subtree: true });
+      }
+
+      // Observer les re-rendus de la grille flotte pour maintenir le tri
+      const fleetObserver = new MutationObserver(() => {
+        if (!isReordering) {
+          sortFleetGridByLatestSignal();
+        }
+      });
+      fleetObserver.observe(fleetGrid, { childList: true });
+    });
+  </script>
 
 </body>
 </html>

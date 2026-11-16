@@ -401,6 +401,12 @@ async def get_persisted_state():
                 )
             )
             if items:
+                items.sort(
+                    key=lambda x: str(
+                        x.get("last_signal_at") or x.get("timestamp") or ""
+                    ),
+                    reverse=True,
+                )
                 return JSONResponse(
                     {
                         "pending_arbitrations": items,
@@ -425,6 +431,7 @@ async def get_persisted_state():
             "governance": governance_meta,
         }
     )
+
 
 @router.post("/api/settings/model")
 async def update_and_validate_llm_model(
@@ -477,7 +484,6 @@ async def update_and_validate_llm_model(
             "validated_at": validated_at,
         }
     )
-
 
 
 @router.get("/api/hitl/history")
@@ -774,7 +780,9 @@ async def resolve_hitl_endpoint(req: HitlResolutionRequest):
                 "decision": decision_summary,
                 "alert_timestamp": alert_timestamp,
                 "projected_eta": projected_eta,
-                "eta_breakdown": existing_truck.get("eta_breakdown") or dossier.get("eta_breakdown") or "",
+                "eta_breakdown": existing_truck.get("eta_breakdown")
+                or dossier.get("eta_breakdown")
+                or "",
                 "resolved_at": now_iso,
                 "timestamp": now_iso,
             }
@@ -792,6 +800,7 @@ async def resolve_hitl_endpoint(req: HitlResolutionRequest):
                 existing_truck["decision"] = decision_summary
                 existing_truck["last_resolved_choice"] = req.choice
                 existing_truck["timestamp"] = now_iso
+                existing_truck["last_signal_at"] = now_iso
                 await asyncio.to_thread(container.upsert_item, existing_truck)
         except Exception as err:  # noqa: BLE001
             logger.error(f"❌ Erreur persistance HITL dans Cosmos DB : {err}")
@@ -931,6 +940,7 @@ async def simulate_custom_truck_endpoint(
     payload: dict[str, Any] = {
         "id": event_id,
         "timestamp": now_str,
+        "last_signal_at": now_str,
         "truck_id": req.truck_id,
         "license_plate": req.license_plate,
         "driver_token": req.driver_token,
@@ -993,6 +1003,7 @@ async def simulate_custom_truck_endpoint(
         payload.get("eta_calculated") or payload.get("delayed_eta") or req.delayed_eta
     )
 
+    payload["last_signal_at"] = now_str
     payload["requires_hitl"] = requires_hitl_bool
     payload["requires_human"] = requires_hitl_bool
     payload["cost"] = cost_val
@@ -1019,6 +1030,7 @@ async def simulate_custom_truck_endpoint(
                 "license_plate": req.license_plate,
                 "driver_token": req.driver_token,
                 "timestamp": now_str,
+                "last_signal_at": now_str,
                 "latitude": req.latitude,
                 "longitude": req.longitude,
                 "priority": req.priority,

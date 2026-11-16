@@ -65,7 +65,7 @@
         Cartographie de Déploiement et d'Écosystème
       </h2>
       <p class="text-slate-600 text-sm max-w-4xl leading-relaxed">
-        Ce document décrit l'architecture complète de la plateforme <strong>Tour de Contrôle Logistique IA</strong> : ingestion télémétrique temps réel sur 30 camions, filtrage FinOps <em>0-Token</em>, routage GPS Poids Lourd via <strong>Azure Maps Route Directions</strong>, contrôle réglementaire RSE via <strong>Fabric Eventhouse (KQL)</strong> et arbitrage <strong>Human-in-the-Loop (HITL)</strong>.
+        Ce document décrit l'architecture complète de la plateforme <strong>Tour de Contrôle Logistique IA</strong> : ingestion télémétrique temps réel sur 30 camions, filtrage FinOps <em>0-Token</em>, routage GPS Poids Lourd via <strong>Azure Maps Gen2 (G2) Route Directions</strong> avec <strong>cache géospatial Cosmos DB (TTL 30 min)</strong> et rognage progressif des segments parcourus, contrôle réglementaire RSE via <strong>Fabric Eventhouse (KQL)</strong> et arbitrage <strong>Human-in-the-Loop (HITL)</strong>.
       </p>
     </div>
   </section>
@@ -86,7 +86,7 @@
         <i class="fa-solid fa-triangle-exclamation text-amber-500"></i> Prérequis de Sécurité &amp; RBAC Foundry
       </h4>
       <p class="text-sm text-slate-600 leading-relaxed">
-        Pour que GitHub Actions provisionne automatiquement le socle Azure (Container Apps, Cosmos DB Serverless, Microsoft Foundry AIServices GA <code>2025-06-01</code>, APIM et Event Hubs), le Service Principal OIDC doit disposer des droits suivants :
+        Pour que GitHub Actions provisionne automatiquement l'ensemble du socle Azure en mode <em>Zero-Touch</em> (Container Apps, Cosmos DB Serverless, <strong>Azure Maps Gen2 (G2)</strong> avec enregistrement automatique du fournisseur <code>Microsoft.Maps</code>, Microsoft Foundry AIServices GA <code>2025-06-01</code>, APIM et Event Hubs), le Service Principal OIDC doit disposer des droits suivants :
       </p>
       
       <div class="bg-slate-50 p-5 rounded-xl border border-slate-200 text-sm text-slate-700 space-y-3">
@@ -139,7 +139,7 @@ pwsh ./setup_cicd.ps1 -Location "swedencentral"</pre>
               </div>
             </td>
             <td class="py-4 px-6 text-xs text-slate-600 leading-relaxed">
-              <strong class="text-slate-900">API FastAPI &amp; Orchestration LangGraph :</strong> Graphe parallèle Fan-Out/Fan-In intégrant la pseudonymisation RGPD, les requêtes RSE KQL, le routage poids lourd temps réel <strong>Azure Maps</strong> (<code>eta_breakdown</code> + polyligne) et l'arbitrage SLA via Microsoft Foundry.
+              <strong class="text-slate-900">API FastAPI &amp; Orchestration LangGraph :</strong> Graphe parallèle Fan-Out/Fan-In intégrant la pseudonymisation RGPD, les requêtes RSE KQL, le routage poids lourd temps réel <strong>Azure Maps Gen2</strong> avec <strong>cache géospatial Cosmos DB (TTL 30 min, clé arrondie à 0,01°)</strong>, l'exclusion des entrées <code>ROUTE-CACHE_</code> sur <code>/api/fleet</code> et l'arbitrage SLA via Microsoft Foundry.
             </td>
           </tr>
 
@@ -158,7 +158,7 @@ pwsh ./setup_cicd.ps1 -Location "swedencentral"</pre>
               </div>
             </td>
             <td class="py-4 px-6 text-xs text-slate-600 leading-relaxed">
-              <strong class="text-slate-900">Ingestion &amp; Filtrage Temps Réel :</strong> Simulation réaliste de 30 camions (cadence 30s, 4% d'incidents pondérés), Edge Gating FinOps à 0 token, cooldown anti-rafale de 15 min par véhicule et escalade HITL ciblée (&gt; 300 € ou alerte critique P3).
+              <strong class="text-slate-900">Ingestion &amp; Filtrage Temps Réel :</strong> Simulation réaliste de 30 camions (cadence 30s, 4% d'incidents pondérés), Edge Gating FinOps à 0 token, cooldown anti-rafale de 15 min par véhicule, <strong>rognage progressif des polylignes GPS déjà parcourues</strong> (purge automatique si sortie d'axe &gt; 10 km) et escalade HITL ciblée (&gt; 300 € ou alerte critique P3).
             </td>
           </tr>
 
@@ -179,7 +179,7 @@ pwsh ./setup_cicd.ps1 -Location "swedencentral"</pre>
               </div>
             </td>
             <td class="py-4 px-6 text-xs text-slate-600 leading-relaxed">
-              <strong class="text-slate-900">IHM Tour de Contrôle :</strong> Authentification MSAL PKCE, tracé des polylignes Azure Maps sur Leaflet, justification détaillée d'ETA, pagination haute capacité (100/page), sélection multi-lignes des tokens et inspecteur interactif des prompts multi-agents.
+              <strong class="text-slate-900">IHM Tour de Contrôle :</strong> Authentification MSAL PKCE, tracé continu des polylignes Azure Maps sur Leaflet avec <strong>drapeau de destination d'entrepôt</strong>, ancrage dynamique sur la position courante du camion, <strong>badge vert « Cache FinOps »</strong> (<code>azure-maps-cached</code>), pagination 100/page et inspecteur multi-agents.
             </td>
           </tr>
 
@@ -200,7 +200,7 @@ pwsh ./setup_cicd.ps1 -Location "swedencentral"</pre>
               </div>
             </td>
             <td class="py-4 px-6 text-xs text-slate-600 leading-relaxed">
-              <strong class="text-slate-900">Pipeline GitOps &amp; LLMOps :</strong> Linting Ruff, tests unitaires Pytest, évaluations LLM automatisées, build Docker ACR et déploiement Azure Container Apps + Foundry + Cosmos DB.
+              <strong class="text-slate-900">Pipeline GitOps &amp; LLMOps :</strong> Linting Ruff, tests unitaires Pytest, évaluations LLM automatisées, build Docker ACR, enregistrement automatique du provider <code>Microsoft.Maps</code>, provisionnement <strong>Azure Maps Gen2 (G2)</strong> via REST ARM + injection du secret <code>azure-maps-key</code> dans Container Apps, Foundry et Cosmos DB.
             </td>
           </tr>
         </tbody>
@@ -233,7 +233,7 @@ pwsh ./setup_cicd.ps1 -Location "swedencentral"</pre>
           <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">Orchestration</span>
         </div>
         <p class="text-xs text-slate-600 leading-relaxed">
-          Exécute en parallèle le contrôle RSE (KQL) et le routage GPS Poids Lourd <strong>Azure Maps Route Directions</strong> (<code>travelMode=truck</code>, <code>traffic=true</code>), produit la justification horaire (<code>eta_breakdown</code>) et la polyligne Leaflet (<code>route_points</code>), puis arbitre les pénalités SLA.
+          Interroge d'abord le <strong>cache géospatial Cosmos DB (TTL 30 min, clé arrondie à 0,01°)</strong> avant d'appeler <strong>Azure Maps Route Directions</strong> (<code>travelMode=truck</code>, <code>traffic=true</code>), résout l'ensemble des entrepôts cibles (<code>JIT_FACTORY</code>, <code>PORT_EXPORT</code>, etc.), produit <code>eta_breakdown</code> et <code>route_points</code>, puis arbitre les pénalités SLA.
         </p>
       </div>
 
@@ -250,7 +250,7 @@ pwsh ./setup_cicd.ps1 -Location "swedencentral"</pre>
           <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">Worker</span>
         </div>
         <p class="text-xs text-slate-600 leading-relaxed">
-          Consomme les trames Eventstream, applique le filtrage <em>0-Token</em>, gère le cooldown de 15 min par camion, résout automatiquement tout dossier P1/P2 &le; 300 € et persiste l'état dans Cosmos DB avec tracing OpenTelemetry Foundry.
+          Consomme les trames Eventstream, applique le filtrage <em>0-Token</em>, gère le cooldown de 15 min par camion, <strong>tronque dynamiquement les segments d'itinéraire déjà parcourus</strong> (ou purge l'itinéraire si réinitialisation hors corridor) et persiste l'état dans Cosmos DB avec tracing OpenTelemetry Foundry.
         </p>
       </div>
 
@@ -284,7 +284,7 @@ pwsh ./setup_cicd.ps1 -Location "swedencentral"</pre>
           <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">Frontend</span>
         </div>
         <p class="text-xs text-slate-600 leading-relaxed">
-          Supervision multi-cartes Leaflet avec tracé d'itinéraires GPS, file HITL avec actions groupées et rapports PDF d'audit, pagination 100/page, sélection multi-lignes des tokens et inspecteur d'architecture/agents.
+          Supervision multi-cartes Leaflet avec polyligne continue, <strong>drapeau de destination d'entrepôt</strong>, ancrage anti-décalage sur la position GPS courante, <strong>badge vert « Cache FinOps »</strong>, file HITL avec rapports PDF d'audit, pagination 100/page et inspecteur d'agents.
         </p>
       </div>
 
@@ -301,7 +301,7 @@ pwsh ./setup_cicd.ps1 -Location "swedencentral"</pre>
           <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">Sécurité</span>
         </div>
         <p class="text-xs text-slate-600 leading-relaxed">
-          Validation cryptographique des jetons JWT Entra ID (<code>PyJWKClient</code>), injection dynamique de configuration via <code>/api/auth-config</code> et contrôle d'accès RBAC granulaires dans Cosmos DB.
+          Validation cryptographique des jetons JWT Entra ID (<code>PyJWKClient</code>), filtrage SQL Cosmos DB sur <code>/api/fleet</code> et <code>/api/state</code> excluant <code>ROUTE-CACHE_</code>, résolution des destinations du simulateur et contrôle d'accès RBAC granulaire.
         </p>
       </div>
 
@@ -318,7 +318,7 @@ pwsh ./setup_cicd.ps1 -Location "swedencentral"</pre>
           <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">DevOps</span>
         </div>
         <p class="text-xs text-slate-600 leading-relaxed">
-          Exécute Ruff, Pytest, les évaluations LLM, construit l'image Docker sur ACR et provisionne les 3 Container Apps (Web, Simulateur, Agent IA), Foundry et Cosmos DB.
+          Exécute Ruff, Pytest, les évaluations LLM, construit l'image Docker sur ACR, active <code>Microsoft.Maps</code>, provisionne <strong>Azure Maps Gen2 (G2)</strong> via REST ARM, injecte <code>azure-maps-key</code> et déploie les 3 Container Apps, Foundry et Cosmos DB.
         </p>
       </div>
 
@@ -358,8 +358,13 @@ pwsh ./setup_cicd.ps1 -Location "swedencentral"</pre>
           </tr>
           <tr class="hover:bg-slate-50/70 transition bg-cyan-50/30">
             <td class="py-3.5 px-6 font-bold text-cyan-800">AZURE_MAPS_SUBSCRIPTION_KEY</td>
-            <td class="py-3.5 px-6 text-slate-700 font-sans">Routage GPS Poids Lourd &amp; trafic temps réel</td>
-            <td class="py-3.5 px-6 text-cyan-800 font-sans">API Route Directions (repli géodésique Haversine automatique si absent).</td>
+            <td class="py-3.5 px-6 text-slate-700 font-sans">Routage GPS Poids Lourd Gen2 (G2) &amp; trafic temps réel</td>
+            <td class="py-3.5 px-6 text-cyan-800 font-sans font-semibold"><i class="fa-solid fa-robot mr-1"></i> Provisionné et injecté automatiquement via ARM (repli Haversine si absent).</td>
+          </tr>
+          <tr class="hover:bg-slate-50/70 transition bg-emerald-50/20">
+            <td class="py-3.5 px-6 font-bold text-emerald-800">AZURE_MAPS_CACHE_TTL_SECONDS</td>
+            <td class="py-3.5 px-6 text-slate-700 font-sans">Durée de vie du cache géospatial Cosmos DB (<code>ROUTE-CACHE_</code>)</td>
+            <td class="py-3.5 px-6 text-slate-600 font-sans">Défaut : <code>1800</code> (30 min, clé arrondie à <code>0,01°</code> ~1,1 km pour économiser les requêtes API).</td>
           </tr>
           <tr class="hover:bg-slate-50/70 transition">
             <td class="py-3.5 px-6 font-bold text-indigo-800">AZURE_OPENAI_ENDPOINT &amp; KEY</td>
