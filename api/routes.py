@@ -17,10 +17,11 @@ import httpx
 from azure.cosmos import CosmosClient, PartitionKey
 from azure.eventhub import EventData, EventHubProducerClient
 from azure.identity import DefaultAzureCredential
-from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from agent_graph import DEPLOYMENT_NAME, normalize_model_name, validate_llm_deployment
 from core.security import verify_azure_token
 from fabric_kql_service import auditer_decision_agent
 from services.amqp_listener import run_multi_agent_arbitration
@@ -123,6 +124,63 @@ class RbacAssignmentRequest(BaseModel):
 
 class LocalTtsRequest(BaseModel):
     text: str
+
+
+class ModelUpdateRequest(BaseModel):
+    model_name: str = Field(..., min_length=2, max_length=64)
+
+
+def _require_admin_user(
+    user: dict[str, Any] = Depends(verify_azure_token),  # noqa: B008
+) -> dict[str, Any]:
+    """Vérifie que l'utilisateur authentifié possède le rôle Admin.All (ou Fleet.Admin.All)."""
+    roles = user.get("roles") or user.get("app_roles") or []
+    if isinstance(roles, str):
+        roles = [roles]
+    if not any(r in {"Admin.All", "Fleet.Admin.All"} for r in roles):
+        raise HTTPException(
+            status_code=403,
+            detail="Privilèges Administrateur (Admin.All) requis pour modifier le modèle IA.",
+        )
+    return user
+
+
+def _read_system_heartbeat_sync() -> dict[str, Any]:
+    """Lit le document SYSTEM_HEARTBEAT dans Cosmos DB (ou retourne la configuration par défaut)."""
+    container = _get_cosmos_container()
+    if container is not None:
+        try:
+            doc = container.read_item(
+                item="SYSTEM_HEARTBEAT", partition_key="SYSTEM_HEARTBEAT"
+            )
+            if isinstance(doc, dict):
+                return doc
+        except Exception as err:  # noqa: BLE001
+            logger.debug(f"SYSTEM_HEARTBEAT absent ou illisible : {err}")
+    return {
+        "id": "SYSTEM_HEARTBEAT",
+        "truck_id": "SYSTEM_HEARTBEAT",
+        "ai_enabled": True,
+        "hitl_threshold_eur": float(os.getenv("HITL_THRESHOLD_EUR", "300.0")),
+        "llm_model": DEPLOYMENT_NAME,
+    }
+
+
+def _upsert_system_heartbeat_sync(patch: dict[str, Any]) -> dict[str, Any]:
+    """Met à jour atomiquement SYSTEM_HEARTBEAT dans Cosmos DB en préservant les autres paramètres."""
+    current = _read_system_heartbeat_sync()
+    merged = {
+        "id": "SYSTEM_HEARTBEAT",
+        "truck_id": "SYSTEM_HEARTBEAT",
+        "ai_enabled": True,
+        "hitl_threshold_eur": float(os.getenv("HITL_THRESHOLD_EUR", "300.0")),
+        **current,
+        **patch,
+    }
+    container = _get_cosmos_container()
+    if container is not None:
+        container.upsert_item(merged)
+    return merged
 
 
 # -----------------------------------------------------------------------------
@@ -311,6 +369,17 @@ def get_public_config():
 
 @router.get("/api/state")
 async def get_persisted_state():
+    hb = await asyncio.to_thread(_read_system_heartbeat_sync)
+    active_model = normalize_model_name(str(hb.get("llm_model") or DEPLOYMENT_NAME))
+    governance_meta = {
+        "ai_enabled": bool(hb.get("ai_enabled", True)),
+        "hitl_threshold_eur": float(hb.get("hitl_threshold_eur", 300.0)),
+        "llm_model": active_model,
+        "llm_endpoint_verified": hb.get("llm_endpoint_verified"),
+        "llm_latency_ms": hb.get("llm_latency_ms"),
+        "llm_validated_at": hb.get("llm_validated_at"),
+    }
+
     container = _get_cosmos_container()
     if container is not None:
         try:
@@ -328,12 +397,83 @@ async def get_persisted_state():
                 )
             )
             if items:
-                return JSONResponse({"pending_arbitrations": items})
+                return JSONResponse(
+                    {
+                        "pending_arbitrations": items,
+                        "llm_model": active_model,
+                        "llm_endpoint_verified": hb.get("llm_endpoint_verified"),
+                        "llm_latency_ms": hb.get("llm_latency_ms"),
+                        "llm_validated_at": hb.get("llm_validated_at"),
+                        "governance": governance_meta,
+                    }
+                )
         except Exception as err:  # noqa: BLE001
             logger.warning(f"Repli SQLite sur /api/state : {err}")
 
     pending = await asyncio.to_thread(get_pending_hitl_dossiers)
-    return JSONResponse({"pending_arbitrations": pending})
+    return JSONResponse(
+        {
+            "pending_arbitrations": pending,
+            "llm_model": active_model,
+            "llm_endpoint_verified": hb.get("llm_endpoint_verified"),
+            "llm_latency_ms": hb.get("llm_latency_ms"),
+            "llm_validated_at": hb.get("llm_validated_at"),
+            "governance": governance_meta,
+        }
+    )
+
+@router.post("/api/settings/model")
+async def update_and_validate_llm_model(
+    req: ModelUpdateRequest,
+    user: dict[str, Any] = Depends(_require_admin_user),  # noqa: B008
+):
+    """
+    Exécute le sas de validation Canary sur Microsoft Foundry / APIM avant
+    d'enregistrer le modèle dans SYSTEM_HEARTBEAT (Cosmos DB).
+    """
+    check = await validate_llm_deployment(req.model_name)
+    if not check.get("valid"):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": "Validation Canary échouée : l'ancien modèle reste actif.",
+                "reason": check.get("error", "Déploiement inaccessible ou invalide."),
+            },
+        )
+
+    validated_at = datetime.now(UTC).isoformat()
+    updated_by = (
+        user.get("preferred_username")
+        or user.get("email")
+        or user.get("name")
+        or "admin"
+    )
+
+    await asyncio.to_thread(
+        _upsert_system_heartbeat_sync,
+        {
+            "llm_model": check["model"],
+            "llm_endpoint_verified": check["endpoint_used"],
+            "llm_latency_ms": check["latency_ms"],
+            "llm_validated_at": validated_at,
+            "llm_updated_by": updated_by,
+        },
+    )
+
+    logger.info(
+        f"✅ Modèle LLM validé et activé : {check['model']} ({check['latency_ms']} ms) par {updated_by}"
+    )
+    return JSONResponse(
+        {
+            "status": "validated",
+            "model": check["model"],
+            "endpoint_used": check["endpoint_used"],
+            "latency_ms": check["latency_ms"],
+            "tokens_used": check.get("tokens_used", 0),
+            "validated_at": validated_at,
+        }
+    )
+
 
 
 @router.get("/api/hitl/history")
@@ -772,11 +912,11 @@ async def simulate_custom_truck_endpoint(
 
     now_str = datetime.now(UTC).isoformat()
     event_id = f"EVT-{req.truck_id}-{int(datetime.now(UTC).timestamp())}"
-    default_model = (
-        os.getenv("AZURE_OPENAI_DEPLOYMENT_NAME")
-        or os.getenv("AZURE_OPENAI_DEPLOYMENT")
-        or "gpt-4o-mini"
+    hb_state = await asyncio.to_thread(_read_system_heartbeat_sync)
+    default_model = normalize_model_name(
+        str(hb_state.get("llm_model") or DEPLOYMENT_NAME)
     )
+    data["selected_model"] = default_model
 
     payload: dict[str, Any] = {
         "id": event_id,

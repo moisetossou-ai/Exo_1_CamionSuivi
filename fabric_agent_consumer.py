@@ -76,7 +76,7 @@ except Exception as e:  # noqa: BLE001
 from azure.cosmos import CosmosClient, PartitionKey
 from azure.eventhub.aio import EventHubConsumerClient
 
-from agent_graph import logistics_agent_graph
+from agent_graph import logistics_agent_graph, normalize_model_name
 
 
 def start_span(name: str):
@@ -168,11 +168,12 @@ CRITICAL_KEYWORDS = {
 TRUCK_AI_COOLDOWN_SECONDS = int(os.getenv("TRUCK_AI_COOLDOWN_SECONDS", "900"))
 _TRUCK_LAST_AI_TS: dict[str, float] = {}
 
-# Cache local pour l'état du bouton Pause IA et le seuil financier HITL
+# Cache local pour la gouvernance runtime (Pause IA, Seuil HITL €, Modèle LLM validé)
 _PAUSE_STATE: dict[str, Any] = {
     "last_check": 0.0,
     "ai_enabled": True,
     "hitl_threshold_eur": float(os.getenv("HITL_THRESHOLD_EUR", "300.0")),
+    "llm_model": DEPLOYMENT_NAME,
 }
 
 # =============================================================================
@@ -201,19 +202,26 @@ if COSMOS_ENDPOINT and COSMOS_KEY:
             print(f"⚠️ Cosmos DB non initialisé : {e} / {inner_e}")
 
 
-def get_runtime_governance() -> tuple[bool, float]:
+def get_runtime_governance() -> tuple[bool, float, str]:
     """
-    Lit l'état du bouton Pause IA et le seuil HITL (€) avec cache de 5 secondes.
+    Lit l'état du bouton Pause IA, le seuil HITL (€) et le modèle LLM validé
+    depuis SYSTEM_HEARTBEAT avec cache de 5 secondes.
     """
     now = time.time()
     if now - float(_PAUSE_STATE["last_check"]) < 5.0:
-        return bool(_PAUSE_STATE["ai_enabled"]), float(
-            _PAUSE_STATE["hitl_threshold_eur"]
+        return (
+            bool(_PAUSE_STATE["ai_enabled"]),
+            float(_PAUSE_STATE["hitl_threshold_eur"]),
+            str(_PAUSE_STATE["llm_model"]),
         )
 
     _PAUSE_STATE["last_check"] = now
     if not container_client:
-        return True, float(_PAUSE_STATE["hitl_threshold_eur"])
+        return (
+            True,
+            float(_PAUSE_STATE["hitl_threshold_eur"]),
+            str(_PAUSE_STATE["llm_model"]),
+        )
 
     try:
         hb = container_client.read_item(
@@ -222,10 +230,16 @@ def get_runtime_governance() -> tuple[bool, float]:
         _PAUSE_STATE["ai_enabled"] = bool(hb.get("ai_enabled", True))
         if hb.get("hitl_threshold_eur") is not None:
             _PAUSE_STATE["hitl_threshold_eur"] = float(hb["hitl_threshold_eur"])
+        if hb.get("llm_model"):
+            _PAUSE_STATE["llm_model"] = normalize_model_name(str(hb["llm_model"]))
     except Exception:  # noqa: BLE001
         _PAUSE_STATE["ai_enabled"] = True
 
-    return bool(_PAUSE_STATE["ai_enabled"]), float(_PAUSE_STATE["hitl_threshold_eur"])
+    return (
+        bool(_PAUSE_STATE["ai_enabled"]),
+        float(_PAUSE_STATE["hitl_threshold_eur"]),
+        str(_PAUSE_STATE["llm_model"]),
+    )
 
 
 def _estimate_deterministic_sla_cost(priority: int, delay: int) -> float:
@@ -390,7 +404,9 @@ def _should_escalate_to_human(
 # === INTÉGRATION LANGGRAPH (RGPD + AZURE MAPS + KQL + TRACING FOUNDRY) ===
 
 
-async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, Any]:
+async def evaluate_and_arbitrate_async(
+    event_data: dict[str, Any], selected_model: str | None = None
+) -> dict[str, Any]:
     """Exécute le graphe LangGraph complet (avec Azure Maps, KQL, RSE et Tracing Foundry)."""
     truck_id = str(event_data.get("TruckId") or event_data.get("truck_id") or "INCONNU")
     delay_minutes = int(
@@ -405,6 +421,11 @@ async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, 
     )
     lat_raw = event_data.get("Latitude") or event_data.get("latitude")
     lng_raw = event_data.get("Longitude") or event_data.get("longitude")
+    target_model = normalize_model_name(
+        selected_model
+        or str(event_data.get("selected_model") or "")
+        or str(_PAUSE_STATE.get("llm_model") or DEPLOYMENT_NAME)
+    )
 
     initial_state = {
         "truck_id": truck_id,
@@ -418,6 +439,7 @@ async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, 
         or "WH-GEN",
         "incident_reason": incident_reason,
         "priority": priority,
+        "selected_model": target_model,
         "latitude": float(lat_raw) if lat_raw is not None else None,
         "longitude": float(lng_raw) if lng_raw is not None else None,
         "cargo_type": event_data.get("CargoType") or event_data.get("cargo_type"),
@@ -434,7 +456,7 @@ async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, 
         "requires_hitl": False,
         "effective_cost_eur": 0.0,
         "arbitration_summary": None,
-        "model_name": None,
+        "model_name": target_model,
         "prompt_tokens": 0,
         "completion_tokens": 0,
         "total_tokens": 0,
@@ -444,6 +466,7 @@ async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, 
         if span is not None:
             _apply_foundry_agent_attributes(span, operation_name="invoke_agent")
             span.set_attribute("gen_ai.conversation.id", truck_id)
+            span.set_attribute("gen_ai.request.model", target_model)
             span.set_attribute("logistics.truck_id", truck_id)
             span.set_attribute("logistics.priority", priority)
             span.set_attribute("logistics.delay_minutes", delay_minutes)
@@ -461,7 +484,7 @@ async def evaluate_and_arbitrate_async(event_data: dict[str, Any]) -> dict[str, 
         )
         prompt_tokens = int(final_state.get("prompt_tokens", 0))
         completion_tokens = int(final_state.get("completion_tokens", 0))
-        model_used = str(final_state.get("model_name") or DEPLOYMENT_NAME)
+        model_used = str(final_state.get("model_name") or target_model)
         dock_status = final_state.get("dock_status")
         projected_eta = final_state.get("projected_eta") or (
             dock_status.get("projected_eta") if isinstance(dock_status, dict) else None
@@ -527,7 +550,9 @@ async def on_event(partition_context, event):
             _apply_foundry_agent_attributes(root_span, operation_name="invoke_agent")
             root_span.set_attribute("gen_ai.conversation.id", truck_id)
 
-        ai_active, hitl_threshold = await asyncio.to_thread(get_runtime_governance)
+        ai_active, hitl_threshold, active_llm_model = await asyncio.to_thread(
+            get_runtime_governance
+        )
 
         # 1. Filtrage FinOps : Vérifier si l'événement justifie de consommer des tokens IA
         trigger_ai, filter_reason, rule_cost = should_trigger_llm(data)
@@ -542,10 +567,12 @@ async def on_event(partition_context, event):
         if trigger_ai:
             _TRUCK_LAST_AI_TS[truck_id] = time.time()
             print(
-                f"\n🤖 [AGENT IA] Anomalie détectée sur {truck_id} (P{priority}, +{delay} min) -> {filter_reason}"
+                f"\n🤖 [AGENT IA • {active_llm_model}] Anomalie détectée sur {truck_id} (P{priority}, +{delay} min) -> {filter_reason}"
             )
             try:
-                ai_res = await evaluate_and_arbitrate_async(data)
+                ai_res = await evaluate_and_arbitrate_async(
+                    data, selected_model=active_llm_model
+                )
                 calibrated_hitl = _should_escalate_to_human(
                     priority=priority,
                     delay=delay,
@@ -593,7 +620,7 @@ async def on_event(partition_context, event):
                     "effective_delay": delay,
                     "prompt_tokens": 0,
                     "completion_tokens": 0,
-                    "model_name": DEPLOYMENT_NAME,
+                    "model_name": active_llm_model,
                 }
         else:
             print(
@@ -645,7 +672,7 @@ async def on_event(partition_context, event):
             else (ai_res["completion_tokens"] if ai_res else 0)
         )
         model_val = (
-            str(existing_doc.get("model_name", DEPLOYMENT_NAME))
+            str(existing_doc.get("model_name", active_llm_model))
             if keep_existing_hitl
             else (ai_res["model_name"] if ai_res else "rules-engine-0-token")
         )

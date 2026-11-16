@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 """
-agent_graph.py - VERSION CONFORME RGPD & EU AI ACT & SLA PRO (AVEC TRACING AUTO & AZURE MAPS)
-=============================================================================================
+agent_graph.py - VERSION CONFORME RGPD & EU AI ACT & SLA PRO (TRACING, AZURE MAPS & MODÈLE DYNAMIQUE)
+====================================================================================================
 GRAPHE MULTI-AGENTS PARALLÈLE (FAN-OUT/FAN-IN) D'ARBITRAGE LOGISTIQUE TEMPS RÉEL
-=============================================================================================
+====================================================================================================
 """
 
 import asyncio
@@ -12,6 +12,7 @@ import json
 import math
 import os
 import re
+import time
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from typing import Any, NotRequired, TypedDict
@@ -108,6 +109,8 @@ DEPLOYMENT_NAME = (
     or "gpt-4o-mini"
 )
 
+MODEL_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9._-]{2,64}$")
+
 AZURE_MAPS_KEY = os.getenv("AZURE_MAPS_SUBSCRIPTION_KEY")
 AZURE_MAPS_ROUTE_URL = "https://atlas.microsoft.com/route/directions/json"
 
@@ -160,6 +163,14 @@ CRITICAL_INCIDENT_KEYWORDS = {
 def _has_critical_keyword(text: str) -> bool:
     lowered = text.lower()
     return any(kw in lowered for kw in CRITICAL_INCIDENT_KEYWORDS)
+
+
+def normalize_model_name(candidate: str | None) -> str:
+    """Valide et nettoie un nom de déploiement LLM, ou retourne DEPLOYMENT_NAME par défaut."""
+    cleaned = str(candidate or "").strip()
+    if cleaned and MODEL_NAME_PATTERN.match(cleaned):
+        return cleaned
+    return DEPLOYMENT_NAME
 
 
 # =============================================================================
@@ -268,32 +279,51 @@ async def fetch_azure_maps_truck_route(
 
 
 # =============================================================================
-# INITIALISATION RÉSILIENTE DU MODÈLE DE LANGAGE (FOUNDRY DIRECT + APIM ZERO-TRUST)
+# INITIALISATION RÉSILIENTE & VALIDATION CANARY DES MODÈLES (FOUNDRY + APIM)
 # =============================================================================
+_DYNAMIC_CLIENT_CACHE: dict[str, list[AzureChatOpenAI]] = {}
+
+
 def _build_chat_client(
-    endpoint: str | None, api_key: str | None, api_version: str
+    endpoint: str | None,
+    api_key: str | None,
+    api_version: str,
+    deployment_name: str = DEPLOYMENT_NAME,
+    *,
+    max_retries: int = 2,
+    timeout: float = 25.0,
+    max_tokens: int | None = None,
 ) -> AzureChatOpenAI | None:
     if not endpoint or not api_key:
         return None
     try:
-        return AzureChatOpenAI(
-            azure_endpoint=endpoint,
-            api_key=api_key,
-            azure_deployment=DEPLOYMENT_NAME,
-            api_version=api_version,
-            temperature=1.0,
-            max_retries=2,
-            timeout=25.0,
-            default_headers={"Ocp-Apim-Subscription-Key": api_key},
-        )
+        kwargs: dict[str, Any] = {
+            "azure_endpoint": endpoint,
+            "api_key": api_key,
+            "azure_deployment": deployment_name,
+            "api_version": api_version,
+            "temperature": 1.0,
+            "max_retries": max_retries,
+            "timeout": timeout,
+            "default_headers": {"Ocp-Apim-Subscription-Key": api_key},
+        }
+        if max_tokens is not None:
+            kwargs["max_tokens"] = max_tokens
+        return AzureChatOpenAI(**kwargs)
     except Exception as e:  # noqa: BLE001
-        print(f"⚠️ [LLM CLIENT INIT] Échec sur {endpoint} : {e}")
+        print(f"⚠️ [LLM CLIENT INIT] Échec sur {endpoint} ({deployment_name}) : {e}")
         return None
 
 
-def _init_resilient_llms() -> list[AzureChatOpenAI]:
+def _init_resilient_llms(
+    deployment_name: str = DEPLOYMENT_NAME,
+    *,
+    max_retries: int = 2,
+    timeout: float = 25.0,
+    max_tokens: int | None = None,
+) -> list[AzureChatOpenAI]:
     """
-    Construit la liste ordonnée des clients LLM disponibles :
+    Construit la liste ordonnée des clients LLM disponibles pour un déploiement donné :
     1. Endpoint direct Microsoft Foundry AIServices / Azure OpenAI (prioritaire)
     2. Passerelle APIM Zero-Trust (en second)
     3. Authentification Entra ID Managed Identity (si aucune clé n'est fournie)
@@ -306,12 +336,28 @@ def _init_resilient_llms() -> list[AzureChatOpenAI]:
 
     clients: list[AzureChatOpenAI] = []
 
-    direct_client = _build_chat_client(direct_ep, direct_key or apim_key, api_version)
+    direct_client = _build_chat_client(
+        direct_ep,
+        direct_key or apim_key,
+        api_version,
+        deployment_name=deployment_name,
+        max_retries=max_retries,
+        timeout=timeout,
+        max_tokens=max_tokens,
+    )
     if direct_client is not None:
         clients.append(direct_client)
 
     if apim_ep and apim_ep != direct_ep:
-        apim_client = _build_chat_client(apim_ep, apim_key, api_version)
+        apim_client = _build_chat_client(
+            apim_ep,
+            apim_key,
+            api_version,
+            deployment_name=deployment_name,
+            max_retries=max_retries,
+            timeout=timeout,
+            max_tokens=max_tokens,
+        )
         if apim_client is not None:
             clients.append(apim_client)
 
@@ -329,25 +375,118 @@ def _init_resilient_llms() -> list[AzureChatOpenAI]:
             token_provider = get_bearer_token_provider(
                 DefaultAzureCredential(), "https://cognitiveservices.azure.com/.default"
             )
-            clients.append(
-                AzureChatOpenAI(
-                    azure_endpoint=fallback_ep,
-                    azure_ad_token_provider=token_provider,
-                    azure_deployment=DEPLOYMENT_NAME,
-                    api_version=api_version,
-                    temperature=1.0,
-                )
-            )
+            kwargs: dict[str, Any] = {
+                "azure_endpoint": fallback_ep,
+                "azure_ad_token_provider": token_provider,
+                "azure_deployment": deployment_name,
+                "api_version": api_version,
+                "temperature": 1.0,
+                "max_retries": max_retries,
+                "timeout": timeout,
+            }
+            if max_tokens is not None:
+                kwargs["max_tokens"] = max_tokens
+            clients.append(AzureChatOpenAI(**kwargs))
         except Exception as e:  # noqa: BLE001
             print(f"⚠️ [LLM INIT OIDC ERROR] Managed Identity indisponible : {e}")
 
-    if not clients:
+    if not clients and deployment_name == DEPLOYMENT_NAME:
         print("ℹ️ [LLM INIT] Aucun client cloud actif. Mode déterministe local activé.")
     return clients
 
 
-llm_clients = _init_resilient_llms()
+def get_clients_for_deployment(deployment_name: str) -> list[AzureChatOpenAI]:
+    """Retourne les clients LLM résilients en cache pour le déploiement demandé."""
+    target = normalize_model_name(deployment_name)
+    if target not in _DYNAMIC_CLIENT_CACHE:
+        _DYNAMIC_CLIENT_CACHE[target] = _init_resilient_llms(target)
+    return _DYNAMIC_CLIENT_CACHE[target]
+
+
+llm_clients = get_clients_for_deployment(DEPLOYMENT_NAME)
 llm = llm_clients[0] if llm_clients else None
+
+
+async def validate_llm_deployment(candidate_model: str) -> dict[str, Any]:
+    """
+    Sas de validation Canary : vérifie qu'un déploiement LLM est joignable,
+    autorisé (Foundry / APIM / OIDC) et capable de produire le JSON attendu
+    par supervisor_node() avant validation globale dans SYSTEM_HEARTBEAT.
+    """
+    model_name = (candidate_model or "").strip()
+    if not MODEL_NAME_PATTERN.match(model_name):
+        return {
+            "valid": False,
+            "model": model_name,
+            "error": (
+                "Nom de déploiement invalide (2 à 64 caractères autorisés : "
+                "lettres, chiffres, '.', '_', '-')."
+            ),
+        }
+
+    canary_clients = _init_resilient_llms(
+        deployment_name=model_name,
+        max_retries=0,
+        timeout=10.0,
+        max_tokens=45,
+    )
+    if not canary_clients:
+        return {
+            "valid": False,
+            "model": model_name,
+            "error": "Aucun endpoint Azure OpenAI / Foundry ou APIM configuré sur le serveur.",
+        }
+
+    test_prompt = (
+        'Réponds uniquement par ce JSON strict sans texte autour : '
+        '{"arbitration_summary": "OK_CANARY"}'
+    )
+    last_error = f"Échec de validation sur le déploiement '{model_name}'."
+
+    for idx, client in enumerate(canary_clients):
+        endpoint_label = "Foundry Direct" if idx == 0 else f"Passerelle secondaire #{idx + 1}"
+        try:
+            t0 = time.perf_counter()
+            response = await client.ainvoke(test_prompt)
+            latency_ms = round((time.perf_counter() - t0) * 1000)
+
+            summary, p_tok, c_tok = _extract_summary_and_tokens(response)
+            if not summary:
+                last_error = f"{endpoint_label} : réponse vide ou JSON non conforme."
+                continue
+
+            # Pré-remplir le cache opérationnel pour bascule instantanée sans latence
+            _DYNAMIC_CLIENT_CACHE[model_name] = _init_resilient_llms(model_name)
+
+            return {
+                "valid": True,
+                "model": model_name,
+                "endpoint_used": endpoint_label,
+                "latency_ms": latency_ms,
+                "tokens_used": p_tok + c_tok,
+            }
+        except Exception as exc:  # noqa: BLE001
+            err_msg = str(exc)
+            if "DeploymentNotFound" in err_msg or "404" in err_msg:
+                last_error = (
+                    f"{endpoint_label} : déploiement '{model_name}' introuvable dans Foundry/APIM (404)."
+                )
+            elif "401" in err_msg or "403" in err_msg:
+                last_error = (
+                    f"{endpoint_label} : accès refusé (401/403) — vérifiez les droits RBAC ou la clé APIM."
+                )
+            elif "429" in err_msg:
+                last_error = (
+                    f"{endpoint_label} : quota TPM dépassé (429) sur '{model_name}'."
+                )
+            else:
+                last_error = f"{endpoint_label} : {err_msg[:200]}"
+
+    return {
+        "valid": False,
+        "model": model_name,
+        "error": last_error,
+    }
 
 
 # =============================================================================
@@ -361,6 +500,7 @@ class LogisticsState(TypedDict):
     warehouse_id: str
     incident_reason: str
     priority: int
+    selected_model: NotRequired[str | None]
     latitude: NotRequired[float | None]
     longitude: NotRequired[float | None]
     cargo_type: str | None
@@ -578,6 +718,13 @@ async def supervisor_node(state: LogisticsState) -> dict[str, Any]:
         voice_msg = (
             state.get("driver_voice_transcript") or "Aucun message audio transmis."
         )
+        target_deployment = normalize_model_name(state.get("selected_model"))
+        active_clients = get_clients_for_deployment(target_deployment)
+
+        # Si un modèle dynamique a été choisi mais n'a pas de client, repli sur la chaîne par défaut
+        if not active_clients and target_deployment != DEPLOYMENT_NAME:
+            target_deployment = DEPLOYMENT_NAME
+            active_clients = llm_clients
 
         # 1. FUSION FAN-IN DES RÉSULTATS RSE (NODE 2) + AZURE MAPS / WMS (NODE 3)
         rse_info = state.get("rse_status") or {}
@@ -659,23 +806,23 @@ Format de réponse JSON strict :
   "arbitration_summary": "Ton texte ici..."
 }}"""
 
-        used_model = DEPLOYMENT_NAME
+        used_model = target_deployment
         p_tokens, c_tokens, t_tokens = 0, 0, 0
         summary_text = ""
         fallback_triggered = False
         error_reason = ""
 
-        if llm_clients:
+        if active_clients:
             last_err: Exception | None = None
-            with _node_span(f"chat {DEPLOYMENT_NAME}") as llm_span:
+            with _node_span(f"chat {target_deployment}") as llm_span:
                 if llm_span is not None:
                     llm_span.set_attribute("gen_ai.system", "az.ai.openai")
                     llm_span.set_attribute("gen_ai.operation.name", "chat")
-                    llm_span.set_attribute("gen_ai.request.model", DEPLOYMENT_NAME)
+                    llm_span.set_attribute("gen_ai.request.model", target_deployment)
                     llm_span.set_attribute("gen_ai.prompt.0.role", "user")
                     llm_span.set_attribute("gen_ai.prompt.0.content", prompt[:2000])
 
-                for idx, client in enumerate(llm_clients):
+                for idx, client in enumerate(active_clients):
                     try:
                         response = await client.ainvoke(prompt)
                         summary_text, p_tokens, c_tokens = _extract_summary_and_tokens(
@@ -702,7 +849,7 @@ Format de réponse JSON strict :
                     except Exception as e:  # noqa: BLE001
                         last_err = e
                         print(
-                            f"⚠️ [SUPERVISOR LLM #{idx + 1}] Échec d'appel ({e}), bascule sur client suivant..."
+                            f"⚠️ [SUPERVISOR LLM #{idx + 1} ({target_deployment})] Échec d'appel ({e}), bascule sur client suivant..."
                         )
 
                 if last_err is not None and not summary_text:

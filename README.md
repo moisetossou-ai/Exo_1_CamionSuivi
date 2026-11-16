@@ -19,7 +19,7 @@
 
 ## 🎯 Vision & Architecture de la Solution
 
-**Camion Suivi — Tour de Contrôle** est une plateforme industrielle de supervision logistique temps réel, d'analyse prédictive des pénalités SLA et d'arbitrage **Human-in-the-Loop (HITL)** propulsée par un graphe multi-agents parallèle **LangGraph** et intégrée à **Microsoft Fabric** et **Microsoft Foundry**.
+**Camion Suivi — Tour de Contrôle** est une plateforme industrielle de supervision logistique temps réel, d'analyse prédictive des pénalités SLA et d'arbitrage **Human-in-the-Loop (HITL)** propulsée par un graphe multi-agents parallèle **LangGraph** et intégrée à **Microsoft Fabric**, **Azure Maps** et **Microsoft Foundry**.
 
 ```text
 [Capteurs IoT Flotte / Simulateur TMS]
@@ -28,14 +28,14 @@
    [Microsoft Fabric Eventstream]
                │
                ▼
-   [Edge Gating FinOps (0-Token)] ──── (Trames nominales) ────────► [Cosmos DB : AUTO_RESOLVED]
+   [Edge Gating FinOps (0-Token)] ──── (Trames nominales) ────────► [Cosmos DB : NOMINAL]
                │
       (Anomalie P2/P3 ou retard)
                ▼
    [Orchestrateur LangGraph (Fan-Out / Fan-In)]
      ├── Node 1 : Vigie FinOps & Pseudonymisation RGPD (DriverToken)
-     ├── Node 2 : Dispatcher RSE via KQL (CheckDriverRSE)
-     ├── Node 3 : Router Quais WMS & Recalcul ETA projeté
+     ├── Node 2 : Dispatcher RSE via KQL (CheckDriverRSE +45m)
+     ├── Node 3 : Router GPS Azure Maps (Poids Lourd Live) & Quais WMS KQL
      └── Node 4 : Superviseur Cognitif Foundry (via APIM Zero-Trust)
                │
                ├──────────────────────────────────────────────────► [Fabric Eventhouse KQL (Audit)]
@@ -44,20 +44,20 @@
    [Azure Cosmos DB (production_state)]
                │
                ▼
-   [Interface Tour de Contrôle, File HITL & Architecture Live]
+   [Interface Tour de Contrôle, File HITL, Polylignes Leaflet & Architecture Live]
 ```
 
 ### 1. Graphe Multi-Agents Parallèle (`agent_graph.py` — LangGraph Fan-Out / Fan-In)
 - **Nœud 1 — Vigie FinOps (`Node_1_Monitor_FinOps`) :** Filtrage déterministe local à **0 token** des retards mineurs sans alerte vocale ni incident critique afin d'optimiser la consommation LLM (~90 à 95 % des trames nominales).
-- **Nœud 2 — Dispatcher RSE (`Node_2_Dispatcher_RSE`) :** Vérification asynchrone en parallèle de la conformité réglementaire des temps de conduite et de repos (tachygraphe) via **Microsoft Fabric Eventhouse (KQL)**.
-- **Nœud 3 — Router Quais WMS (`Node_3_Router_Dock_WMS`) :** Interrogation simultanée en parallèle de la disponibilité des créneaux de déchargement en entrepôt via **Fabric KQL** et recalcul de l'heure d'arrivée estimée (`ETA calculé`).
-- **Nœud 4 — Superviseur Cognitif (`Node_4_Supervisor_Arbitrage`) :** Convergence (Fan-In), calcul déterministe des pénalités SLA et des frais de découché, synthèse contextuelle via **Microsoft Foundry** (`gpt-5-mini` / `gpt-4.1-mini` / `gpt-4o-mini`) protégée par **Azure API Management (APIM)**, et escalade ciblée vers un opérateur humain (**HITL**) uniquement lorsque les seuils critiques sont franchis.
+- **Nœud 2 — Dispatcher RSE (`Node_2_Dispatcher_RSE`) :** Vérification asynchrone en parallèle de la conformité réglementaire des temps de conduite et de repos (tachygraphe) via **Microsoft Fabric Eventhouse (KQL)**, avec ajout automatique d'une coupure légale de **+45 min** si le plafond de 4h30 est atteint.
+- **Nœud 3 — Router GPS Azure Maps & Quais WMS (`Node_3_Router_Dock_WMS`) :** Interrogation en temps réel de l'API **Azure Maps Route Directions** (`travelMode=truck`, `traffic=true`, avec repli géodésique Haversine) pour calculer la distance exacte, le temps de trajet avec trafic live et la polyligne GPS (`route_points`), couplée à la vérification des quais WMS via **Fabric KQL** (`eta_breakdown`).
+- **Nœud 4 — Superviseur Cognitif (`Node_4_Supervisor_Arbitrage`) :** Convergence (Fan-In), fusion des durées GPS/RSE, calcul déterministe des pénalités SLA et des frais de découché, synthèse contextuelle via **Microsoft Foundry** (`gpt-5-mini` / `gpt-4.1-mini` / `gpt-4o-mini`) protégée par **Azure API Management (APIM)**, et escalade ciblée vers un opérateur humain (**HITL**) uniquement lorsque les seuils critiques sont franchis.
 
 ### 2. Interface Tour de Contrôle, Supervision HITL & Architecture Live
-- **Supervision Cartographique Multi-Vues :** Carte temps réel Leaflet (Dashboard, Plein écran, Carte dédiée HITL) avec calcul d'ETA en format lisible (`19h21`), filtrage par fret/priorité et vumètre de débit glissant (`tr/min`).
-- **Arbitrage Human-in-the-Loop (HITL) :** File d'attente enrichie (axe, cargaison, motif, transcription radio, note entrepôt, ETA), validation/report unitaire ou groupé avec barre de progression, et export de rapport d'audit PDF.
-- **Pagination Haute Capacité (100 par 100) :** Navigation paginée (`50`, `100`, `250 par page` ou `Tout afficher`) sur les vues **Historique & Coûts** et **Usage IA & Tokens** avec conservation dynamique des totaux filtrés.
-- **Sous-onglets « Architecture & Flux Live » et « Topologie Multi-Agents » :** Cinématiques interactives et animées intégrées dans **Règles & Paramètres** permettant aux architectes de simuler pas à pas les flux *0-Token*, *Alerte RSE* et *Anomalie P3 + HITL* et d'inspecter les spécifications techniques de chaque brique.
+- **Supervision Cartographique Multi-Vues :** Carte temps réel Leaflet (Dashboard, Plein écran, Carte dédiée HITL) avec tracé des itinéraires GPS Azure Maps, affichage de la décomposition d'ETA (`eta_breakdown`), filtrage par fret/priorité et vumètre de débit glissant (`tr/min`).
+- **Arbitrage Human-in-the-Loop (HITL) :** File d'attente enrichie (axe, cargaison, motif, itinéraire GPS & justification ETA, transcription radio, note entrepôt), validation/report unitaire ou groupé avec barre de progression, et export de rapport d'audit PDF.
+- **Pagination & Sélection Dynamique :** Navigation paginée (`50`, `100`, `250 par page` ou `Tout afficher`) sur **Historique & Coûts** et **Usage IA & Tokens**, avec sélection unitaire ou par page (`Tout sél. (page)`) recalculant instantanément les compteurs de tokens consommés.
+- **Sous-onglets « Architecture & Flux Live » et « Topologie Multi-Agents » :** Cinématiques interactives intégrées dans **Règles & Paramètres** permettant d'inspecter les paramètres, seuils et *System Prompts* de chaque agent et de simuler pas à pas les flux.
 
 ### 3. Observabilité Stricte OpenTelemetry & Intégrité FinOps
 - **Instrumentation par nœud :** Chaque étape du graphe génère un sous-span OpenTelemetry dédié (`Node_1` à `Node_4`) exporté en temps réel vers **Azure Application Insights** et visualisable dans l'onglet **Traces** de **Microsoft Foundry**.
@@ -98,7 +98,7 @@ Afin d'offrir une expérience fidèle à l'exploitation réelle d'une flotte de 
 - **Python 3.11+**
 - Une inscription d'application **Microsoft Entra ID** (SPA + scope `access_as_user`)
 - Une ressource **Microsoft Foundry / Azure OpenAI** (ou passerelle **Azure APIM**)
-- *(Optionnel en local)* **Azure Cosmos DB** et **Microsoft Fabric** — sans configuration Cosmos DB, l'application bascule automatiquement sur SQLite.
+- *(Optionnel en local)* **Azure Maps** (`AZURE_MAPS_SUBSCRIPTION_KEY` — bascule automatique sur calcul géodésique Haversine si absent), **Azure Cosmos DB** (bascule SQLite) et **Microsoft Fabric**.
 
 ### 2. Installation & Configuration
 
@@ -114,7 +114,7 @@ python -m venv .venv
 
 pip install -r requirements.txt
 cp .env.example .env
-# Renseignez vos identifiants Entra ID, Foundry/OpenAI, Cosmos DB et Fabric dans .env
+# Renseignez vos identifiants Entra ID, Foundry/OpenAI, Azure Maps, Cosmos DB et Fabric dans .env
 ```
 
 ### 3. Lancement des Services
@@ -157,11 +157,11 @@ Déployez directement le socle Azure depuis le dossier `deploy/` (`main.bicep` /
 
 ## 📂 Structure Principale du Projet
 
-- `agent_graph.py` : Graphe multi-agents LangGraph parallèle (*Fan-Out / Fan-In*), règles financières SLA et instrumentation OpenTelemetry stricte (`StatusCode.ERROR` / `0 token` en fallback).
+- `agent_graph.py` : Graphe multi-agents LangGraph parallèle (*Fan-Out / Fan-In*), connecteur **Azure Maps Route Directions** (`travelMode=truck`, trafic live, `eta_breakdown`, `route_points`), règles financières SLA et instrumentation OpenTelemetry stricte.
 - `fabric_agent_consumer.py` & `fabric_realtime_simulator.py` : Workers autonomes de génération et de consommation télémétrique temps réel sur Event Hubs / Fabric Eventstream avec filtrage FinOps, cooldown 15 min et protection anti-écrasement HITL.
 - `fabric_kql_service.py` : Connecteur analytique KQL (conformité RSE chauffeurs `CheckDriverRSE`, disponibilité des quais WMS et audit immuable des décisions IA).
 - `api/` & `core/` : Backend FastAPI, validation cryptographique JWT Entra ID (`PyJWKClient`), TTS local (`Piper` / `Kokoro-82M`) et synchronisation temps réel Cosmos DB / WebSocket.
-- `js/` & `index.html` : Interface opérateur responsive (Tailwind CSS, cartographie Leaflet multi-vues, pagination 100 par 100, file HITL avec actions groupées et vues animées *Architecture & Flux Live* / *Topologie Multi-Agents*).
+- `js/` & `index.html` : Interface opérateur responsive (Tailwind CSS, cartographie Leaflet avec polylignes GPS, pagination 100 par 100, sélection multi-lignes Usage IA, file HITL avec actions groupées et vues animées *Architecture & Flux Live* / *Topologie Multi-Agents*).
 - `evals/` & `tests/` : Suite d'évaluations LLM automatisées et tests unitaires du moteur SLA.
 - `deploy/` : Portail HTML interactif d'installation, script d'onboarding OIDC (`setup_cicd.ps1`), orchestrateur PowerShell (`deploy_full_stack.ps1`) et templates IaC (`main.bicep` / `main.json`).
 - `.github/workflows/deploy.yml` : Pipeline CI/CD & LLMOps en 4 phases (1. Qualité Ruff & Tests, 2. Évaluations LLM, 3. Build ACR & Container Apps, 4. Provisionnement Foundry GA `2025-06-01`, APIM, Event Hubs, KQL & Workers).

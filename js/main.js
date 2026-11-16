@@ -64,6 +64,153 @@ export function updateMenuVisibility(isAuthenticated) {
 window.updateMenuVisibility = updateMenuVisibility;
 
 // ==========================================
+// GOUVERNANCE DYNAMIQUE DU MODÈLE LLM (CANARY CHECK)
+// ==========================================
+function syncActiveModelUI(modelName, meta = {}) {
+  const cleanModel = String(modelName || "").trim();
+  if (!cleanModel) return;
+
+  state.activeLlmModel = cleanModel;
+  state.tokenStats = state.tokenStats || {};
+  state.tokenStats.model = cleanModel;
+
+  const badgeEl = document.getElementById('rule-active-model-badge');
+  if (badgeEl) badgeEl.innerText = cleanModel;
+
+  const usageModelEl = document.getElementById('usage-active-model');
+  if (usageModelEl) usageModelEl.innerText = cleanModel;
+
+  const selectEl = document.getElementById('rule-llm-model-select');
+  const customContainer = document.getElementById('rule-llm-custom-container');
+  const customInput = document.getElementById('rule-llm-custom-input');
+
+  if (selectEl) {
+    const knownOptions = Array.from(selectEl.options)
+      .map(o => o.value)
+      .filter(v => v !== 'CUSTOM');
+    if (knownOptions.includes(cleanModel)) {
+      selectEl.value = cleanModel;
+      if (customContainer) customContainer.classList.add('hidden');
+    } else {
+      selectEl.value = 'CUSTOM';
+      if (customContainer) customContainer.classList.remove('hidden');
+      if (customInput) customInput.value = cleanModel;
+    }
+  }
+
+  if (meta && (meta.latency_ms || meta.endpoint_used)) {
+    const statusBox = document.getElementById('llm-model-status-box');
+    const statusText = document.getElementById('llm-model-status-text');
+    if (statusBox) {
+      statusBox.className = "flex items-center gap-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-medium text-[11px]";
+      const icon = statusBox.querySelector('i');
+      if (icon) icon.className = "fa-solid fa-check-circle shrink-0 text-emerald-600";
+    }
+    if (statusText) {
+      const latPart = meta.latency_ms ? `${meta.latency_ms} ms` : 'vérifié';
+      const epPart = meta.endpoint_used ? ` via ${meta.endpoint_used}` : '';
+      statusText.innerText = `Modèle '${cleanModel}' actif et vérifié (${latPart}${epPart}).`;
+    }
+  }
+}
+
+async function handleValidateAndActivateModel() {
+  const selectEl = document.getElementById('rule-llm-model-select');
+  const customInput = document.getElementById('rule-llm-custom-input');
+  const btn = document.getElementById('btn-validate-llm-model');
+  const statusBox = document.getElementById('llm-model-status-box');
+  const statusText = document.getElementById('llm-model-status-text');
+
+  if (!selectEl) return;
+
+  const candidateModel = selectEl.value === 'CUSTOM'
+    ? (customInput?.value || '').trim()
+    : selectEl.value.trim();
+
+  if (!candidateModel) {
+    showNotification("Veuillez saisir le nom exact du déploiement Foundry.", "error");
+    customInput?.focus();
+    return;
+  }
+
+  const previousModel = state.activeLlmModel || document.getElementById('rule-active-model-badge')?.innerText?.trim() || "gpt-5-mini";
+  const originalBtnHtml = btn ? btn.innerHTML : '';
+
+  if (btn) {
+    btn.disabled = true;
+    btn.classList.add('opacity-70', 'cursor-not-allowed');
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>Test Canary...</span>';
+  }
+  if (selectEl) selectEl.disabled = true;
+  if (customInput) customInput.disabled = true;
+
+  if (statusBox) {
+    statusBox.className = "flex items-center gap-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-medium text-[11px]";
+    const icon = statusBox.querySelector('i');
+    if (icon) icon.className = "fa-solid fa-spinner fa-spin shrink-0 text-amber-600";
+  }
+  if (statusText) {
+    statusText.innerText = `Test d'inférence Canary en cours sur '${candidateModel}' (Foundry / APIM)...`;
+  }
+
+  try {
+    const token = await getAuthToken().catch(() => null);
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
+    const res = await fetch('/api/settings/model', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ model_name: candidateModel })
+    });
+
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok) {
+      const detailObj = data.detail;
+      const errReason = typeof detailObj === 'object' && detailObj !== null
+        ? (detailObj.reason || detailObj.message || JSON.stringify(detailObj))
+        : (detailObj || `Erreur HTTP ${res.status}`);
+      throw new Error(errReason);
+    }
+
+    const validatedModel = data.model || candidateModel;
+    syncActiveModelUI(validatedModel, {
+      latency_ms: data.latency_ms,
+      endpoint_used: data.endpoint_used
+    });
+
+    addLog("success", `[MODÈLE IA VALIDÉ] Déploiement '${validatedModel}' activé (${data.latency_ms || '--'} ms via ${data.endpoint_used || 'Foundry'}).`);
+    showNotification(`Modèle '${validatedModel}' testé et activé avec succès.`, "success");
+  } catch (err) {
+    console.error("❌ Échec validation Canary modèle LLM :", err);
+
+    // Rollback visuel vers le modèle fonctionnel précédent
+    syncActiveModelUI(previousModel);
+
+    if (statusBox) {
+      statusBox.className = "flex items-center gap-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-medium text-[11px]";
+      const icon = statusBox.querySelector('i');
+      if (icon) icon.className = "fa-solid fa-triangle-exclamation shrink-0 text-rose-600";
+    }
+    if (statusText) {
+      statusText.innerText = `Échec sur '${candidateModel}' : ${err.message} (Modèle '${previousModel}' conservé).`;
+    }
+
+    addLog("warn", `[CANARY LLM ÉCHOUÉ] '${candidateModel}' rejeté (${err.message}). Maintien de '${previousModel}'.`);
+    showNotification(`Modèle invalide ou inaccessible : ${err.message}`, "error");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.classList.remove('opacity-70', 'cursor-not-allowed');
+      btn.innerHTML = originalBtnHtml;
+    }
+    if (selectEl) selectEl.disabled = false;
+    if (customInput) customInput.disabled = false;
+  }
+}
+
+// ==========================================
 // TRACÉ POLYLIGNE AZURE MAPS SUR LEAFLET
 // ==========================================
 let dashRouteLayer = null;
@@ -136,6 +283,13 @@ window.addEventListener('DOMContentLoaded', async () => {
       const stateData = await res.json();
       if (stateData.pending_arbitrations && Array.isArray(stateData.pending_arbitrations)) {
         state.pendingArbitrations = stateData.pending_arbitrations;
+      }
+      const remoteModel = stateData.llm_model || (stateData.governance && stateData.governance.llm_model);
+      if (remoteModel) {
+        syncActiveModelUI(remoteModel, {
+          latency_ms: stateData.llm_latency_ms || (stateData.governance && stateData.governance.llm_latency_ms),
+          endpoint_used: stateData.llm_endpoint_verified || (stateData.governance && stateData.governance.llm_endpoint_verified)
+        });
       }
     }
   } catch (e) {}
@@ -635,6 +789,19 @@ function setupEventListeners() {
     newRow.scrollIntoView({ behavior: 'smooth', block: 'end' });
   });
 
+  document.getElementById('rule-llm-model-select')?.addEventListener('change', (e) => {
+    const customContainer = document.getElementById('rule-llm-custom-container');
+    const customInput = document.getElementById('rule-llm-custom-input');
+    if (e.target.value === 'CUSTOM') {
+      customContainer?.classList.remove('hidden');
+      customInput?.focus();
+    } else {
+      customContainer?.classList.add('hidden');
+    }
+  });
+
+  document.getElementById('btn-validate-llm-model')?.addEventListener('click', handleValidateAndActivateModel);
+
   document.getElementById('btn-save-rules')?.addEventListener('click', () => {
     showNotification("Déploiement de la matrice SLA en cours...", "info");
     setTimeout(() => {
@@ -1098,7 +1265,7 @@ function processIncomingCosmosEvent(data) {
         iso_time: incomingTimestamp || new Date().toISOString(),
         timestamp: incomingTimestamp || new Date().toISOString(),
         truck_id: data.truck_id,
-        model_name: data.model_name || "gpt-5-mini",
+        model_name: data.model_name || state.activeLlmModel || "gpt-5-mini",
         prompt_tokens: pTokens,
         completion_tokens: cTokens,
         total_tokens: totTokens,
@@ -1231,7 +1398,7 @@ async function resolveArbitrage(idx, action, skipRender = false) {
   const pTok = item.prompt_tokens != null ? Number(item.prompt_tokens) : 320;
   const cTok = item.completion_tokens != null ? Number(item.completion_tokens) : 95;
   const totTok = item.total_tokens != null ? Number(item.total_tokens) : (pTok + cTok);
-  const modelUsed = item.model_name || "gpt-5-mini";
+  const modelUsed = item.model_name || state.activeLlmModel || "gpt-5-mini";
 
   const rawEtaStr = item.eta_calculated || item.delayed_eta || item.eta || truck.eta_calculated || (item.projected_eta ? item.projected_eta.slice(11, 16) : "");
   const estimatedArrivalIso = computeEstimatedArrivalIso(item, alertIso, delayVal);
@@ -2104,7 +2271,7 @@ async function loadUsageHistory() {
       mergedMap.set(key, {
         id: String(item.id || key),
         truck_id: truckId,
-        model_name: item.model_name || "gpt-5-mini",
+        model_name: item.model_name || state.activeLlmModel || "gpt-5-mini",
         prompt_tokens: pTok,
         completion_tokens: cTok,
         total_tokens: totTok,

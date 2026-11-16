@@ -51,7 +51,7 @@
         <span class="hidden sm:inline-block">•</span>
         <span class="hidden sm:inline-block">LangGraph Fan-Out / Fan-In</span>
         <span class="hidden sm:inline-block">•</span>
-        <span class="hidden sm:inline-block">Cosmos DB + KQL</span>
+        <span class="hidden sm:inline-block">Azure Maps + Cosmos DB + KQL</span>
       </div>
     </div>
   </header>
@@ -63,7 +63,7 @@
     <div class="text-center max-w-3xl mx-auto mb-10">
       <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/90 border border-slate-800 text-xs font-medium text-slate-300 mb-4 shadow-inner">
         <i data-lucide="sparkles" class="w-3.5 h-3.5 text-blue-400"></i>
-        Assistant d'Installation Guidé & Pré-configurateur RBAC Microsoft Foundry
+        Assistant d'Installation Guidé & Pré-configurateur RBAC Microsoft Foundry + Azure Maps
       </div>
       <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-white mb-4">
         Déployez votre <span class="bg-gradient-to-r from-blue-400 via-indigo-300 to-teal-300 bg-clip-text text-transparent">Tour de Contrôle IA</span> sans effort
@@ -76,7 +76,7 @@
       </div>
 
       <p class="text-slate-400 text-base sm:text-lg leading-relaxed">
-        Ce portail adapte automatiquement les commandes à votre environnement Azure et GitHub pour éviter tout blocage de droits (RBAC) sur Microsoft Foundry, Cosmos DB et Container Apps.
+        Ce portail adapte automatiquement les commandes à votre environnement Azure et GitHub pour déployer Microsoft Foundry, Azure Maps (routage poids lourd temps réel), Cosmos DB et les workers FinOps (flotte 30 camions).
       </p>
     </div>
 
@@ -123,7 +123,7 @@
           <ul class="text-xs text-slate-300 space-y-1.5 mb-5">
             <li class="flex items-center gap-2"><i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i> Crée le SPN avec <code>User Access Administrator</code></li>
             <li class="flex items-center gap-2"><i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i> Enregistre votre <code>ADMIN_USER_OBJECT_ID</code></li>
-            <li class="flex items-center gap-2"><i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i> Supprime les anciens secrets conflictuels</li>
+            <li class="flex items-center gap-2"><i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i> Provisionne Foundry, Azure Maps & Workers FinOps</li>
           </ul>
         </div>
         <div>
@@ -140,27 +140,27 @@
         </div>
       </div>
 
-      <!-- Card 2: Déblocage Express RBAC Foundry -->
+      <!-- Card 2: Déblocage Express RBAC Foundry & Azure Maps -->
       <div class="bg-slate-900/70 border border-slate-800 hover:border-indigo-500/40 rounded-2xl p-6 transition flex flex-col justify-between shadow-xl relative overflow-hidden group">
         <div>
           <div class="flex items-center justify-between mb-4">
-            <span class="px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">Étape 2 • Assistant Droits IA</span>
+            <span class="px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">Étape 2 • Droits IA & Cartographie</span>
             <i data-lucide="key-round" class="w-6 h-6 text-indigo-400"></i>
           </div>
-          <h3 class="text-xl font-bold text-white mb-2">Déverrouillage Microsoft Foundry</h3>
+          <h3 class="text-xl font-bold text-white mb-2">Foundry & Routage Azure Maps</h3>
           <p class="text-sm text-slate-400 mb-4">
-            Si vous avez lancé le workflow sans le script d'onboarding et voyez un cadenas sur <strong>Mémoire</strong> ou <strong>Outils</strong> dans Foundry :
+            Si vous avez lancé le workflow sans le script d'onboarding, déverrouillez les droits Foundry et vérifiez la clé <code>AZURE_MAPS_SUBSCRIPTION_KEY</code> (repli Haversine automatique si absente) :
           </p>
           <div class="p-3 bg-slate-950/90 border border-indigo-500/20 rounded-xl text-xs text-slate-300 space-y-2 mb-4">
             <div class="font-semibold text-indigo-300">Option A — En 2 clics dans le navigateur :</div>
-            <p class="text-slate-400">1. Cliquez sur le bouton violet <strong>« M'attribuer le rôle Utilisateur Foundry »</strong>.</p>
-            <p class="text-slate-400">2. Cliquez sur <strong>« Résoudre »</strong> à droite du bandeau jaune (pour l'identité managée du projet).</p>
+            <p class="text-slate-400">1. Cliquez sur <strong>« M'attribuer le rôle Utilisateur Foundry »</strong> puis sur <strong>« Résoudre »</strong> dans le bandeau.</p>
+            <p class="text-slate-400">2. Vérifiez que le fournisseur <code>Microsoft.Maps</code> est enregistré sur l'abonnement.</p>
           </div>
         </div>
         <div>
           <label class="block text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wider">Option B — Commande PowerShell d'auto-réparation :</label>
           <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-xs text-slate-300 flex items-center justify-between gap-2 break-all">
-            <span id="cmd-foundry-rbac">$S=(az account show --query id -o tsv).Trim(); $U=(az ad signed-in-user show --query id -o tsv).Trim(); az role assignment create --assignee-object-id $U --assignee-principal-type User --role "53ca6127-db72-4b80-b1b0-d745d6d5456d" --scope "/subscriptions/$S"</span>
+            <span id="cmd-foundry-rbac">$S=(az account show --query id -o tsv).Trim(); $U=(az ad signed-in-user show --query id -o tsv).Trim(); az provider register --namespace Microsoft.Maps; az role assignment create --assignee-object-id $U --assignee-principal-type User --role "53ca6127-db72-4b80-b1b0-d745d6d5456d" --scope "/subscriptions/$S"</span>
             <button onclick="copyToClipboard('cmd-foundry-rbac')" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition shrink-0" title="Copier">
               <i data-lucide="copy" class="w-4 h-4"></i>
             </button>
@@ -240,8 +240,8 @@
             <i data-lucide="circle-dashed" class="w-4 h-4 text-slate-400"></i>
           </div>
           <div>
-            <div class="text-sm font-semibold text-slate-200">3. API ARM GA 2025-06-01</div>
-            <div class="status-desc text-xs text-slate-400 mt-0.5">Sous-domaine <code>*.services.ai.azure.com</code> & Projet <code>proj-tourcontrole-prod</code></div>
+            <div class="text-sm font-semibold text-slate-200">3. Foundry & Azure Maps</div>
+            <div class="status-desc text-xs text-slate-400 mt-0.5">Compte GA <code>2025-06-01</code> + API Route Directions Poids Lourd (<code>Microsoft.Maps</code>)</div>
           </div>
         </div>
 
@@ -250,8 +250,8 @@
             <i data-lucide="circle-dashed" class="w-4 h-4 text-slate-400"></i>
           </div>
           <div>
-            <div class="text-sm font-semibold text-slate-200">4. Tracing & Workers</div>
-            <div class="status-desc text-xs text-slate-400 mt-0.5">Spans OpenTelemetry parallèles + <code>StatusCode.ERROR</code> honnête</div>
+            <div class="text-sm font-semibold text-slate-200">4. Tracing & FinOps 30 Camions</div>
+            <div class="status-desc text-xs text-slate-400 mt-0.5">Spans OTel parallèles, Edge Gating 0-Token & Cooldown 15 min</div>
           </div>
         </div>
       </div>
@@ -281,14 +281,14 @@
         </div>
         <div>
           <h3 class="text-lg font-bold text-white">Modèle de demande pour votre DSI / Équipe Cloud</h3>
-          <p class="text-xs text-slate-400">Inclut les droits Microsoft Foundry (GA 2025-06-01), Container Apps, Cosmos DB et Eventstream</p>
+          <p class="text-xs text-slate-400">Inclut les droits Microsoft Foundry (GA 2025-06-01), Azure Maps, Container Apps, Cosmos DB et Eventstream</p>
         </div>
       </div>
 
       <div class="relative mb-6">
-        <textarea id="dsi-text" readonly rows="18" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs text-slate-300 focus:outline-none focus:ring-1 focus:ring-teal-500 select-all leading-relaxed">Bonjour l'équipe Cloud & Infrastructure,
+        <textarea id="dsi-text" readonly rows="19" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs text-slate-300 focus:outline-none focus:ring-1 focus:ring-teal-500 select-all leading-relaxed">Bonjour l'équipe Cloud & Infrastructure,
 
-Dans le cadre du déploiement automatisé (GitOps OIDC) de la solution "Camion Suivi — Tour de Contrôle" (Azure Container Apps + Cosmos DB Serverless + Microsoft Foundry AIServices + Event Hubs/KQL), merci de configurer les éléments suivants :
+Dans le cadre du déploiement automatisé (GitOps OIDC) de la solution "Camion Suivi — Tour de Contrôle" (Azure Container Apps + Cosmos DB Serverless + Microsoft Foundry AIServices + Azure Maps + Event Hubs/KQL), merci de configurer les éléments suivants :
 
 1. Groupe de ressources cible : "rg-tourcontrole-prod" (Région recommandée : swedencentral)
 2. Droits RBAC pour le Service Principal GitHub Actions (OIDC) :
@@ -298,7 +298,7 @@ Dans le cadre du déploiement automatisé (GitOps OIDC) de la solution "Camion S
    - "Azure AI User" / "Utilisateur Foundry" (53ca6127-db72-4b80-b1b0-d745d6d5456d)
    - "Azure AI Administrator" (b78c5d69-af96-48a3-bf8d-a8b4d589de94)
 4. Enregistrement des Resource Providers sur la souscription :
-   - Microsoft.ContainerRegistry, Microsoft.App, Microsoft.DocumentDB, Microsoft.OperationalInsights, Microsoft.Insights, Microsoft.CognitiveServices, Microsoft.ApiManagement, Microsoft.EventHub, Microsoft.Kusto.
+   - Microsoft.ContainerRegistry, Microsoft.App, Microsoft.DocumentDB, Microsoft.OperationalInsights, Microsoft.Insights, Microsoft.CognitiveServices, Microsoft.ApiManagement, Microsoft.EventHub, Microsoft.Kusto, Microsoft.Maps.
 
 5. Microsoft Entra ID (App Registration "TourDeControle-Web-Prod") :
    - Application ID URI : api://[CLIENT_ID] avec le scope "access_as_user" activé.
@@ -324,7 +324,7 @@ Merci d'avance pour votre accompagnement.</textarea>
   </div>
 
   <footer class="border-t border-slate-800/60 py-6 text-center text-xs text-slate-500">
-    Camion Suivi Automation Suite — Architecture Zero-Trust, LangGraph & Microsoft Foundry.<br>
+    Camion Suivi Automation Suite — Architecture Zero-Trust, LangGraph, Azure Maps & Microsoft Foundry.<br>
     Conçu et développé par <span class="text-slate-300 font-semibold">Moïse Tossou</span>.
   </footer>
 
@@ -391,12 +391,12 @@ Merci d'avance pour votre accompagnement.</textarea>
         },
         {
           id: 'check-providers',
-          log: '[OK] Compte AIServices & Projet proj-tourcontrole-prod créés via API ARM GA 2025-06-01 avec sous-domaine *.services.ai.azure.com actif.',
+          log: '[OK] Compte Foundry GA 2025-06-01 (*.services.ai.azure.com) et fournisseur Microsoft.Maps (Route Directions Poids Lourd) validés.',
           delay: 900
         },
         {
           id: 'check-ai',
-          log: '[OK] Graphe parallèle LangGraph (Dispatcher + Router -> Supervisor) et Tracing OpenTelemetry connectés à Application Insights.',
+          log: '[OK] Graphe parallèle LangGraph (RSE KQL + Azure Maps -> Supervisor), calibrage FinOps 30 camions et Tracing OpenTelemetry connectés.',
           delay: 900
         }
       ];

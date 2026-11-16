@@ -28,19 +28,19 @@
         </div>
         <div>
           <div class="flex items-center gap-2">
-            <h1 class="text-lg font-bold text-slate-900 tracking-tight">Dossier d'Architecture Système & CI/CD</h1>
+            <h1 class="text-lg font-bold text-slate-900 tracking-tight">Dossier d'Architecture Système &amp; CI/CD</h1>
             <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-cyan-50 text-cyan-700 border border-cyan-200">
               <span class="w-1.5 h-1.5 rounded-full bg-cyan-500 animate-ping"></span>
               Déploiement 100% Automatisé
             </span>
           </div>
-          <p class="text-xs text-slate-500">Plateforme de Supervision Logistique IA Multi-Agent &bull; Projet <code>Exo_1_CamionSuivi</code></p>
+          <p class="text-xs text-slate-500">Plateforme de Supervision Logistique IA Multi-Agent &bull; Projet <code>Exo_1_CamionSuivi</code> (Flotte 30 Camions)</p>
         </div>
       </div>
 
       <nav class="flex items-center gap-1.5 bg-slate-100 p-1.5 rounded-xl border border-slate-200 text-xs font-semibold">
         <a href="#prerequis" class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white transition shadow-sm flex items-center gap-1.5">
-          <i class="fa-solid fa-rocket text-rose-600"></i> Prérequis d'Installation
+          <i class="fa-solid fa-rocket text-rose-600"></i> Prérequis
         </a>
         <a href="#repartition" class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white transition shadow-sm flex items-center gap-1.5">
           <i class="fa-solid fa-table-list text-cyan-600"></i> Répartition
@@ -59,55 +59,50 @@
   <section class="border-b border-slate-200 bg-gradient-to-b from-white to-slate-50 px-6 py-10">
     <div class="max-w-7xl mx-auto space-y-4">
       <div class="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-mono font-medium">
-        <i class="fa-solid fa-server"></i> Architecture Cloud-Native & Serverless (Optimisée FinOps)
+        <i class="fa-solid fa-server"></i> Architecture Cloud-Native &amp; Serverless (Microsoft Fabric &bull; Azure Maps &bull; Microsoft Foundry)
       </div>
       <h2 class="text-3xl font-extrabold text-slate-900 tracking-tight sm:text-4xl">
         Cartographie de Déploiement et d'Écosystème
       </h2>
       <p class="text-slate-600 text-sm max-w-4xl leading-relaxed">
-        Ce document documente la chaîne de valeur et l'installation de la plateforme. La solution a été pensée pour être <strong>facilement déployable par un particulier ou une PME</strong> : l'infrastructure (Cosmos DB Serverless, Azure Container Apps) et la sécurité (Microsoft Entra ID) sont créées <strong>totalement automatiquement</strong> via GitHub Actions, garantissant des coûts proches de zéro en cas d'inactivité.
+        Ce document décrit l'architecture complète de la plateforme <strong>Tour de Contrôle Logistique IA</strong> : ingestion télémétrique temps réel sur 30 camions, filtrage FinOps <em>0-Token</em>, routage GPS Poids Lourd via <strong>Azure Maps Route Directions</strong>, contrôle réglementaire RSE via <strong>Fabric Eventhouse (KQL)</strong> et arbitrage <strong>Human-in-the-Loop (HITL)</strong>.
       </p>
     </div>
   </section>
 
-  <!-- NOUVELLE SECTION : Prérequis d'Installation (CI/CD) -->
+  <!-- SECTION 1 : Prérequis d'Installation (CI/CD) -->
   <section id="prerequis" class="max-w-7xl mx-auto px-6 py-12 w-full space-y-6">
     <div class="flex items-center justify-between border-b border-slate-200 pb-4">
       <div>
         <h3 class="text-xl font-bold text-slate-900 flex items-center gap-2.5">
-          <i class="fa-solid fa-rocket text-rose-600"></i> Guide de Déploiement & Prérequis
+          <i class="fa-solid fa-rocket text-rose-600"></i> Guide de Déploiement &amp; Prérequis OIDC
         </h3>
-        <p class="text-xs text-slate-500 mt-1">L'unique action manuelle requise avant de lancer le pipeline GitHub Actions.</p>
+        <p class="text-xs text-slate-500 mt-1">Configuration initiale sans secret expirant via fédération OIDC GitHub Actions.</p>
       </div>
     </div>
 
     <div class="p-6 rounded-2xl bg-white border border-rose-200 shadow-sm space-y-4">
       <h4 class="font-bold text-slate-900 text-sm flex items-center gap-2">
-        <i class="fa-solid fa-triangle-exclamation text-amber-500"></i> Prérequis de Sécurité (Le problème de l'œuf et la poule)
+        <i class="fa-solid fa-triangle-exclamation text-amber-500"></i> Prérequis de Sécurité &amp; RBAC Foundry
       </h4>
       <p class="text-sm text-slate-600 leading-relaxed">
-        Pour que GitHub Actions puisse créer automatiquement la fenêtre de connexion Microsoft de l'application (l'App Registration), l'identité utilisée par GitHub (le <strong>Service Principal</strong>) doit avoir les droits d'administration sur votre annuaire (Tenant).
+        Pour que GitHub Actions provisionne automatiquement le socle Azure (Container Apps, Cosmos DB Serverless, Microsoft Foundry AIServices GA <code>2025-06-01</code>, APIM et Event Hubs), le Service Principal OIDC doit disposer des droits suivants :
       </p>
       
       <div class="bg-slate-50 p-5 rounded-xl border border-slate-200 text-sm text-slate-700 space-y-3">
-        <p class="font-semibold text-slate-900">À faire une seule fois dans le portail Azure :</p>
-        <ol class="list-decimal list-inside space-y-2 ml-2">
-          <li>Allez dans <strong class="text-slate-900">Microsoft Entra ID > Rôles et administrateurs</strong>.</li>
-          <li>Recherchez le rôle <strong class="text-indigo-700">Administrateur d'application</strong> (Application Administrator) et cliquez dessus.</li>
-          <li>Cliquez sur <strong>+ Ajouter des affectations</strong>. <br>
-            <span class="text-xs text-slate-500 ml-5 block italic mt-1">Note : Si le bouton est grisé, vous devez d'abord activer vos propres droits de "Global Administrator" via le menu <strong>Privileged Identity Management (PIM) > Mes Rôles > Activer</strong>.</span>
-          </li>
-          <li>Recherchez votre Service Principal (ex: <code>GitHub-Actions-CamionSuivi</code>), sélectionnez-le et validez.</li>
+        <p class="font-semibold text-slate-900">Exécution recommandée en 1 commande depuis Azure Cloud Shell :</p>
+        <pre class="p-3 rounded-lg bg-slate-900 text-emerald-300 font-mono text-xs overflow-x-auto">cd deploy
+pwsh ./setup_cicd.ps1 -Location "swedencentral"</pre>
+        <ol class="list-decimal list-inside space-y-1.5 ml-2 text-xs text-slate-600">
+          <li>Attribution des rôles <code>Contributor</code> et <code>User Access Administrator</code> sur la souscription cible.</li>
+          <li>Attribution du rôle <strong>Administrateur d'application</strong> dans Microsoft Entra ID pour la création automatique de l'App Registration SPA/API.</li>
+          <li>Injection automatique des variables <code>AZURE_CLIENT_ID</code>, <code>AZURE_TENANT_ID</code>, <code>AZURE_SUBSCRIPTION_ID</code> et <code>ADMIN_USER_OBJECT_ID</code> dans GitHub Actions.</li>
         </ol>
       </div>
-      
-      <p class="text-sm text-slate-600">
-        Une fois cette étape validée, un simple <code>git push</code> exécutera le fichier <strong>deploy.yml</strong>. Ce pipeline créera la base de données, le conteneur, générera les identifiants de sécurité et configurera les URIs de redirection de manière 100 % autonome !
-      </p>
     </div>
   </section>
 
-  <!-- Section 1 : Tableau Synthétique de Répartition -->
+  <!-- SECTION 2 : Tableau Synthétique de Répartition -->
   <section id="repartition" class="max-w-7xl mx-auto px-6 py-12 w-full space-y-6">
     <div class="flex items-center justify-between border-b border-slate-200 pb-4">
       <div>
@@ -123,7 +118,7 @@
           <tr>
             <th class="py-4 px-6 w-1/4">Catégorie</th>
             <th class="py-4 px-6 w-1/3">Fichiers recensés</th>
-            <th class="py-4 px-6 w-5/12">Description &amp; Statut</th>
+            <th class="py-4 px-6 w-5/12">Description &amp; Rôle</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-100">
@@ -131,21 +126,20 @@
           <tr class="hover:bg-slate-50/70 transition">
             <td class="py-4 px-6 align-top">
               <div class="font-bold text-slate-900 flex items-center gap-2">
-                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0 shadow-[0_0_8px_#34d399]"></span>
-                Production &amp; Runtime Actif
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
+                Backend, Graphe IA &amp; Routage GPS
               </div>
             </td>
             <td class="py-4 px-6 align-top font-mono text-xs">
               <div class="flex flex-wrap gap-1.5">
                 <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-cyan-800 font-medium">main.py</span>
                 <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-cyan-800 font-medium">agent_graph.py</span>
-                <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-cyan-800 font-medium">fabric_realtime_simulator.py</span>
-                <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-cyan-800 font-medium">auth.js</span>
-                <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-cyan-800 font-medium">tour_de_controle_live_agent.html</span>
+                <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-cyan-800 font-medium">fabric_kql_service.py</span>
+                <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-cyan-800 font-medium">api/ &amp; core/</span>
               </div>
             </td>
             <td class="py-4 px-6 text-xs text-slate-600 leading-relaxed">
-              <strong class="text-slate-900">Le cœur opérationnel :</strong> Ingestion Fabric Eventstream, graphe décisionnel LangGraph (gpt-5-mini), et interface Web avec authentification dynamique Entra ID.
+              <strong class="text-slate-900">API FastAPI &amp; Orchestration LangGraph :</strong> Graphe parallèle Fan-Out/Fan-In intégrant la pseudonymisation RGPD, les requêtes RSE KQL, le routage poids lourd temps réel <strong>Azure Maps</strong> (<code>eta_breakdown</code> + polyligne) et l'arbitrage SLA via Microsoft Foundry.
             </td>
           </tr>
 
@@ -153,19 +147,60 @@
           <tr class="hover:bg-slate-50/70 transition">
             <td class="py-4 px-6 align-top">
               <div class="font-bold text-slate-900 flex items-center gap-2">
-                <span class="w-2.5 h-2.5 rounded-full bg-cyan-500 shrink-0 shadow-[0_0_8px_#38bdf8]"></span>
-                Automatisation CI/CD & Tests
+                <span class="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0"></span>
+                Workers Streaming &amp; FinOps 0-Token
+              </div>
+            </td>
+            <td class="py-4 px-6 align-top font-mono text-xs">
+              <div class="flex flex-wrap gap-1.5">
+                <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-amber-800 font-medium">fabric_agent_consumer.py</span>
+                <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-amber-800 font-medium">fabric_realtime_simulator.py</span>
+              </div>
+            </td>
+            <td class="py-4 px-6 text-xs text-slate-600 leading-relaxed">
+              <strong class="text-slate-900">Ingestion &amp; Filtrage Temps Réel :</strong> Simulation réaliste de 30 camions (cadence 30s, 4% d'incidents pondérés), Edge Gating FinOps à 0 token, cooldown anti-rafale de 15 min par véhicule et escalade HITL ciblée (&gt; 300 € ou alerte critique P3).
+            </td>
+          </tr>
+
+          <!-- Catégorie 3 -->
+          <tr class="hover:bg-slate-50/70 transition">
+            <td class="py-4 px-6 align-top">
+              <div class="font-bold text-slate-900 flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-indigo-500 shrink-0"></span>
+                Interface Web &amp; Cartographie Leaflet
+              </div>
+            </td>
+            <td class="py-4 px-6 align-top font-mono text-xs">
+              <div class="flex flex-wrap gap-1.5">
+                <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-indigo-800 font-medium">index.html</span>
+                <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-indigo-800 font-medium">js/main.js</span>
+                <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-indigo-800 font-medium">js/auth.js</span>
+                <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-indigo-800 font-medium">js/map.js</span>
+              </div>
+            </td>
+            <td class="py-4 px-6 text-xs text-slate-600 leading-relaxed">
+              <strong class="text-slate-900">IHM Tour de Contrôle :</strong> Authentification MSAL PKCE, tracé des polylignes Azure Maps sur Leaflet, justification détaillée d'ETA, pagination haute capacité (100/page), sélection multi-lignes des tokens et inspecteur interactif des prompts multi-agents.
+            </td>
+          </tr>
+
+          <!-- Catégorie 4 -->
+          <tr class="hover:bg-slate-50/70 transition">
+            <td class="py-4 px-6 align-top">
+              <div class="font-bold text-slate-900 flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-cyan-500 shrink-0"></span>
+                Automatisation CI/CD, Évals &amp; IaC
               </div>
             </td>
             <td class="py-4 px-6 align-top font-mono text-xs">
               <div class="flex flex-wrap gap-1.5">
                 <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700 font-bold">.github/workflows/deploy.yml</span>
-                <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700">run_multi_agent_arbitration.py</span>
+                <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700">deploy/main.bicep</span>
+                <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700">evals/ &amp; tests/</span>
                 <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700">Dockerfile</span>
               </div>
             </td>
             <td class="py-4 px-6 text-xs text-slate-600 leading-relaxed">
-              <strong class="text-slate-900">L'outillage de déploiement :</strong> Le pipeline GitHub Actions gère l'infrastructure as Code (Création CosmosDB Serverless, Conteneur, Enregistrement de sécurité Entra ID).
+              <strong class="text-slate-900">Pipeline GitOps &amp; LLMOps :</strong> Linting Ruff, tests unitaires Pytest, évaluations LLM automatisées, build Docker ACR et déploiement Azure Container Apps + Foundry + Cosmos DB.
             </td>
           </tr>
         </tbody>
@@ -173,7 +208,7 @@
     </div>
   </section>
 
-  <!-- Section 2 : Détail des Fichiers Clés -->
+  <!-- SECTION 3 : Détail des Fichiers Clés -->
   <section id="fichiers" class="max-w-7xl mx-auto px-6 py-12 w-full space-y-6">
     <div class="flex items-center justify-between border-b border-slate-200 pb-4">
       <div>
@@ -183,87 +218,121 @@
       </div>
     </div>
 
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
       
-      <!-- Carte deploy.yml -->
-      <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4 hover:border-slate-300 transition">
-        <div class="flex items-center justify-between">
-          <div class="flex items-center gap-2.5">
-            <div class="w-8 h-8 rounded-lg bg-slate-100 border border-slate-300 flex items-center justify-center text-slate-700 font-mono text-xs font-bold">YML</div>
-            <div>
-              <h4 class="font-bold text-slate-900 text-sm mono">deploy.yml</h4>
-              <span class="text-[11px] font-medium text-slate-600">Pipeline CI/CD GitHub Actions</span>
-            </div>
-          </div>
-          <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">Infrastructure</span>
-        </div>
-        <p class="text-xs text-slate-600 leading-relaxed">
-          Le cerveau du déploiement. Il exécute les tests statiques (Ruff, pytest), crée dynamiquement la base Cosmos DB Serverless, provisionne l'environnement Azure Container Apps et surtout, <strong>crée l'App Registration Entra ID à la volée</strong> pour l'authentification.
-        </p>
-      </div>
-
-      <!-- Carte main.py -->
-      <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4 hover:border-slate-300 transition">
-        <div class="flex items-center justify-between">
-          <div class="flex items-center gap-2.5">
-            <div class="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 font-mono text-xs font-bold">PY</div>
-            <div>
-              <h4 class="font-bold text-slate-900 text-sm mono">main.py</h4>
-              <span class="text-[11px] font-medium text-emerald-700">Serveur API & Injection Dynamique</span>
-            </div>
-          </div>
-          <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">Backend</span>
-        </div>
-        <p class="text-xs text-slate-600 leading-relaxed">
-          Serveur FastAPI. En plus d'écouter les signaux télématiques (Eventstream) et de piloter LangGraph, il expose la route cruciale <code>/api/auth-config</code>. Cela permet d'envoyer au front-end les variables Entra ID générées dynamiquement par le CI/CD (aucun secret hardcodé !).
-        </p>
-      </div>
-
-      <!-- Carte auth.js -->
-      <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4 hover:border-slate-300 transition">
-        <div class="flex items-center justify-between">
-          <div class="flex items-center gap-2.5">
-            <div class="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700 font-mono text-xs font-bold">JS</div>
-            <div>
-              <h4 class="font-bold text-slate-900 text-sm mono">auth.js</h4>
-              <span class="text-[11px] font-medium text-amber-700">Logique d'authentification MSAL</span>
-            </div>
-          </div>
-          <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">Frontend</span>
-        </div>
-        <p class="text-xs text-slate-600 leading-relaxed">
-          S'interface avec Microsoft Authentication Library (MSAL). Grâce à la nouvelle architecture, il fait un appel asynchrone au backend au démarrage pour récupérer l'ID Client et l'ID Locataire (Tenant), s'adaptant instantanément à l'environnement dans lequel l'app est déployée.
-        </p>
-      </div>
-
       <!-- Carte agent_graph.py -->
-      <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4 hover:border-slate-300 transition">
+      <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3 hover:border-slate-300 transition">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2.5">
             <div class="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-700 font-mono text-xs font-bold">AI</div>
             <div>
               <h4 class="font-bold text-slate-900 text-sm mono">agent_graph.py</h4>
-              <span class="text-[11px] font-medium text-indigo-700">Graphe LangGraph Multi-Agent</span>
+              <span class="text-[11px] font-medium text-indigo-700">Graphe LangGraph + Azure Maps</span>
             </div>
           </div>
-          <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">Intelligence</span>
+          <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">Orchestration</span>
         </div>
         <p class="text-xs text-slate-600 leading-relaxed">
-          Le cerveau de l'arbitrage. Il applique des filtres locaux déterministes avant de confier les anomalies critiques (voix d'urgence STT, retards massifs) à l'agent superviseur alimenté par <code>gpt-5-mini</code> (Azure OpenAI).
+          Exécute en parallèle le contrôle RSE (KQL) et le routage GPS Poids Lourd <strong>Azure Maps Route Directions</strong> (<code>travelMode=truck</code>, <code>traffic=true</code>), produit la justification horaire (<code>eta_breakdown</code>) et la polyligne Leaflet (<code>route_points</code>), puis arbitre les pénalités SLA.
+        </p>
+      </div>
+
+      <!-- Carte fabric_agent_consumer.py -->
+      <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3 hover:border-slate-300 transition">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 font-mono text-xs font-bold">PY</div>
+            <div>
+              <h4 class="font-bold text-slate-900 text-sm mono">fabric_agent_consumer.py</h4>
+              <span class="text-[11px] font-medium text-emerald-700">Worker Event Hubs &amp; FinOps Gate</span>
+            </div>
+          </div>
+          <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">Worker</span>
+        </div>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Consomme les trames Eventstream, applique le filtrage <em>0-Token</em>, gère le cooldown de 15 min par camion, résout automatiquement tout dossier P1/P2 &le; 300 € et persiste l'état dans Cosmos DB avec tracing OpenTelemetry Foundry.
+        </p>
+      </div>
+
+      <!-- Carte fabric_realtime_simulator.py -->
+      <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3 hover:border-slate-300 transition">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-lg bg-cyan-50 border border-cyan-200 flex items-center justify-center text-cyan-700 font-mono text-xs font-bold">SIM</div>
+            <div>
+              <h4 class="font-bold text-slate-900 text-sm mono">fabric_realtime_simulator.py</h4>
+              <span class="text-[11px] font-medium text-cyan-700">Simulateur Flotte 30 Camions</span>
+            </div>
+          </div>
+          <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">Télémétrie</span>
+        </div>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Émet des trames pseudonymisées (<code>DriverToken</code>) toutes les 30s sur 30 corridors français avec un taux d'incidents calibré à 4 % (75 % aléas courants auto-résolus, 25 % avaries majeures).
+        </p>
+      </div>
+
+      <!-- Carte index.html & js/main.js -->
+      <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3 hover:border-slate-300 transition">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700 font-mono text-xs font-bold">UI</div>
+            <div>
+              <h4 class="font-bold text-slate-900 text-sm mono">index.html &amp; js/main.js</h4>
+              <span class="text-[11px] font-medium text-amber-700">Interface Opérateur &amp; Cartes</span>
+            </div>
+          </div>
+          <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">Frontend</span>
+        </div>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Supervision multi-cartes Leaflet avec tracé d'itinéraires GPS, file HITL avec actions groupées et rapports PDF d'audit, pagination 100/page, sélection multi-lignes des tokens et inspecteur d'architecture/agents.
+        </p>
+      </div>
+
+      <!-- Carte main.py & js/auth.js -->
+      <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3 hover:border-slate-300 transition">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-700 font-mono text-xs font-bold">SEC</div>
+            <div>
+              <h4 class="font-bold text-slate-900 text-sm mono">main.py &amp; js/auth.js</h4>
+              <span class="text-[11px] font-medium text-rose-700">API FastAPI &amp; Zero-Trust MSAL</span>
+            </div>
+          </div>
+          <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">Sécurité</span>
+        </div>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Validation cryptographique des jetons JWT Entra ID (<code>PyJWKClient</code>), injection dynamique de configuration via <code>/api/auth-config</code> et contrôle d'accès RBAC granulaires dans Cosmos DB.
+        </p>
+      </div>
+
+      <!-- Carte deploy.yml -->
+      <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3 hover:border-slate-300 transition">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-lg bg-slate-100 border border-slate-300 flex items-center justify-center text-slate-700 font-mono text-xs font-bold">YML</div>
+            <div>
+              <h4 class="font-bold text-slate-900 text-sm mono">deploy.yml</h4>
+              <span class="text-[11px] font-medium text-slate-600">Pipeline CI/CD &amp; LLMOps</span>
+            </div>
+          </div>
+          <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">DevOps</span>
+        </div>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Exécute Ruff, Pytest, les évaluations LLM, construit l'image Docker sur ACR et provisionne les 3 Container Apps (Web, Simulateur, Agent IA), Foundry et Cosmos DB.
         </p>
       </div>
 
     </div>
   </section>
 
-  <!-- Section 4 : Guide des Clés -->
+  <!-- SECTION 4 : Guide des Clés -->
   <section id="env" class="max-w-7xl mx-auto px-6 py-12 w-full space-y-6">
     <div class="flex items-center justify-between border-b border-slate-200 pb-4">
       <div>
         <h3 class="text-xl font-bold text-slate-900 flex items-center gap-2.5">
-          <i class="fa-solid fa-key text-amber-600"></i> Variables Locales (Pour le développement local)
+          <i class="fa-solid fa-key text-amber-600"></i> Variables d'Environnement &amp; Secrets (.env)
         </h3>
-        <p class="text-xs text-slate-500 mt-1">En production, la majorité de ces variables sont injectées automatiquement par GitHub Actions.</p>
+        <p class="text-xs text-slate-500 mt-1">Variables utilisées en développement local et injectées automatiquement en production sur Azure Container Apps.</p>
       </div>
     </div>
 
@@ -273,39 +342,44 @@
           <tr>
             <th class="py-4 px-6 w-1/4">Variable (.env)</th>
             <th class="py-4 px-6 w-1/3">Service &amp; Rôle</th>
-            <th class="py-4 px-6 w-5/12">Configuration / Déploiement</th>
+            <th class="py-4 px-6 w-5/12">Configuration / Fallback</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-100 font-mono text-xs">
           <tr class="hover:bg-slate-50/70 transition bg-emerald-50/30">
-            <td class="py-3.5 px-6 font-bold text-emerald-800">ENTRA_TENANT_ID</td>
-            <td class="py-3.5 px-6 text-slate-700 font-sans">ID de l'annuaire Microsoft Entra (Azure AD)</td>
-            <td class="py-3.5 px-6 text-emerald-700 font-sans font-semibold"><i class="fa-solid fa-robot mr-1"></i> Injecté automatiquement par GitHub Actions.</td>
-          </tr>
-          <tr class="hover:bg-slate-50/70 transition bg-emerald-50/30">
-            <td class="py-3.5 px-6 font-bold text-emerald-800">ENTRA_CLIENT_ID</td>
-            <td class="py-3.5 px-6 text-slate-700 font-sans">ID de l'Application Service Principal</td>
+            <td class="py-3.5 px-6 font-bold text-emerald-800">ENTRA_TENANT_ID &amp; CLIENT_ID</td>
+            <td class="py-3.5 px-6 text-slate-700 font-sans">Authentification Zero-Trust Microsoft Entra ID</td>
             <td class="py-3.5 px-6 text-emerald-700 font-sans font-semibold"><i class="fa-solid fa-robot mr-1"></i> Créé et injecté automatiquement par GitHub Actions.</td>
           </tr>
           <tr class="hover:bg-slate-50/70 transition bg-amber-50/30">
-            <td class="py-3.5 px-6 font-bold text-amber-800">COSMOS_ENDPOINT & KEY</td>
-            <td class="py-3.5 px-6 text-slate-700 font-sans">Accès base NoSQL pour l'état</td>
-            <td class="py-3.5 px-6 text-amber-700 font-sans font-semibold"><i class="fa-solid fa-robot mr-1"></i> Base Serverless créée à la volée par le CI/CD.</td>
+            <td class="py-3.5 px-6 font-bold text-amber-800">COSMOS_ENDPOINT &amp; KEY</td>
+            <td class="py-3.5 px-6 text-slate-700 font-sans">Base NoSQL temps réel &amp; historique d'audit</td>
+            <td class="py-3.5 px-6 text-amber-700 font-sans font-semibold"><i class="fa-solid fa-robot mr-1"></i> Serverless Azure Cosmos DB (bascule SQLite en local si absent).</td>
+          </tr>
+          <tr class="hover:bg-slate-50/70 transition bg-cyan-50/30">
+            <td class="py-3.5 px-6 font-bold text-cyan-800">AZURE_MAPS_SUBSCRIPTION_KEY</td>
+            <td class="py-3.5 px-6 text-slate-700 font-sans">Routage GPS Poids Lourd &amp; trafic temps réel</td>
+            <td class="py-3.5 px-6 text-cyan-800 font-sans">API Route Directions (repli géodésique Haversine automatique si absent).</td>
+          </tr>
+          <tr class="hover:bg-slate-50/70 transition">
+            <td class="py-3.5 px-6 font-bold text-indigo-800">AZURE_OPENAI_ENDPOINT &amp; KEY</td>
+            <td class="py-3.5 px-6 text-slate-700 font-sans">Inférence LLM Microsoft Foundry / APIM</td>
+            <td class="py-3.5 px-6 text-slate-600 font-sans">Déploiement <code>gpt-5-mini</code> / <code>gpt-4o-mini</code> (bascule règles déterministes si absent).</td>
           </tr>
           <tr class="hover:bg-slate-50/70 transition">
             <td class="py-3.5 px-6 font-bold text-cyan-800">FABRIC_EVENTSTREAM_CONNECTION_STRING</td>
-            <td class="py-3.5 px-6 text-slate-700 font-sans">Chaîne AMQP du flux Eventstream</td>
-            <td class="py-3.5 px-6 text-slate-600 font-sans">Manuel : Portail Microsoft Fabric &rarr; Eventstream &rarr; Custom Endpoint.</td>
+            <td class="py-3.5 px-6 text-slate-700 font-sans">Chaîne AMQP du flux Eventstream / Event Hubs</td>
+            <td class="py-3.5 px-6 text-slate-600 font-sans">Portail Microsoft Fabric &rarr; Eventstream &rarr; Custom Endpoint.</td>
           </tr>
           <tr class="hover:bg-slate-50/70 transition">
             <td class="py-3.5 px-6 font-bold text-purple-800">KUSTO_CLUSTER_URI</td>
-            <td class="py-3.5 px-6 text-slate-700 font-sans">URL de l'Eventhouse KQL pour les requêtes</td>
-            <td class="py-3.5 px-6 text-slate-600 font-sans">Manuel : Portail Microsoft Fabric &rarr; Eventhouse &rarr; Query URI.</td>
+            <td class="py-3.5 px-6 text-slate-700 font-sans">URL de l'Eventhouse KQL (RSE &amp; Quais WMS)</td>
+            <td class="py-3.5 px-6 text-slate-600 font-sans">Portail Microsoft Fabric &rarr; Eventhouse &rarr; Query URI.</td>
           </tr>
           <tr class="hover:bg-slate-50/70 transition">
-            <td class="py-3.5 px-6 font-bold text-indigo-800">AZURE_OPENAI_API_KEY</td>
-            <td class="py-3.5 px-6 text-slate-700 font-sans">Clé API pour l'inférence LLM</td>
-            <td class="py-3.5 px-6 text-slate-600 font-sans">Manuel : Stockée en tant que "Secret" GitHub (<code>AZURE_OPENAI_API_KEY</code>).</td>
+            <td class="py-3.5 px-6 font-bold text-slate-800">INCIDENT_RATE &amp; TRUCK_AI_COOLDOWN_SECONDS</td>
+            <td class="py-3.5 px-6 text-slate-700 font-sans">Calibrage FinOps flotte 30 camions</td>
+            <td class="py-3.5 px-6 text-slate-600 font-sans">Valeurs par défaut : <code>0.04</code> (4 % d'incidents) et <code>900</code> (15 min de cooldown).</td>
           </tr>
         </tbody>
       </table>
@@ -315,8 +389,8 @@
   <!-- Footer -->
   <footer class="border-t border-slate-200 bg-white px-6 py-6 text-center text-xs text-slate-500">
     <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
-      <div>Dossier Technique &bull; Déploiement 100% Automatisé CI/CD</div>
-      <div class="text-slate-400">Généré pour le projet Exo_1_CamionSuivi</div>
+      <div>Dossier Technique &bull; Microsoft Fabric, Azure Maps &amp; Microsoft Foundry</div>
+      <div class="text-slate-400">&copy; 2026 Moïse Tossou — Projet Exo_1_CamionSuivi</div>
     </div>
   </footer>
 

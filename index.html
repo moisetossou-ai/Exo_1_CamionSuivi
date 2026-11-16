@@ -1059,7 +1059,7 @@
           </div>
         </div>
 
-        <!-- SOUS-ONGLET A : MATRICE SLA & DÉPÔTS -->
+<!-- SOUS-ONGLET A : MATRICE SLA & DÉPÔTS -->
         <div id="rules-subview-sla" class="space-y-6">
           <div class="p-0 rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
             <div class="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center gap-3">
@@ -1219,14 +1219,46 @@
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
-                  <div class="flex items-center gap-2 border-b border-slate-100 pb-2">
-                      <i class="fa-solid fa-server text-cyan-600"></i>
-                      <h3 class="font-bold text-slate-800 text-sm">Gouvernance de l'Agent IA</h3>
+                  <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                      <div class="flex items-center gap-2">
+                          <i class="fa-solid fa-microchip text-cyan-600"></i>
+                          <h3 class="font-bold text-slate-800 text-sm">Modèle IA Actif &amp; Validation Canary</h3>
+                      </div>
+                      <span id="rule-active-model-badge" class="mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        gpt-5-mini
+                      </span>
                   </div>
+
                   <div class="text-xs text-slate-600 space-y-3 leading-relaxed">
-                      <p>Ces variables matricielles sont injectées dynamiquement dans le contexte de l'agent <strong>LangGraph</strong> pour évaluer financièrement l'impact d'un incident de parcours et décider de l'itinéraire de délestage.</p>
-                      <div class="flex items-center gap-2 p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-medium mt-2">
-                          <i class="fa-solid fa-check-circle"></i> Pipeline de données Microsoft Fabric connecté
+                      <div>
+                          <label for="rule-llm-model-select" class="block font-bold text-slate-700 mb-1">
+                            Déploiement Microsoft Foundry / Azure OpenAI :
+                          </label>
+                          <div class="flex flex-col sm:flex-row gap-2">
+                              <select id="rule-llm-model-select" class="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold text-slate-800 outline-none focus:border-cyan-500 cursor-pointer">
+                                  <option value="gpt-5-mini" selected>gpt-5-mini (Défaut • FinOps)</option>
+                                  <option value="gpt-4.1-mini">gpt-4.1-mini (Rapide)</option>
+                                  <option value="gpt-4o-mini">gpt-4o-mini (Standard)</option>
+                                  <option value="gpt-4o">gpt-4o (Raisonnement avancé)</option>
+                                  <option value="CUSTOM">Autre déploiement Foundry...</option>
+                              </select>
+                              <button type="button" id="btn-validate-llm-model" class="px-3.5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs transition shadow-sm cursor-pointer flex items-center justify-center gap-1.5 shrink-0">
+                                  <i class="fa-solid fa-vial-circle-check"></i>
+                                  <span>Tester &amp; Activer</span>
+                              </button>
+                          </div>
+                      </div>
+
+                      <div id="rule-llm-custom-container" class="hidden">
+                          <label for="rule-llm-custom-input" class="block text-[11px] font-bold text-slate-600 mb-1">
+                            Nom exact du déploiement dans Microsoft Foundry :
+                          </label>
+                          <input type="text" id="rule-llm-custom-input" placeholder="Ex: mon-deploiement-gpt4" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-cyan-500" />
+                      </div>
+
+                      <div id="llm-model-status-box" class="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-medium text-[11px]">
+                          <i class="fa-solid fa-check-circle shrink-0"></i>
+                          <span id="llm-model-status-text">Pipeline Microsoft Fabric connecté • Modèle actif vérifié.</span>
                       </div>
                   </div>
               </div>
@@ -1315,7 +1347,6 @@
             </div>
           </div>
         </div>
-
         <!-- SOUS-ONGLET B : ARCHITECTURE & FLUX TEMPS RÉEL ANIMÉS -->
         <div id="rules-subview-arch" class="space-y-5 hidden">
 

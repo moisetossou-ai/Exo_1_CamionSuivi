@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Inventaire Exhaustif & Analyse FinOps des Coûts Azure - Tour de Contrôle</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            azure: {
+              DEFAULT: '#0078D4',
+              hover: '#0062B3',
+              light: '#50E6FF'
+            },
+            fabric: {
+              DEFAULT: '#0072C6',
+              light: '#3399FF'
+            },
+            foundry: {
+              DEFAULT: '#E3008C',
+              light: '#FF33AA'
+            },
+            portal: {
+              bg: '#0F172A',
+              card: '#1E293B',
+              border: '#334155'
+            }
+          },
+          fontFamily: {
+            sans: ['Segoe UI', 'Inter', 'system-ui', 'sans-serif'],
+            mono: ['Consolas', 'Fira Code', 'monospace']
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #0078d4; }
+    .timeline-dot {
+      box-shadow: 0 0 0 4px #0F172A, 0 0 15px rgba(0, 120, 212, 0.6);
+    }
+  </style>
+</head>
+<body class="bg-[#0b1320] text-slate-100 font-sans min-h-screen flex flex-col antialiased selection:bg-azure selection:text-white">
+
+  <!-- HEADER -->
+  <header class="bg-[#111c2e] border-b border-slate-700/80 sticky top-0 z-50 px-6 py-4 flex flex-wrap items-center justify-between gap-4 shadow-lg">
+    <div class="flex items-center space-x-4">
+      <div class="w-10 h-10 rounded-lg bg-gradient-to-tr from-[#0078D4] to-[#00BCF2] flex items-center justify-center text-white shadow-md shadow-azure/30">
+        <i class="fa-solid fa-layer-group text-xl"></i>
+      </div>
+      <div>
+        <h1 class="font-bold text-lg leading-tight tracking-wide flex flex-wrap items-center gap-3">
+          <span>Nomenclature &amp; Répartition FinOps des Services Azure</span>
+          <span class="text-xs bg-azure/20 text-azure-300 border border-azure/40 px-2.5 py-0.5 rounded-full uppercase font-semibold">Tour de Contrôle V3 (Production)</span>
+        </h1>
+        <p class="text-xs text-slate-400 mt-0.5">Inventaire technique, analyse des coûts réels Azure Cost Management &amp; leviers d'optimisation</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 text-xs font-mono text-slate-400">
+      <span class="px-2.5 py-1 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-bold">Total relevé : 31,72 €</span>
+      <span class="px-2.5 py-1 rounded bg-slate-800 border border-slate-700 text-cyan-400">18 Briques</span>
+    </div>
+  </header>
+
+  <!-- MAIN CONTENT -->
+  <main class="flex-1 p-6 overflow-y-auto max-w-6xl w-full mx-auto space-y-10">
+    
+    <!-- INTRO BANNER -->
+    <div class="bg-gradient-to-r from-slate-900 to-slate-800 p-5 rounded-xl border border-slate-700/80 shadow">
+      <h2 class="text-xl font-bold text-slate-100 flex items-center gap-2.5">
+        <i class="fa-solid fa-map-location-dot text-azure-400"></i>
+        Cartographie Technique &amp; Analyse Économique (FinOps)
+      </h2>
+      <p class="text-sm text-slate-300 mt-2 leading-relaxed">
+        Ce document associe chaque composant de l'architecture <code class="text-cyan-300">Exo_1_CamionSuivi</code> à son poste réel de facturation dans <strong>Azure Cost Management</strong>. Plus de <strong>91 % des coûts</strong> se concentrent sur 3 piliers actifs (<strong>Calcul Container Apps</strong>, <strong>Inférence Foundry</strong> et <strong>Streaming Event Hubs</strong>), tandis que les couches de stockage, sécurité et passerelle restent quasi nulles grâce au modèle <em>Serverless / Consumption</em>.
+      </p>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- SECTION FINOPS : CAMEMBERT & EXPLICATION DÉTAILLÉE DES COÛTS        -->
+    <!-- =================================================================== -->
+    <section id="finops-breakdown" class="bg-slate-900/90 border border-slate-700/90 rounded-2xl p-6 shadow-xl space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+        <div>
+          <span class="font-mono text-[11px] uppercase tracking-wider px-2.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30 font-semibold">
+            Analyse Azure Cost Management
+          </span>
+          <h3 class="text-xl font-bold text-white mt-1.5 flex items-center gap-2.5">
+            <i class="fa-solid fa-chart-pie text-amber-400"></i>
+            Exemple de répartition des Coûts Cloud par Service (31,72 €)
+          </h3>
+        </div>
+        <div class="flex items-center gap-3 text-xs">
+          <div class="bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-right">
+            <span class="text-slate-400 block text-[10px] uppercase">Top 3 Services (91,1 %)</span>
+            <span class="font-mono font-bold text-amber-300 text-sm">28,89 € / 31,72 €</span>
+          </div>
+          <div class="bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-right">
+            <span class="text-slate-400 block text-[10px] uppercase">Services Quasi Gratuits</span>
+            <span class="font-mono font-bold text-emerald-400 text-sm">5 services &le; 0,01 €</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- GRILLE CAMEMBERT + LEGENDE CHIFFRÉE -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+        <!-- Graphique Camembert (Donut Chart.js) -->
+        <div class="lg:col-span-5 bg-slate-950/80 border border-slate-800 rounded-2xl p-5 flex flex-col items-center justify-center relative">
+          <div class="w-full max-w-[270px] aspect-square relative">
+            <canvas id="azureCostChart"></canvas>
+            <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+              <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Total Période</span>
+              <span class="text-2xl font-extrabold text-white font-mono">31,72 €</span>
+              <span class="text-[10px] text-emerald-400 font-mono mt-0.5">100 % traçable</span>
+            </div>
+          </div>
+          <p class="text-[11px] text-slate-400 text-center mt-4">
+            Survolez un secteur du camembert pour afficher le montant exact et sa part relative dans le budget.
+          </p>
+        </div>
+
+        <!-- Tableau Synthétique des Postes -->
+        <div class="lg:col-span-7 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/60">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-900 text-slate-400 uppercase font-mono text-[10px] border-b border-slate-800">
+              <tr>
+                <th class="py-3 px-4">Service Azure</th>
+                <th class="py-3 px-4 text-right">Coût Réel</th>
+                <th class="py-3 px-4 text-right">Part (%)</th>
+                <th class="py-3 px-4">Facteur Déclencheur (Meter)</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/80">
+              <tr class="hover:bg-slate-900/60 transition">
+                <td class="py-2.5 px-4 font-bold text-slate-100 flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-sm bg-[#FACC15] shrink-0"></span> Azure Container Apps
+                </td>
+                <td class="py-2.5 px-4 text-right font-mono font-bold text-yellow-300">10,66 €</td>
+                <td class="py-2.5 px-4 text-right font-mono text-slate-300">33,6 %</td>
+                <td class="py-2.5 px-4 text-slate-400">3 conteneurs actifs 24h/24 (<code>minReplicas=1</code>)</td>
+              </tr>
+              <tr class="hover:bg-slate-900/60 transition">
+                <td class="py-2.5 px-4 font-bold text-slate-100 flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-sm bg-[#F59E0B] shrink-0"></span> Foundry Models
+                </td>
+                <td class="py-2.5 px-4 text-right font-mono font-bold text-amber-300">10,20 €</td>
+                <td class="py-2.5 px-4 text-right font-mono text-slate-300">32,2 %</td>
+                <td class="py-2.5 px-4 text-slate-400">Tokens Prompt + Sortie (GPT-5-mini / GPT-4o-mini)</td>
+              </tr>
+              <tr class="hover:bg-slate-900/60 transition">
+                <td class="py-2.5 px-4 font-bold text-slate-100 flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-sm bg-[#F97316] shrink-0"></span> Event Hubs
+                </td>
+                <td class="py-2.5 px-4 text-right font-mono font-bold text-orange-300">8,03 €</td>
+                <td class="py-2.5 px-4 text-right font-mono text-slate-300">25,3 %</td>
+                <td class="py-2.5 px-4 text-slate-400">Unité de débit (TU) horaire + trames AMQP 30s</td>
+              </tr>
+              <tr class="hover:bg-slate-900/60 transition">
+                <td class="py-2.5 px-4 font-bold text-slate-100 flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-sm bg-[#C2410C] shrink-0"></span> Container Registry (ACR)
+                </td>
+                <td class="py-2.5 px-4 text-right font-mono font-bold text-orange-400">1,63 €</td>
+                <td class="py-2.5 px-4 text-right font-mono text-slate-300">5,1 %</td>
+                <td class="py-2.5 px-4 text-slate-400">Forfait journalier registre privé + stockage images</td>
+              </tr>
+              <tr class="hover:bg-slate-900/60 transition">
+                <td class="py-2.5 px-4 font-bold text-slate-100 flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-sm bg-[#EA580C] shrink-0"></span> Azure Cosmos DB
+                </td>
+                <td class="py-2.5 px-4 text-right font-mono font-bold text-rose-300">1,20 €</td>
+                <td class="py-2.5 px-4 text-right font-mono text-slate-300">3,8 %</td>
+                <td class="py-2.5 px-4 text-slate-400">Mode Serverless (RU à la demande + TTL 90j)</td>
+              </tr>
+              <tr class="hover:bg-slate-900/60 transition">
+                <td class="py-2.5 px-4 font-bold text-slate-300 flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-sm bg-[#E11D48] shrink-0"></span> Key Vault &amp; Storage
+                </td>
+                <td class="py-2.5 px-4 text-right font-mono text-emerald-400">&lt; 0,02 €</td>
+                <td class="py-2.5 px-4 text-right font-mono text-slate-400">&lt; 0,1 %</td>
+                <td class="py-2.5 px-4 text-slate-400">Lectures secrets &amp; checkpoints Event Hubs</td>
+              </tr>
+              <tr class="hover:bg-slate-900/60 transition">
+                <td class="py-2.5 px-4 font-bold text-slate-300 flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-sm bg-[#D946EF] shrink-0"></span> APIM, Bandwidth &amp; Autres
+                </td>
+                <td class="py-2.5 px-4 text-right font-mono text-emerald-400">0,00 €</td>
+                <td class="py-2.5 px-4 text-right font-mono text-slate-400">0,0 %</td>
+                <td class="py-2.5 px-4 text-slate-400">Franchise gratuite (1M appels APIM / 100 Go egress)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- EXPLICATION DÉTAILLÉE POSTE PAR POSTE -->
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-2">
+        <!-- 1. ACA -->
+        <div class="bg-slate-950/90 border border-yellow-500/30 rounded-xl p-4 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-yellow-300 uppercase">1. Azure Container Apps</span>
+            <span class="font-mono text-xs font-extrabold text-white bg-yellow-500/20 px-2 py-0.5 rounded">10,66 € (33,6 %)</span>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            <strong>Pourquoi ce coût :</strong> C'est le 1<sup>er</sup> poste car l'architecture maintient <strong>3 microservices actifs en continu 24h/24</strong> (<code>app-tourcontrole</code>, <code>worker-agent-ia</code> et <code>worker-simulateur</code>) avec <code>minReplicas=1</code> pour éviter tout démarrage à froid (cold start). Azure facture les vCPU-secondes et Gio-secondes alloués en continu au-delà du quota gratuit mensuel (180 000 vCPU-s).
+          </p>
+          <p class="text-[11px] text-emerald-400 font-medium">
+            <i class="fa-solid fa-lightbulb mr-1"></i> <strong>Levier FinOps :</strong> Passer <code>minReplicas=0</code> hors heures ouvrées réduit ce poste de ~60 %.
+          </p>
+        </div>
+
+        <!-- 2. Foundry Models -->
+        <div class="bg-slate-950/90 border border-amber-500/30 rounded-xl p-4 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-amber-300 uppercase">2. Foundry Models (IA)</span>
+            <span class="font-mono text-xs font-extrabold text-white bg-amber-500/20 px-2 py-0.5 rounded">10,20 € (32,2 %)</span>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            <strong>Pourquoi ce coût :</strong> Facturation strictement à l'usage (<strong>tokens d'entrée Prompt + tokens de sortie Completion</strong>) lors des arbitrages complexes du Superviseur LangGraph (<code>gpt-5-mini</code> / <code>gpt-4o-mini</code>) et des évaluations automatisées CI/CD (<code>evals/</code>).
+          </p>
+          <p class="text-[11px] text-emerald-400 font-medium">
+            <i class="fa-solid fa-lightbulb mr-1"></i> <strong>Levier FinOps :</strong> Sans le filtre <em>Edge Gating 0-Token</em> et le <em>cooldown de 15 min</em> par camion, ce poste serait 10× à 15× plus élevé.
+          </p>
+        </div>
+
+        <!-- 3. Event Hubs -->
+        <div class="bg-slate-950/90 border border-orange-500/30 rounded-xl p-4 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-orange-300 uppercase">3. Azure Event Hubs</span>
+            <span class="font-mono text-xs font-extrabold text-white bg-orange-500/20 px-2 py-0.5 rounded">8,03 € (25,3 %)</span>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            <strong>Pourquoi ce coût :</strong> Le bus de streaming temps réel (couplé à Microsoft Fabric Eventstream) est facturé à l'heure selon le nombre d'<strong>unités de débit (Throughput Units - TU)</strong> provisionnées pour absorber les trames GPS des 30 camions toutes les 30 secondes.
+          </p>
+          <p class="text-[11px] text-emerald-400 font-medium">
+            <i class="fa-solid fa-lightbulb mr-1"></i> <strong>Levier FinOps :</strong> Mutualiser plusieurs flux sur 1 seule TU suffit jusqu'à 1 Mo/s en entrée.
+          </p>
+        </div>
+
+        <!-- 4. Container Registry -->
+        <div class="bg-slate-950/90 border border-orange-700/40 rounded-xl p-4 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-orange-400 uppercase">4. Container Registry (ACR)</span>
+            <span class="font-mono text-xs font-extrabold text-white bg-orange-700/20 px-2 py-0.5 rounded">1,63 € (5,1 %)</span>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            <strong>Pourquoi ce coût :</strong> Forfait fixe journalier du registre Docker privé (niveau <em>Basic</em>, ~0,16 €/jour) permettant de stocker les images compilées par GitHub Actions (taggées par <code>GITHUB_SHA</code>) et de les déployer sur les Container Apps.
+          </p>
+          <p class="text-[11px] text-emerald-400 font-medium">
+            <i class="fa-solid fa-lightbulb mr-1"></i> <strong>Levier FinOps :</strong> Purger automatiquement les anciens tags d'images pour rester sous les 10 Go inclus.
+          </p>
+        </div>
+
+        <!-- 5. Cosmos DB -->
+        <div class="bg-slate-950/90 border border-rose-500/30 rounded-xl p-4 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-rose-300 uppercase">5. Azure Cosmos DB</span>
+            <span class="font-mono text-xs font-extrabold text-white bg-rose-500/20 px-2 py-0.5 rounded">1,20 € (3,8 %)</span>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            <strong>Pourquoi ce coût :</strong> Grâce au mode <strong>Serverless</strong>, il n'y a aucun coût fixe horaire : vous payez uniquement les <strong>Request Units (RU)</strong> consommées par les upserts des 30 camions, le polling de l'IHM et le stockage.
+          </p>
+          <p class="text-[11px] text-emerald-400 font-medium">
+            <i class="fa-solid fa-lightbulb mr-1"></i> <strong>Levier FinOps :</strong> Le cache mémoire de 5s sur <code>SYSTEM_HEARTBEAT</code> et le <strong>TTL de 90 jours</strong> maîtrisent les RU et le stockage.
+          </p>
+        </div>
+
+        <!-- 6. Services < 0.02 € -->
+        <div class="bg-slate-950/90 border border-emerald-500/30 rounded-xl p-4 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-emerald-300 uppercase">6. APIM, Key Vault &amp; Storage</span>
+            <span class="font-mono text-xs font-extrabold text-white bg-emerald-500/20 px-2 py-0.5 rounded">&lt; 0,02 € (0,0 %)</span>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            <strong>Pourquoi ce coût quasi nul :</strong> <strong>API Management</strong> en plan <em>Consumption</em> inclut 1 million d'appels gratuits/mois ; <strong>Bandwidth</strong> inclut 100 Go de sortie gratuits ; <strong>Key Vault</strong> et <strong>Blob Storage</strong> (checkpoints Event Hubs) ne génèrent que quelques centimes d'opérations.
+          </p>
+          <p class="text-[11px] text-emerald-400 font-medium">
+            <i class="fa-solid fa-check-circle mr-1"></i> <strong>Bilan :</strong> Sécurité Zero-Trust et gouvernance API activées sans surcoût fixe.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TIMELINE ARCHITECTURALE DES 5 PHASES                                -->
+    <!-- =================================================================== -->
+    <div class="relative border-l border-slate-700 ml-4 md:ml-6 space-y-10 pb-10">
+
+      <!-- PHASE 1 -->
+      <div class="relative pl-8 md:pl-12">
+        <div class="absolute -left-[17px] top-1 w-8 h-8 bg-slate-800 border-2 border-emerald-400 rounded-full flex items-center justify-center timeline-dot">
+          <i class="fa-solid fa-1 text-emerald-400 text-xs font-bold"></i>
+        </div>
+        <h3 class="font-bold text-emerald-400 uppercase tracking-wider text-sm mb-4">Phase 1 : Identité, Sécurité &amp; Gouvernance Zero-Trust</h3>
+        
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Microsoft Entra ID -->
+          <div class="bg-slate-900 border border-slate-700 rounded-xl p-5 hover:border-purple-500/50 transition">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-3">
+                <i class="fa-solid fa-id-badge text-purple-400 text-2xl"></i>
+                <h4 class="font-bold text-slate-200">Microsoft Entra ID (ex-Azure AD)</h4>
+              </div>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">Inclus (0,00 €)</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              <strong>Rôle :</strong> Annuaire racine gérant les identités, le MFA et l'émission de jetons JWT signés en RS256. Le front-end utilise <strong>MSAL.js (flux PKCE)</strong> et le backend FastAPI valide chaque requête via <code>PyJWKClient</code>.
+            </p>
+          </div>
+          
+          <!-- App Registrations -->
+          <div class="bg-slate-900 border border-slate-700 rounded-xl p-5 hover:border-purple-500/50 transition">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-3">
+                <i class="fa-solid fa-address-card text-purple-400 text-2xl"></i>
+                <h4 class="font-bold text-slate-200">App Registration (TourDeControle-Web-Prod)</h4>
+              </div>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-purple-500/10 text-purple-300 border border-purple-500/30">Microsoft Graph</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              <strong>Rôle :</strong> Déclaration de l'application SPA et de son API exposée (<code>api://&lt;CLIENT_ID&gt;/access_as_user</code>). Le pipeline CI/CD met à jour automatiquement les <code>spa.redirectUris</code> après déploiement.
+            </p>
+          </div>
+
+          <!-- Managed Identity & Key Vault -->
+          <div class="bg-slate-900 border border-slate-700 rounded-xl p-5 hover:border-purple-500/50 transition">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-3">
+                <i class="fa-solid fa-user-shield text-purple-400 text-2xl"></i>
+                <h4 class="font-bold text-slate-200">Managed Identities &amp; Key Vault</h4>
+              </div>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-rose-500/10 text-rose-300 border border-rose-500/30">&lt; 0,01 €</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              <strong>Rôle :</strong> Identités techniques sans mot de passe et coffre-fort de secrets. Attribution par GUID immuable des rôles <code>Azure AI User</code> (<code>53ca6127-db72-4b80-b1b0-d745d6d5456d</code>) et <code>Contributor</code>.
+            </p>
+          </div>
+
+          <!-- OIDC -->
+          <div class="bg-slate-900 border border-slate-700 rounded-xl p-5 hover:border-emerald-500/50 transition">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-3">
+                <i class="fa-solid fa-network-wired text-emerald-400 text-2xl"></i>
+                <h4 class="font-bold text-slate-200">Workload Identity Federation (OIDC)</h4>
+              </div>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">Zero-Secret CI/CD</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              <strong>Rôle :</strong> Fédération entre GitHub Actions et Entra ID (<code>setup_cicd.ps1</code>). GitHub échange un jeton JWT éphémère signé contre un accès Azure temporaire, éliminant tout secret expirant.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- PHASE 2 -->
+      <div class="relative pl-8 md:pl-12">
+        <div class="absolute -left-[17px] top-1 w-8 h-8 bg-slate-800 border-2 border-amber-400 rounded-full flex items-center justify-center timeline-dot">
+          <i class="fa-solid fa-2 text-amber-400 text-xs font-bold"></i>
+        </div>
+        <h3 class="font-bold text-amber-400 uppercase tracking-wider text-sm mb-4">Phase 2 : Infrastructure-as-Code (Bicep) &amp; Conteneurisation</h3>
+        
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Resource Group & ARM/Bicep -->
+          <div class="bg-slate-900 border border-slate-700 rounded-xl p-5 hover:border-amber-500/50 transition">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-3">
+                <i class="fa-solid fa-box-archive text-amber-400 text-2xl"></i>
+                <h4 class="font-bold text-slate-200">Azure Resource Group &amp; ARM / Bicep</h4>
+              </div>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">Gratuit (0,00 €)</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              <strong>Rôle :</strong> Conteneur logique (<code>rg-tourcontrole-prod</code>) provisionné de manière déclarative et idempotente via Bicep, regroupant l'ensemble des ressources PaaS/Serverless de la solution.
+            </p>
+          </div>
+
+          <!-- ACR -->
+          <div class="bg-slate-900 border border-slate-700 rounded-xl p-5 hover:border-blue-500/50 transition">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-3">
+                <i class="fa-brands fa-docker text-blue-400 text-2xl"></i>
+                <h4 class="font-bold text-slate-200">Azure Container Registry (ACR)</h4>
+              </div>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-orange-500/10 text-orange-300 border border-orange-500/30 font-bold">1,63 € (5,1 %)</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              <strong>Rôle :</strong> Registre Docker privé où GitHub Actions pousse l'image multi-services compilée après validation du linter <code>ruff</code>, des tests <code>pytest</code> et des évaluations IA (<code>evals/</code>).
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- PHASE 3 -->
+      <div class="relative pl-8 md:pl-12">
+        <div class="absolute -left-[17px] top-1 w-8 h-8 bg-slate-800 border-2 border-azure-light rounded-full flex items-center justify-center timeline-dot">
+          <i class="fa-solid fa-3 text-azure-light text-xs font-bold"></i>
+        </div>
+        <h3 class="font-bold text-azure-light uppercase tracking-wider text-sm mb-4">Phase 3 : Hébergement Serverless &amp; Microservices (10,66 €)</h3>
+        
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- CAE -->
+          <div class="bg-slate-900 border border-slate-700 rounded-xl p-5 hover:border-azure-light/50 transition">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-3">
+                <i class="fa-solid fa-server text-azure-light text-2xl"></i>
+                <h4 class="font-bold text-slate-200">Container Apps Environment (CAE)</h4>
+              </div>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/30">cae-tourcontrole</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              <strong>Rôle :</strong> Environnement Kubernetes serverless géré offrant l'isolation réseau, la gestion automatique des certificats TLS/HTTPS et la centralisation des logs vers Log Analytics.
+            </p>
+          </div>
+
+          <!-- app-tourcontrole -->
+          <div class="bg-slate-900 border border-slate-700 rounded-xl p-5 hover:border-azure-light/50 transition">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-3">
+                <i class="fa-brands fa-python text-azure-light text-2xl"></i>
+                <h4 class="font-bold text-slate-200">ACA Web : app-tourcontrole</h4>
+              </div>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-yellow-500/10 text-yellow-300 border border-yellow-500/30 font-bold">Part de 10,66 €</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              <strong>Rôle :</strong> Serveur API REST/WebSocket (port <code>8000</code>) exposant l'interface opérateur, l'injection dynamique <code>/api/auth-config</code>, le simulateur signé Entra ID et la synthèse vocale locale (TTS 0-token).
+            </p>
+          </div>
+
+          <!-- worker-agent-ia -->
+          <div class="bg-slate-900 border border-slate-700 rounded-xl p-5 hover:border-azure-light/50 transition">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-3">
+                <i class="fa-solid fa-robot text-azure-light text-2xl"></i>
+                <h4 class="font-bold text-slate-200">ACA Worker : worker-agent-ia</h4>
+              </div>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-yellow-500/10 text-yellow-300 border border-yellow-500/30 font-bold">minReplicas: 1</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              <strong>Rôle :</strong> Consommateur continu (<code>fabric_agent_consumer.py</code>) exécutant le filtre FinOps 0-Token, le cooldown de 15 min par camion, le graphe parallèle LangGraph et la protection anti-écrasement HITL.
+            </p>
+          </div>
+
+          <!-- worker-simulateur -->
+          <div class="bg-slate-900 border border-slate-700 rounded-xl p-5 hover:border-azure-light/50 transition">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-3">
+                <i class="fa-solid fa-truck-fast text-azure-light text-2xl"></i>
+                <h4 class="font-bold text-slate-200">ACA Worker : worker-simulateur</h4>
+              </div>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-yellow-500/10 text-yellow-300 border border-yellow-500/30 font-bold">30 Camions • 30s</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              <strong>Rôle :</strong> Générateur télémétrique IoT (<code>fabric_realtime_simulator.py</code>) animant 30 véhicules pseudonymisés (<code>DriverToken</code>) sur 30 corridors français avec un taux d'incidents calibré à 4 %.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- PHASE 4 -->
+      <div class="relative pl-8 md:pl-12">
+        <div class="absolute -left-[17px] top-1 w-8 h-8 bg-slate-800 border-2 border-indigo-400 rounded-full flex items-center justify-center timeline-dot">
+          <i class="fa-solid fa-4 text-indigo-400 text-xs font-bold"></i>
+        </div>
+        <h3 class="font-bold text-indigo-400 uppercase tracking-wider text-sm mb-4">Phase 4 : IA Générative, Routage GPS Temps Réel &amp; Streaming</h3>
+        
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Microsoft Foundry -->
+          <div class="bg-slate-900 border border-slate-700 rounded-xl p-5 hover:border-foundry/50 transition">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-3">
+                <i class="fa-solid fa-brain text-foundry text-2xl"></i>
+                <h4 class="font-bold text-slate-200">Microsoft Foundry (AIServices GA)</h4>
+              </div>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30 font-bold">10,20 € (32,2 %)</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              <strong>Rôle :</strong> Plateforme IA unifiée hébergeant le projet <code>proj-tourcontrole-prod</code> et les déploiements LLM (<code>gpt-5-mini</code> / <code>gpt-4o-mini</code>) pour l'analyse qualitative et la synthèse d'arbitrage du Superviseur LangGraph.
+            </p>
+          </div>
+
+          <!-- Azure API Management -->
+          <div class="bg-slate-900 border border-slate-700 rounded-xl p-5 hover:border-foundry/50 transition">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-3">
+                <i class="fa-solid fa-shield-halved text-pink-400 text-2xl"></i>
+                <h4 class="font-bold text-slate-200">Azure API Management (APIM)</h4>
+              </div>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 font-bold">0,00 € (Consumption)</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              <strong>Rôle :</strong> Passerelle sécurisée (<code>apim-tourcontrole-prod-01</code>) placée devant Foundry : contrôle les quotas tokens FinOps, applique le rate-limiting et masque les clés directes.
+            </p>
+          </div>
+
+          <!-- Azure Maps -->
+          <div class="bg-slate-900 border border-slate-700 rounded-xl p-5 hover:border-cyan-500/50 transition">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-3">
+                <i class="fa-solid fa-route text-cyan-400 text-2xl"></i>
+                <h4 class="font-bold text-slate-200">Azure Maps (Route Directions)</h4>
+              </div>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/30">travelMode=truck</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              <strong>Rôle :</strong> Moteur de routage Poids Lourd temps réel (<code>traffic=true</code>) calculant la distance exacte, le retard trafic, la justification horaire (<code>eta_breakdown</code>) et la polyligne GPS affichée sur Leaflet (avec repli Haversine).
+            </p>
+          </div>
+
+          <!-- Microsoft Fabric Eventstream & Event Hubs -->
+          <div class="bg-slate-900 border border-slate-700 rounded-xl p-5 hover:border-fabric/50 transition">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-3">
+                <i class="fa-solid fa-bolt text-fabric text-2xl"></i>
+                <h4 class="font-bold text-slate-200">Fabric Eventstream &amp; Event Hubs</h4>
+              </div>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-orange-500/10 text-orange-300 border border-orange-500/30 font-bold">8,03 € (25,3 %)</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              <strong>Rôle :</strong> Bus d'ingestion haute fréquence captant les trames GPS IoT et les injections manuelles TMS avec checkpointing asynchrone garanti (<em>At-Least-Once delivery</em>).
+            </p>
+          </div>
+
+          <!-- Fabric Eventhouse KQL -->
+          <div class="bg-slate-900 border border-slate-700 rounded-xl p-5 hover:border-fabric/50 transition">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-3">
+                <i class="fa-solid fa-chart-pie text-fabric text-2xl"></i>
+                <h4 class="font-bold text-slate-200">Fabric Eventhouse &amp; KQL</h4>
+              </div>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-blue-500/10 text-blue-300 border border-blue-500/30">CheckDriverRSE</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              <strong>Rôle :</strong> Base analytique temps réel interrogée en KQL par les agents pour vérifier les temps de conduite légaux RSE (+45 min de pause), la disponibilité des quais WMS et journaliser les audits immuables.
+            </p>
+          </div>
+
+          <!-- Cosmos DB Serverless -->
+          <div class="bg-slate-900 border border-slate-700 rounded-xl p-5 hover:border-indigo-500/50 transition">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-3">
+                <i class="fa-solid fa-database text-indigo-400 text-2xl"></i>
+                <h4 class="font-bold text-slate-200">Azure Cosmos DB (Serverless)</h4>
+              </div>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-rose-500/10 text-rose-300 border border-rose-500/30 font-bold">1,20 € (3,8 %)</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              <strong>Rôle :</strong> Base d'état temps réel (<code>TourDeControleDB/production_state</code>) stockant la flotte, la file HITL, les rôles RBAC, le pilotage <code>SYSTEM_HEARTBEAT</code> et l'audit des tokens avec purge automatique TTL 90 jours (repli SQLite en local).
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- PHASE 5 -->
+      <div class="relative pl-8 md:pl-12">
+        <div class="absolute -left-[17px] top-1 w-8 h-8 bg-slate-800 border-2 border-rose-400 rounded-full flex items-center justify-center timeline-dot">
+          <i class="fa-solid fa-5 text-rose-400 text-xs font-bold"></i>
+        </div>
+        <h3 class="font-bold text-rose-400 uppercase tracking-wider text-sm mb-4">Phase 5 : Observabilité LLMOps, Tracing &amp; Stockage</h3>
+        
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Application Insights & OpenTelemetry -->
+          <div class="bg-slate-900 border border-slate-700 rounded-xl p-5 hover:border-rose-500/50 transition">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-3">
+                <i class="fa-solid fa-magnifying-glass-chart text-rose-400 text-2xl"></i>
+                <h4 class="font-bold text-slate-200">Application Insights &amp; OpenTelemetry</h4>
+              </div>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-rose-500/10 text-rose-300 border border-rose-500/30">OTLP GenAI</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              <strong>Rôle :</strong> Collecte des traces distribuées par nœud LangGraph (<code>Node_1</code> à <code>Node_4</code>) via <code>FoundryAgentSpanProcessor</code>, alimentant l'onglet <strong>Traces</strong> de Microsoft Foundry avec remontée stricte des erreurs (<code>StatusCode.ERROR</code>).
+            </p>
+          </div>
+
+          <!-- Log Analytics & Azure Storage -->
+          <div class="bg-slate-900 border border-slate-700 rounded-xl p-5 hover:border-rose-500/50 transition">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-3">
+                <i class="fa-solid fa-hard-drive text-rose-400 text-2xl"></i>
+                <h4 class="font-bold text-slate-200">Log Analytics &amp; Azure Storage</h4>
+              </div>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 font-bold">&lt; 0,01 €</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              <strong>Rôle :</strong> Centralisation des journaux système des Container Apps (Log Analytics) et persistance des checkpoints Event Hubs et archives de conformité (Azure Blob Storage).
+            </p>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <footer class="border-t border-slate-800 bg-[#111c2e] px-6 py-4 text-center text-xs text-slate-400">
+    Nomenclature Technique &amp; Analyse FinOps (31,72 €) &bull; Projet <strong>Exo_1_CamionSuivi (Tour de Contrôle IA)</strong>
+  </footer>
+
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      const ctx = document.getElementById('azureCostChart');
+      if (!ctx || typeof Chart === 'undefined') return;
+
+      new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+          labels: [
+            'Azure Container Apps',
+            'Foundry Models',
+            'Event Hubs',
+            'Container Registry',
+            'Azure Cosmos DB',
+            'Key Vault & Storage (< 0,02 €)'
+          ],
+          datasets: [{
+            data: [10.66, 10.20, 8.03, 1.63, 1.20, 0.02],
+            backgroundColor: [
+              '#FACC15', // Azure Container Apps (Jaune vif)
+              '#F59E0B', // Foundry Models (Ambre)
+              '#F97316', // Event Hubs (Orange)
+              '#C2410C', // Container Registry (Orange foncé)
+              '#EA580C', // Azure Cosmos DB (Rouge-orangé)
+              '#E11D48'  // Key Vault & Storage (Rose)
+            ],
+            borderColor: '#0f172a',
+            borderWidth: 3,
+            hoverOffset: 8
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: true,
+          cutout: '62%',
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: '#0f172a',
+              titleColor: '#f8fafc',
+              bodyColor: '#cbd5e1',
+              borderColor: '#334155',
+              borderWidth: 1,
+              padding: 10,
+              callbacks: {
+                label: (context) => {
+                  const val = Number(context.raw) || 0;
+                  const total = 31.72;
+                  const pct = ((val / total) * 100).toFixed(1);
+                  const displayVal = val < 0.05 ? '< 0,02 €' : `${val.toFixed(2).replace('.', ',')} €`;
+                  return ` ${displayVal} (${pct} %)`;
+                }
+              }
+            }
+          }
+        }
+      });
+    });
+  </script>
+</body>
+</html>
