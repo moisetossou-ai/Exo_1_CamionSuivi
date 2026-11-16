@@ -104,6 +104,8 @@ class CustomTruckSimulationRequest(BaseModel):
     license_plate: str = "AB-123-CD"
     driver_token: str = "DRV-TEST-999"
     axis: str = "A1 - Paris-Lille"
+    destination: str = "WH-GEN"
+    warehouse_id: str = "WH-GEN"
     delay_minutes: int = 40
     incident_reason: str = "Incident signalé par radio"
     priority: int = 3
@@ -771,6 +773,7 @@ async def resolve_hitl_endpoint(req: HitlResolutionRequest):
                 "decision": decision_summary,
                 "alert_timestamp": alert_timestamp,
                 "projected_eta": projected_eta,
+                "eta_breakdown": existing_truck.get("eta_breakdown") or dossier.get("eta_breakdown") or "",
                 "resolved_at": now_iso,
                 "timestamp": now_iso,
             }
@@ -901,6 +904,7 @@ async def simulate_custom_truck_endpoint(
     data["LicensePlate"] = data.get("license_plate", "XX-000-XX")
     data["DriverToken"] = data["driver_token"]
     data["CurrentAxis"] = data["axis"]
+    data["WarehouseId"] = data.get("warehouse_id") or data.get("destination") or "WH-GEN"
     data["DelayMinutes"] = data["delay_minutes"]
     data["IncidentReason"] = data["incident_reason"]
     data["Priority"] = data["priority"]
@@ -935,10 +939,14 @@ async def simulate_custom_truck_endpoint(
         "longitude": req.longitude,
         "delay": req.delay_minutes,
         "delay_minutes": req.delay_minutes,
+        "warehouse_id": data["WarehouseId"],
         "eta": req.delayed_eta,
         "eta_initial": req.initial_eta,
         "eta_calculated": req.delayed_eta,
         "delayed_eta": req.delayed_eta,
+        "projected_eta": None,
+        "eta_breakdown": "",
+        "route_points": None,
         "driver_voice_transcript": req.driver_voice_transcript,
         "warehouse_text_note": req.warehouse_text_note,
         "cost": 0.0,
@@ -1014,9 +1022,13 @@ async def simulate_custom_truck_endpoint(
                 "axis": req.axis,
                 "delay_minutes": req.delay_minutes,
                 "delay": req.delay_minutes,
+                "warehouse_id": data["WarehouseId"],
                 "eta": eta_val,
                 "eta_calculated": eta_val,
                 "delayed_eta": eta_val,
+                "projected_eta": payload.get("projected_eta") or now_str,
+                "eta_breakdown": payload.get("eta_breakdown") or "",
+                "route_points": payload.get("route_points"),
                 "incident_reason": req.incident_reason,
                 "incident": req.incident_reason,
                 "driver_voice_transcript": req.driver_voice_transcript,

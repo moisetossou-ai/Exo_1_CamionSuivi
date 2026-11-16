@@ -235,6 +235,26 @@ async function handleValidateAndActivateModel() {
 let dashRouteLayer = null;
 let hitlRouteLayer = null;
 
+function resolveTruckRoutePoints(item, truckObj = {}) {
+  const directPts = (item && item.route_points)
+    || (item && item.dock_status && item.dock_status.route_points)
+    || (truckObj && truckObj.route_points);
+  if (Array.isArray(directPts) && directPts.length >= 2) {
+    return directPts;
+  }
+
+  const startLat = Number((item && (item.latitude ?? item.lat)) ?? (truckObj && truckObj.lat));
+  const startLng = Number((item && (item.longitude ?? item.lng)) ?? (truckObj && truckObj.lng));
+  if (isNaN(startLat) || isNaN(startLng)) return null;
+
+  const axisKey = (item && item.axis) || (truckObj && truckObj.axis) || "";
+  const destCoords = (state.CORRIDOR_CENTERS && state.CORRIDOR_CENTERS[axisKey]) || [50.6292, 3.0573];
+  if (Math.abs(startLat - destCoords[0]) < 0.005 && Math.abs(startLng - destCoords[1]) < 0.005) {
+    return null;
+  }
+  return [[startLat, startLng], destCoords];
+}
+
 function drawRoutePolylineOnMap(mapInstance, routePoints, targetType = 'dash', isCritical = false) {
   if (!mapInstance || typeof L === 'undefined') return;
 
@@ -896,9 +916,9 @@ function setupEventListeners() {
     }
     else if (action === 'focus-hitl') {
         focusTruckOnHitlMap(id);
-        const hitlItem = state.pendingArbitrations.find(p => p.truck_id === id);
+        const hitlItem = state.pendingArbitrations.find(p => p.truck_id === id) || {};
         const truckObj = state.FLEET_MAP[id] || {};
-        const pts = (hitlItem && hitlItem.route_points) || truckObj.route_points;
+        const pts = resolveTruckRoutePoints(hitlItem, truckObj);
         if (pts && state.maps.hitl) {
           drawRoutePolylineOnMap(state.maps.hitl, pts, 'hitl', true);
         }
@@ -2894,7 +2914,7 @@ function renderActiveEventCard(data) {
   const axis = data.axis || truck.axis || "--";
   const cargo = data.cargo_type || data.cargo || truck.cargo || "--";
   const etaBreakdown = data.eta_breakdown || (data.dock_status && data.dock_status.eta_breakdown) || truck.eta_breakdown || "";
-  const routePoints = data.route_points || (data.dock_status && data.dock_status.route_points) || truck.route_points || null;
+  const routePoints = resolveTruckRoutePoints(data, truck);
 
   const rawEta = data.eta_calculated || data.delayed_eta || data.eta || truck.eta_calculated || (data.projected_eta ? data.projected_eta.slice(11, 16) : null);
   const etaBase = rawEta || (() => {
