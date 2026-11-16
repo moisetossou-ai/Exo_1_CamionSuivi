@@ -234,6 +234,8 @@ async function handleValidateAndActivateModel() {
 // ==========================================
 let dashRouteLayer = null;
 let hitlRouteLayer = null;
+let dashDestMarker = null;
+let hitlDestMarker = null;
 
 function resolveTruckRoutePoints(item, truckObj = {}) {
   const directPts = (item && item.route_points)
@@ -255,16 +257,44 @@ function resolveTruckRoutePoints(item, truckObj = {}) {
   return [[startLat, startLng], destCoords];
 }
 
-function drawRoutePolylineOnMap(mapInstance, routePoints, targetType = 'dash', isCritical = false) {
+function _buildDestinationWarehouseIcon(isCritical = false) {
+  const badgeColor = isCritical ? '#e11d48' : '#0891b2';
+  const ringColor = isCritical ? 'rgba(225, 29, 72, 0.22)' : 'rgba(8, 145, 178, 0.22)';
+  return L.divIcon({
+    className: 'custom-warehouse-dest-icon',
+    html: `<div style="width:30px;height:30px;border-radius:9999px;background:${ringColor};display:flex;align-items:center;justify-content:center;">
+      <div style="width:22px;height:22px;border-radius:9999px;background:${badgeColor};color:#ffffff;border:2px solid #ffffff;box-shadow:0 2px 6px rgba(15,23,42,0.35);display:flex;align-items:center;justify-content:center;font-size:10px;">
+        <i class="fa-solid fa-flag-checkered"></i>
+      </div>
+    </div>`,
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
+    popupAnchor: [0, -14]
+  });
+}
+
+function drawRoutePolylineOnMap(mapInstance, routePoints, targetType = 'dash', isCritical = false, destMeta = {}) {
   if (!mapInstance || typeof L === 'undefined') return;
 
-  if (targetType === 'dash' && dashRouteLayer) {
-    mapInstance.removeLayer(dashRouteLayer);
-    dashRouteLayer = null;
+  if (targetType === 'dash') {
+    if (dashRouteLayer) {
+      mapInstance.removeLayer(dashRouteLayer);
+      dashRouteLayer = null;
+    }
+    if (dashDestMarker) {
+      mapInstance.removeLayer(dashDestMarker);
+      dashDestMarker = null;
+    }
   }
-  if (targetType === 'hitl' && hitlRouteLayer) {
-    mapInstance.removeLayer(hitlRouteLayer);
-    hitlRouteLayer = null;
+  if (targetType === 'hitl') {
+    if (hitlRouteLayer) {
+      mapInstance.removeLayer(hitlRouteLayer);
+      hitlRouteLayer = null;
+    }
+    if (hitlDestMarker) {
+      mapInstance.removeLayer(hitlDestMarker);
+      hitlDestMarker = null;
+    }
   }
 
   if (!Array.isArray(routePoints) || routePoints.length < 2) return;
@@ -282,8 +312,31 @@ function drawRoutePolylineOnMap(mapInstance, routePoints, targetType = 'dash', i
     dashArray: validCoords.length === 2 ? '8, 8' : null
   }).addTo(mapInstance);
 
-  if (targetType === 'dash') dashRouteLayer = polyline;
-  else if (targetType === 'hitl') hitlRouteLayer = polyline;
+  const destCoord = validCoords[validCoords.length - 1];
+  const whLabel = destMeta.warehouseId || 'Entrepôt Cible';
+  const etaLabel = destMeta.eta ? ` &bull; ETA : <strong>${destMeta.eta}</strong>` : '';
+  const truckLabel = destMeta.truckId ? `<div style="font-size:10px;color:#64748b;">Course : ${destMeta.truckId}</div>` : '';
+
+  const destMarker = L.marker(destCoord, {
+    icon: _buildDestinationWarehouseIcon(isCritical),
+    zIndexOffset: 900
+  })
+    .addTo(mapInstance)
+    .bindPopup(
+      `<div style="font-family:system-ui,sans-serif;font-size:11px;line-height:1.4;">
+        <div style="font-weight:700;color:#0f172a;"><i class="fa-solid fa-warehouse" style="color:${isCritical ? '#e11d48' : '#0891b2'};margin-right:4px;"></i>${whLabel}</div>
+        ${truckLabel}
+        <div style="color:#334155;margin-top:2px;">Destination GPS${etaLabel}</div>
+      </div>`
+    );
+
+  if (targetType === 'dash') {
+    dashRouteLayer = polyline;
+    dashDestMarker = destMarker;
+  } else if (targetType === 'hitl') {
+    hitlRouteLayer = polyline;
+    hitlDestMarker = destMarker;
+  }
 }
 
 // ==========================================
@@ -920,7 +973,13 @@ function setupEventListeners() {
         const truckObj = state.FLEET_MAP[id] || {};
         const pts = resolveTruckRoutePoints(hitlItem, truckObj);
         if (pts && state.maps.hitl) {
-          drawRoutePolylineOnMap(state.maps.hitl, pts, 'hitl', true);
+          const whId = hitlItem.warehouse_id || (hitlItem.dock_status && hitlItem.dock_status.warehouse_id) || truckObj.warehouse_id || hitlItem.axis || 'Entrepôt Cible';
+          const etaTxt = hitlItem.eta_calculated || hitlItem.delayed_eta || hitlItem.eta || truckObj.eta_calculated || '';
+          drawRoutePolylineOnMap(state.maps.hitl, pts, 'hitl', true, {
+            warehouseId: whId,
+            eta: etaTxt,
+            truckId: id
+          });
         }
     }
     else if (action === 'resolve-valider') { e.stopPropagation(); resolveArbitrage(parseInt(idx, 10), 'valider'); }
@@ -2925,7 +2984,12 @@ function renderActiveEventCard(data) {
   const decision = data.decision || data.arbitration_summary || truck.decision || (isCritical ? "Arbitrage requis par l'exploitant." : null);
 
   if (routePoints && state.maps.main) {
-    drawRoutePolylineOnMap(state.maps.main, routePoints, 'dash', isCritical);
+    const whId = data.warehouse_id || (data.dock_status && data.dock_status.warehouse_id) || truck.warehouse_id || axis || 'Entrepôt Cible';
+    drawRoutePolylineOnMap(state.maps.main, routePoints, 'dash', isCritical, {
+      warehouseId: whId,
+      eta: eta,
+      truckId: truckId
+    });
   }
 
   const badge = delay > 0 ? `<span class="mono px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold">+${delay} min de retard</span>` : `<span class="mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">Trafic nominal</span>`;
