@@ -305,27 +305,42 @@ function drawRoutePolylineOnMap(mapInstance, routePoints, targetType = 'dash', i
 
   if (validCoords.length < 2) return;
 
-  // Anti-décalage : si la position GPS actuelle du véhicule s'est éloignée de > ~5 km
-  // du point de départ de la polyligne (ex. boucle simulateur pendant le cooldown),
-  // ne pas tracer une polyligne flottante périmée.
+  // Ancrage dynamique de la polyligne Azure Maps sur la position GPS actuelle du véhicule :
+  // - Si le camion avance sur son axe (à <= ~10 km d'un point du tracé), on coupe la partie déjà parcourue.
+  // - S'il est hors corridor (> ~10 km de tout point du tracé), on ignore l'ancienne polyligne périmée.
+  let renderCoords = validCoords;
   const curLat = Number(destMeta.currentLat);
   const curLng = Number(destMeta.currentLng);
   if (Number.isFinite(curLat) && Number.isFinite(curLng)) {
-    const dLat = Math.abs(validCoords[0][0] - curLat);
-    const dLng = Math.abs(validCoords[0][1] - curLng);
-    if (dLat > 0.05 || dLng > 0.05) {
+    let closestIdx = 0;
+    let bestDistSq = Infinity;
+    for (let i = 0; i < validCoords.length; i++) {
+      const dLat = validCoords[i][0] - curLat;
+      const dLng = validCoords[i][1] - curLng;
+      const distSq = dLat * dLat + dLng * dLng;
+      if (distSq < bestDistSq) {
+        bestDistSq = distSq;
+        closestIdx = i;
+      }
+    }
+    const maxDeltaLat = Math.abs(validCoords[closestIdx][0] - curLat);
+    const maxDeltaLng = Math.abs(validCoords[closestIdx][1] - curLng);
+    if (maxDeltaLat > 0.12 || maxDeltaLng > 0.12) {
       return;
+    }
+    if (validCoords.length > 2 && closestIdx > 0 && closestIdx < validCoords.length - 1) {
+      renderCoords = [[curLat, curLng], ...validCoords.slice(closestIdx + 1)];
     }
   }
 
-  const polyline = L.polyline(validCoords, {
+  const polyline = L.polyline(renderCoords, {
     color: isCritical ? '#e11d48' : '#0891b2',
     weight: 4,
     opacity: 0.85,
-    dashArray: validCoords.length === 2 ? '8, 8' : null
+    dashArray: renderCoords.length === 2 ? '8, 8' : null
   }).addTo(mapInstance);
 
-  const destCoord = validCoords[validCoords.length - 1];
+  const destCoord = renderCoords[renderCoords.length - 1];
   const whLabel = destMeta.warehouseId || 'Entrepôt Cible';
   const etaLabel = destMeta.eta ? ` &bull; ETA : <strong>${destMeta.eta}</strong>` : '';
   const truckLabel = destMeta.truckId ? `<div style="font-size:10px;color:#64748b;">Course : ${destMeta.truckId}</div>` : '';

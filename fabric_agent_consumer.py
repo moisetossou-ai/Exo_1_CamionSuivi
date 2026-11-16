@@ -706,22 +706,38 @@ async def on_event(partition_context, event):
             or 1.888334
         )
 
-        # Invalidation automatique de l'ancienne polyligne si le simulateur a réinitialisé
-        # la position du camion (> ~5 km par rapport au départ de la route enregistrée)
+        # Suivi dynamique de la polyligne Azure Maps pendant le cooldown :
+        # - Si le camion avance le long de l'itinéraire (à <= ~10 km d'un point de la route),
+        #   on tronque les points déjà parcourus pour ancrer le tracé sur sa position actuelle.
+        # - Si le camion a été téléporté/réinitialisé hors de l'itinéraire (> ~10 km de tout point),
+        #   on purge l'ancienne route périmée.
         existing_route = existing_doc.get("route_points")
         existing_breakdown = existing_doc.get("eta_breakdown")
         if (
             ai_res is None
             and isinstance(existing_route, list)
             and len(existing_route) >= 2
-            and isinstance(existing_route[0], (list, tuple))
-            and len(existing_route[0]) >= 2
         ):
-            d_lat = abs(float(existing_route[0][0]) - cur_lat)
-            d_lng = abs(float(existing_route[0][1]) - cur_lng)
-            if d_lat > 0.05 or d_lng > 0.05:
-                existing_route = None
-                existing_breakdown = None
+            valid_pts = [
+                [float(pt[0]), float(pt[1])]
+                for pt in existing_route
+                if isinstance(pt, (list, tuple)) and len(pt) >= 2
+            ]
+            if len(valid_pts) >= 2:
+                closest_idx = min(
+                    range(len(valid_pts)),
+                    key=lambda idx: (valid_pts[idx][0] - cur_lat) ** 2
+                    + (valid_pts[idx][1] - cur_lng) ** 2,
+                )
+                d_lat = abs(valid_pts[closest_idx][0] - cur_lat)
+                d_lng = abs(valid_pts[closest_idx][1] - cur_lng)
+                if d_lat > 0.12 or d_lng > 0.12:
+                    existing_route = None
+                    existing_breakdown = None
+                elif len(valid_pts) > 2:
+                    remaining_pts = valid_pts[closest_idx:]
+                    if len(remaining_pts) >= 2:
+                        existing_route = [[cur_lat, cur_lng], *remaining_pts[1:]]
 
         eta_breakdown = (
             (ai_res.get("eta_breakdown") if ai_res else None)
