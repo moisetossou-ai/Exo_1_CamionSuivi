@@ -5,11 +5,9 @@ import io
 import json
 import logging
 import os
-import subprocess
-import sys
 import uuid
 import wave
-from datetime import timezone, datetime
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import unquote
 
@@ -38,8 +36,6 @@ from state_store import (
 
 logger = logging.getLogger("ControlTower-API")
 router = APIRouter()
-
-_local_workers: dict[str, subprocess.Popen[Any]] = {}
 
 # -----------------------------------------------------------------------------
 # Connexion Cosmos DB (Partagée pour les simulations & l'historique Cloud)
@@ -186,7 +182,7 @@ def _upsert_system_heartbeat_sync(patch: dict[str, Any]) -> dict[str, Any]:
 
 
 # -----------------------------------------------------------------------------
-# Moteur TTS Local (Piper TTS - Français Natif Siwis / 0 token)
+# Moteur TTS (Piper TTS - Français Natif Siwis / 0 token)
 # -----------------------------------------------------------------------------
 PIPER_MODEL_PATH = os.getenv("PIPER_MODEL_PATH", "models/fr_siwis.onnx")
 PIPER_CONFIG_PATH = os.getenv("PIPER_CONFIG_PATH", "models/fr_siwis.onnx.json")
@@ -197,13 +193,11 @@ if os.path.exists(PIPER_MODEL_PATH) and os.path.exists(PIPER_CONFIG_PATH):
         from piper.voice import PiperVoice
 
         piper_voice = PiperVoice.load(PIPER_MODEL_PATH, config_path=PIPER_CONFIG_PATH)
-        print("🎙️ [TTS LOCAL] Moteur Piper (Français natif Siwis) chargé avec succès.")
+        print("🎙️ [TTS] Moteur Piper (Français natif Siwis) chargé avec succès.")
     except Exception as e:  # noqa: BLE001
-        print(f"⚠️ [TTS LOCAL] Erreur chargement Piper : {e}")
+        print(f"⚠️ [TTS] Erreur chargement Piper : {e}")
 else:
-    print(
-        "ℹ️ [TTS LOCAL] Modèles Piper introuvables dans models/. Mode fallback activé."
-    )
+    print("ℹ️ [TTS] Modèles Piper absents de models/. Synthèse Web Speech navigateur active.")
 
 
 # -----------------------------------------------------------------------------
@@ -233,7 +227,7 @@ manager = ConnectionManager()
 
 
 # -----------------------------------------------------------------------------
-# Helpers de relance du pipeline (Event Hubs + Azure Container Apps / Local)
+# Helpers de relance du pipeline Cloud (Event Hubs + Azure Container Apps)
 # -----------------------------------------------------------------------------
 def _emit_bootstrap_telemetry_burst() -> int:
     """Injecte une salve initiale (1 trame nominale + 1 alerte P3) dans Event Hubs."""
@@ -299,27 +293,10 @@ def _emit_bootstrap_telemetry_burst() -> int:
     return len(samples)
 
 
-def _restart_local_workers() -> list[str]:
-    """Relance proprement les workers Python en environnement local."""
-    restarted: list[str] = []
-    env_vars = os.environ.copy()
-    env_vars["CLOUD_HEADLESS_MODE"] = "true"
-    for script_name in ("fabric_agent_consumer.py", "fabric_realtime_simulator.py"):
-        old_proc = _local_workers.get(script_name)
-        if old_proc and old_proc.poll() is None:
-            old_proc.terminate()
-        if os.path.exists(script_name):
-            _local_workers[script_name] = subprocess.Popen(
-                [sys.executable, script_name], env=env_vars
-            )
-            restarted.append(f"Script local relancé : {script_name}")
-    return restarted
-
-
 async def _restart_azure_container_app(
     token: str, sub_id: str, rg_name: str, app_name: str
 ) -> str:
-    """Assure minReplicas=1 puis redémarre la révision active d'une Container App."""
+    """Assure minReplicas=1 puis redémarre la révision active d'une Azure Container App."""
     base_url = (
         f"https://management.azure.com/subscriptions/{sub_id}"
         f"/resourceGroups/{rg_name}/providers/Microsoft.App/containerApps/{app_name}"
@@ -418,7 +395,7 @@ async def get_persisted_state():
                     }
                 )
         except Exception as err:  # noqa: BLE001
-            logger.warning(f"Repli SQLite sur /api/state : {err}")
+            logger.warning(f"Repli Cosmos state_store sur /api/state : {err}")
 
     pending = await asyncio.to_thread(get_pending_hitl_dossiers)
     return JSONResponse(
@@ -501,7 +478,7 @@ async def get_hitl_history_endpoint():
             )
             return JSONResponse(items)
         except Exception as err:  # noqa: BLE001
-            logger.warning(f"Repli SQLite sur /api/hitl/history : {err}")
+            logger.warning(f"Repli Cosmos state_store sur /api/hitl/history : {err}")
 
     history = await asyncio.to_thread(get_last_100_resolutions)
     return JSONResponse(history)
@@ -531,7 +508,7 @@ async def get_usage_history_endpoint():
             default_model = (
                 os.getenv("AZURE_OPENAI_DEPLOYMENT_NAME")
                 or os.getenv("AZURE_OPENAI_DEPLOYMENT")
-                or "gpt-4o-mini"
+                or DEPLOYMENT_NAME
             )
             consolidated: list[dict[str, Any]] = []
             seen_keys: set[str] = set()
@@ -579,7 +556,7 @@ async def get_usage_history_endpoint():
             if consolidated:
                 return JSONResponse(consolidated)
         except Exception as err:  # noqa: BLE001
-            logger.warning(f"Repli SQLite sur /api/usage/history : {err}")
+            logger.warning(f"Repli Cosmos state_store sur /api/usage/history : {err}")
 
     usage_list = await asyncio.to_thread(get_token_usage_history)
     return JSONResponse(usage_list)
@@ -590,7 +567,7 @@ async def local_tts_endpoint(req: LocalTtsRequest):
     if not piper_voice:
         return JSONResponse(
             {
-                "error": "Modèle vocal Piper non initialisé (vérifiez models/fr_siwis.onnx)."
+                "error": "Modèle vocal Piper non initialisé dans le conteneur (vérifiez models/fr_siwis.onnx)."
             },
             status_code=503,
         )
@@ -626,10 +603,10 @@ async def resolve_hitl_endpoint(req: HitlResolutionRequest):
         )
 
     now_iso = datetime.now(timezone.utc).isoformat()
-    sqlite_dossier = await asyncio.to_thread(
+    stored_dossier = await asyncio.to_thread(
         resolve_hitl_dossier, req.event_id, req.choice
     )
-    dossier: dict[str, Any] = dict(sqlite_dossier) if sqlite_dossier else {}
+    dossier: dict[str, Any] = dict(stored_dossier) if stored_dossier else {}
 
     container = _get_cosmos_container()
     truck_id = (
@@ -857,11 +834,11 @@ async def restart_full_pipeline():
         except Exception as exc:  # noqa: BLE001
             actions_report.append(f"Config Cosmos DB : {exc}")
 
-    # 2. Redémarrage des workers Azure Container Apps ou des scripts locaux
+    # 2. Redémarrage des workers Azure Container Apps via ARM
     sub_id = os.getenv("AZURE_SUBSCRIPTION_ID")
     rg_name = os.getenv("AZURE_RESOURCE_GROUP", "rg-tourcontrole-prod")
 
-    if sub_id and (os.getenv("WEBSITE_SITE_NAME") or os.getenv("CONTAINER_APP_NAME")):
+    if sub_id:
         try:
             credential = DefaultAzureCredential()
             arm_token = await asyncio.to_thread(
@@ -877,8 +854,9 @@ async def restart_full_pipeline():
         except Exception as exc:  # noqa: BLE001
             actions_report.append(f"Redémarrage Azure ARM partiel : {exc}")
     else:
-        restarted_scripts = await asyncio.to_thread(_restart_local_workers)
-        actions_report.extend(restarted_scripts)
+        actions_report.append(
+            "AZURE_SUBSCRIPTION_ID non défini : redémarrage des révisions ARM ignoré."
+        )
 
     # 3. Injection immédiate d'une salve télémétrique dans Event Hubs
     try:
@@ -893,7 +871,7 @@ async def restart_full_pipeline():
     return JSONResponse(
         {
             "status": "success",
-            "message": "Pipeline complet relancé.",
+            "message": "Pipeline Cloud relancé.",
             "details": actions_report,
         }
     )
