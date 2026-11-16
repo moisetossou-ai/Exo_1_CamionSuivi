@@ -745,18 +745,29 @@ jobs:
           EH_ID=$(az eventhubs eventhub show -n "esehpart75b47fp5rtc69po_eh" --namespace-name "$EH_NS" -g $RG --query id -o tsv | tr -d '[:space:]')
           az kusto data-connection event-hub create --cluster-name "$KUSTO_NAME" --database-name CamionSuivi_Eventhouse --name "AutoIngest-EH-to-KQL" -g $RG --location $LOC --consumer-group "\$Default" --event-hub-resource-id "$EH_ID" --data-format JSON --no-wait >/dev/null 2>&1 || true
 
-          EXISTING_MAPS=$(az maps account list -g $RG --query "[0].name" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+          EXISTING_MAPS=$(az rest --method get --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.Maps/accounts?api-version=2023-06-01" --query "value[0].name" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
           MAPS_NAME=${EXISTING_MAPS:-"maps-tourcontrole-$SUB_HASH"}
-          echo "🗺️ Vérification / Provisionnement Azure Maps ($MAPS_NAME)..."
-          az maps account create --name "$MAPS_NAME" --resource-group $RG --sku G2 --kind Gen2 --accept-tos >/dev/null 2>&1 || true
+          MAPS_ARM_URI="https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.Maps/accounts/$MAPS_NAME?api-version=2023-06-01"
+          echo "🗺️ Provisionnement Azure Maps Gen2 via ARM ($MAPS_NAME)..."
+          az rest --method put \
+            --uri "$MAPS_ARM_URI" \
+            --headers "Content-Type=application/json" \
+            --body '{"location":"global","sku":{"name":"G2"},"kind":"Gen2","properties":{"disableLocalAuth":false}}' >/dev/null
+
           MAPS_KEY=""
-          for i in {1..10}; do
-            MAPS_KEY=$(az maps account keys list --name "$MAPS_NAME" --resource-group $RG --query primaryKey -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+          for i in {1..12}; do
+            MAPS_KEY=$(az rest --method post \
+              --uri "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.Maps/accounts/$MAPS_NAME/listKeys?api-version=2023-06-01" \
+              --query "primaryKey" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
             [ -n "$MAPS_KEY" ] && break
             sleep 4
           done
-          MAPS_KEY="${MAPS_KEY:-dummy-maps-key}"
-          [ -n "$MAPS_KEY" ] && echo "::add-mask::$MAPS_KEY"
+          if [ -z "$MAPS_KEY" ]; then
+            echo "::error::Impossible de récupérer la clé primaire Azure Maps ($MAPS_NAME)."
+            exit 1
+          fi
+          echo "::add-mask::$MAPS_KEY"
+          echo "✅ Azure Maps ($MAPS_NAME) prêt et clé primaire extraite via ARM."
 
           echo "🔄 Mise à jour de app-tourcontrole, worker-simulateur et worker-agent-ia..."
           az containerapp secret set -n app-tourcontrole -g $RG --secrets "apim-key=zero-trust-key" "eh-conn=$EH_CONN_STR" "oai-key=$OAI_KEY" "appi-conn=$APPI_CONN_STR" "azure-maps-key=$MAPS_KEY" >/dev/null 2>&1 || true
