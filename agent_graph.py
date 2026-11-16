@@ -135,11 +135,12 @@ WAREHOUSE_COORDS: dict[str, tuple[float, float]] = {
     "WH-CHM": (45.5646, 5.9178),
     "WH-PAU": (43.2951, -0.3708),
     "WH-HAV": (49.4944, 0.1079),
-    "JIT_FACTORY": (48.9570, 2.8850),
-    "PORT_EXPORT": (49.4750, 0.1250),
-    "ECOMMERCE_HUB": (48.6250, 2.4350),
-    "STANDARD_WH": (48.8566, 2.3522),
-    "WH-GEN": (48.8566, 2.3522),
+    "JIT_FACTORY": (50.6292, 3.0573),
+    "PORT_EXPORT": (49.4944, 0.1079),
+    "ECOMMERCE_HUB": (45.7640, 4.8357),
+    "STANDARD_WH": (50.6292, 3.0573),
+    "CONSTRUCTION": (44.8378, -0.5792),
+    "WH-GEN": (50.6292, 3.0573),
 }
 
 CRITICAL_INCIDENT_KEYWORDS = {
@@ -174,8 +175,76 @@ def normalize_model_name(candidate: str | None) -> str:
 
 
 # =============================================================================
-# CONNECTEUR ROUTAGE POIDS LOURD : AZURE MAPS ROUTE DIRECTIONS (TRAFIC LIVE)
+# CACHE GÉOSPATIAL COSMOS DB (TTL 30 MIN) & ROUTAGE AZURE MAPS (TRAFIC LIVE)
 # =============================================================================
+_MAPS_CACHE_CONTAINER = None
+ROUTE_CACHE_TTL_SECONDS = int(os.getenv("AZURE_MAPS_CACHE_TTL_SECONDS", "1800"))
+
+
+def _get_maps_cache_container():
+    global _MAPS_CACHE_CONTAINER
+    if _MAPS_CACHE_CONTAINER is not None:
+        return _MAPS_CACHE_CONTAINER
+    endpoint = os.getenv("COSMOS_ENDPOINT")
+    key = os.getenv("COSMOS_KEY")
+    db_name = os.getenv("COSMOS_DATABASE", "TourDeControleDB")
+    coll_name = os.getenv("COSMOS_CONTAINER", "production_state")
+    if not (endpoint and key):
+        return None
+    try:
+        from azure.cosmos import CosmosClient
+
+        client = CosmosClient(endpoint, credential=key)
+        _MAPS_CACHE_CONTAINER = client.get_database_client(
+            db_name
+        ).get_container_client(coll_name)
+    except Exception:  # noqa: BLE001
+        return None
+    return _MAPS_CACHE_CONTAINER
+
+
+def _build_route_cache_id(origin: tuple[float, float], warehouse_id: str) -> str:
+    clean_wh = str(warehouse_id or "WH-GEN").upper().strip()
+    return f"ROUTE-CACHE_{round(origin[0], 2):.2f}_{round(origin[1], 2):.2f}_{clean_wh}"
+
+
+def _read_cached_route_sync(cache_id: str) -> dict[str, Any] | None:
+    container = _get_maps_cache_container()
+    if container is None:
+        return None
+    try:
+        doc = container.read_item(item=cache_id, partition_key=cache_id)
+        if isinstance(doc, dict) and isinstance(doc.get("route_points"), list):
+            return doc
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
+def _write_cached_route_sync(
+    cache_id: str, route_data: dict[str, Any], ttl_seconds: int = ROUTE_CACHE_TTL_SECONDS
+) -> None:
+    container = _get_maps_cache_container()
+    if container is None:
+        return
+    try:
+        doc = {
+            "id": cache_id,
+            "truck_id": cache_id,
+            "type": "ROUTE_CACHE",
+            "ttl": ttl_seconds,
+            "cached_at": datetime.now(UTC).isoformat(),
+            "distance_km": route_data["distance_km"],
+            "travel_time_minutes": route_data["travel_time_minutes"],
+            "traffic_delay_minutes": route_data["traffic_delay_minutes"],
+            "no_traffic_minutes": route_data["no_traffic_minutes"],
+            "route_points": route_data["route_points"],
+        }
+        container.upsert_item(doc)
+    except Exception as exc:  # noqa: BLE001
+        print(f"⚠️ [AZURE MAPS CACHE] Écriture cache ignorée ({cache_id}) : {exc}")
+
+
 def _haversine_fallback(
     origin: tuple[float, float], destination: tuple[float, float]
 ) -> dict[str, Any]:
@@ -209,14 +278,25 @@ async def fetch_azure_maps_truck_route(
     warehouse_id: str,
 ) -> dict[str, Any]:
     """
-    Interroge Azure Maps Route Directions avec trafic temps réel et profil Poids Lourd (truck).
-    Retourne la durée réelle avec trafic, le retard dû aux bouchons, la distance et la polyligne GPS.
+    Interroge d'abord le cache géospatial Cosmos DB (TTL 30 min), puis Azure Maps Route Directions
+    avec trafic temps réel et profil Poids Lourd (truck).
     """
-    dest_lat, dest_lng = WAREHOUSE_COORDS.get(
-        str(warehouse_id).upper().strip(), WAREHOUSE_COORDS["WH-GEN"]
-    )
+    clean_wh = str(warehouse_id).upper().strip()
+    dest_lat, dest_lng = WAREHOUSE_COORDS.get(clean_wh, WAREHOUSE_COORDS["WH-GEN"])
     origin = (float(origin_lat), float(origin_lng))
     destination = (dest_lat, dest_lng)
+
+    cache_id = _build_route_cache_id(origin, clean_wh)
+    cached = await asyncio.to_thread(_read_cached_route_sync, cache_id)
+    if cached and len(cached.get("route_points", [])) > 2:
+        return {
+            "source": "azure-maps-cached",
+            "distance_km": cached["distance_km"],
+            "travel_time_minutes": cached["travel_time_minutes"],
+            "traffic_delay_minutes": cached.get("traffic_delay_minutes", 0),
+            "no_traffic_minutes": cached["no_traffic_minutes"],
+            "route_points": cached["route_points"],
+        }
 
     if not AZURE_MAPS_KEY:
         return _haversine_fallback(origin, destination)
@@ -262,7 +342,7 @@ async def fetch_azure_maps_truck_route(
                 if lat is not None and lng is not None:
                     route_points.append([float(lat), float(lng)])
 
-        return {
+        live_result = {
             "source": "azure-maps-live",
             "distance_km": round(length_meters / 1000.0, 1),
             "travel_time_minutes": max(1, round(travel_sec / 60)),
@@ -271,6 +351,9 @@ async def fetch_azure_maps_truck_route(
             "route_points": route_points
             or [[origin[0], origin[1]], [destination[0], destination[1]]],
         }
+        if len(live_result["route_points"]) > 2:
+            await asyncio.to_thread(_write_cached_route_sync, cache_id, live_result)
+        return live_result
     except Exception as exc:  # noqa: BLE001
         print(
             f"⚠️ [AZURE MAPS] Erreur API Route Directions ({exc}), bascule Haversine."

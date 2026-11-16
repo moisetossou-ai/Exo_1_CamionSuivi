@@ -194,7 +194,8 @@ def get_fleet_state():
             "AND NOT STARTSWITH(c.id, 'RBAC') "
             "AND NOT STARTSWITH(c.id, 'SYSTEM') "
             "AND NOT STARTSWITH(c.id, 'HIST-') "
-            "AND (NOT IS_DEFINED(c.type) OR NOT STARTSWITH(c.type, 'HISTORY'))"
+            "AND NOT STARTSWITH(c.id, 'ROUTE-CACHE_') "
+            "AND (NOT IS_DEFINED(c.type) OR (NOT STARTSWITH(c.type, 'HISTORY') AND c.type != 'ROUTE_CACHE'))"
         )
         items = list(
             container.query_items(query=query, enable_cross_partition_query=True)

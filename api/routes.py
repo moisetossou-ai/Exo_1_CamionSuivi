@@ -390,7 +390,8 @@ async def get_persisted_state():
                 "SELECT * FROM c WHERE "
                 "(c.requires_human = true OR c.requires_hitl = true) "
                 "AND NOT STARTSWITH(c.id, 'HIST-') "
-                "AND (NOT IS_DEFINED(c.type) OR NOT STARTSWITH(c.type, 'HISTORY'))"
+                "AND NOT STARTSWITH(c.id, 'ROUTE-CACHE_') "
+                "AND (NOT IS_DEFINED(c.type) OR (NOT STARTSWITH(c.type, 'HISTORY') AND c.type != 'ROUTE_CACHE'))"
             )
             items = await asyncio.to_thread(
                 lambda: list(
@@ -531,7 +532,7 @@ async def get_usage_history_endpoint():
 
             for doc in raw_items:
                 t_id = str(doc.get("truck_id") or doc.get("id") or "")
-                if not t_id or t_id.startswith(("SYSTEM", "RBAC")):
+                if not t_id or t_id.startswith(("SYSTEM", "RBAC", "ROUTE-CACHE_")):
                     continue
 
                 iso_ts = str(
@@ -904,7 +905,11 @@ async def simulate_custom_truck_endpoint(
     data["LicensePlate"] = data.get("license_plate", "XX-000-XX")
     data["DriverToken"] = data["driver_token"]
     data["CurrentAxis"] = data["axis"]
-    data["WarehouseId"] = data.get("warehouse_id") or data.get("destination") or "WH-GEN"
+    raw_wh = str(data.get("warehouse_id") or "").strip()
+    raw_dest = str(data.get("destination") or "").strip()
+    data["WarehouseId"] = (
+        raw_wh if (raw_wh and raw_wh != "WH-GEN") else (raw_dest or raw_wh or "WH-GEN")
+    )
     data["DelayMinutes"] = data["delay_minutes"]
     data["IncidentReason"] = data["incident_reason"]
     data["Priority"] = data["priority"]
