@@ -207,7 +207,7 @@
             </div>
           </div>
 
-          <section id="section-fleet" class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2 flex flex-col flex-1 min-h-0 transition-all duration-300">
+          <section id="section-fleet" class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2.5 flex flex-col flex-1 min-h-0 transition-all duration-300">
             <div class="flex items-center justify-between shrink-0">
               <h3 class="text-xs font-bold text-slate-700 uppercase flex items-center gap-2">
                 <i class="fa-solid fa-truck-moving text-indigo-600"></i> État de la Flotte (<span id="fleet-visible-count">0</span>)
@@ -217,6 +217,49 @@
                 <span class="px-1.5 py-0.5 rounded bg-cyan-50 text-cyan-700 border border-cyan-200" id="kpi-stream-count">0 Stream</span>
               </div>
             </div>
+
+            <!-- BARRE DÉDIÉE : TRI, FILTRES & RECHERCHE ÉTAT DE LA FLOTTE -->
+            <div id="fleet-zone-controls" class="p-2 rounded-xl bg-slate-50 border border-slate-200/90 space-y-1.5 shrink-0 text-[11px]">
+              <div class="flex items-center gap-1.5">
+                <div class="relative flex-1 min-w-0">
+                  <i class="fa-solid fa-magnifying-glass text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px]"></i>
+                  <input type="text" id="fleet-zone-search" placeholder="Rechercher camion, plaque, DRV, axe, fret..." class="w-full bg-white border border-slate-200 rounded-lg pl-7 pr-2 py-1 font-mono text-[11px] text-slate-800 outline-none focus:border-cyan-500" />
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <select id="fleet-zone-sort" title="Critère de tri de la flotte" class="bg-white border border-slate-200 rounded-lg px-2 py-1 font-bold text-slate-700 outline-none focus:border-cyan-500 cursor-pointer">
+                    <option value="recent" selected>Tri : Signal récent</option>
+                    <option value="priority">Tri : Urgence (P3-P1)</option>
+                    <option value="delay">Tri : Retard (min)</option>
+                    <option value="id">Tri : ID Camion</option>
+                    <option value="axis">Tri : Axe routier</option>
+                  </select>
+                  <button type="button" id="fleet-zone-sort-dir" data-dir="desc" title="Inverser l'ordre de tri" class="px-2 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-cyan-700 font-bold cursor-pointer transition">
+                    <i id="fleet-zone-sort-icon" class="fa-solid fa-arrow-down-wide-short"></i>
+                  </button>
+                </div>
+              </div>
+              <div class="grid grid-cols-12 gap-1.5 items-center">
+                <select id="fleet-zone-priority" title="Filtrer par priorité" class="col-span-3 bg-white border border-slate-200 rounded-lg px-1.5 py-1 font-bold text-slate-700 outline-none focus:border-cyan-500 cursor-pointer">
+                  <option value="ALL">Prio : Toutes</option>
+                  <option value="3">P3 Sensible</option>
+                  <option value="2">P2 Prioritaire</option>
+                  <option value="1">P1 Standard</option>
+                </select>
+                <select id="fleet-zone-status" title="Filtrer par retard / statut" class="col-span-4 bg-white border border-slate-200 rounded-lg px-1.5 py-1 font-bold text-slate-700 outline-none focus:border-cyan-500 cursor-pointer">
+                  <option value="ALL">État : Tous</option>
+                  <option value="DELAYED">En retard (&gt;0m)</option>
+                  <option value="CRITICAL">Critique (&gt;30m)</option>
+                  <option value="NOMINAL">Nominal (0m)</option>
+                </select>
+                <select id="fleet-zone-cargo" title="Filtrer par type de fret" class="col-span-4 bg-white border border-slate-200 rounded-lg px-1.5 py-1 text-slate-700 outline-none focus:border-cyan-500 cursor-pointer truncate">
+                  <option value="ALL">Fret : Tous</option>
+                </select>
+                <button type="button" id="btn-reset-fleet-zone" title="Réinitialiser les filtres et le tri de la flotte" class="col-span-1 py-1 rounded-lg bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 border border-slate-200 flex items-center justify-center cursor-pointer transition">
+                  <i class="fa-solid fa-rotate-left text-[10px]"></i>
+                </button>
+              </div>
+            </div>
+
             <div id="fleet-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs overflow-y-auto custom-scroll pr-1 flex-1 min-h-0 content-start">
               <div class="col-span-full p-4 rounded-xl bg-slate-50 border border-slate-200 text-center text-slate-400 italic">En attente de détection...</div>
             </div>
@@ -2003,18 +2046,43 @@ Règles strictes :
   </div>
   <script type="module" src="./js/main.js"></script>
 
-  <!-- Synchronisation Zone 1 (dernier signal toujours en tête de flotte) & Zone 2 (clic journal -> carte camion + GPS) -->
+  <!-- Contrôleur complet Zone 1 (Tri, Filtres & Recherche État de la Flotte) & Zone 2 (Clic Journal -> Carte Camion + GPS) -->
   <script>
     document.addEventListener("DOMContentLoaded", () => {
       const fleetGrid = document.getElementById("fleet-grid");
       const logsContainer = document.getElementById("logs-container");
       const activeEventCard = document.getElementById("active-event-card");
+      const fleetVisibleCount = document.getElementById("fleet-visible-count");
+
+      // Contrôles dédiés Zone 1 (État de la Flotte)
+      const zoneSearchInput = document.getElementById("fleet-zone-search");
+      const zoneSortSelect = document.getElementById("fleet-zone-sort");
+      const zoneSortDirBtn = document.getElementById("fleet-zone-sort-dir");
+      const zoneSortIcon = document.getElementById("fleet-zone-sort-icon");
+      const zonePrioritySelect = document.getElementById("fleet-zone-priority");
+      const zoneStatusSelect = document.getElementById("fleet-zone-status");
+      const zoneCargoSelect = document.getElementById("fleet-zone-cargo");
+      const btnResetFleetZone = document.getElementById("btn-reset-fleet-zone");
+
+      // Contrôles globaux du bandeau supérieur
+      const dashLimitFilter = document.getElementById("dash-limit-filter");
+      const dashCargoFilter = document.getElementById("dash-cargo-filter");
+      const dashSearchInput = document.getElementById("dash-search-input");
+      const btnResetDashFilters = document.getElementById("btn-reset-dash-filters");
 
       if (!fleetGrid || !logsContainer) return;
 
       const signalOrderMap = new Map();
       let sequenceCounter = 0;
-      let isReordering = false;
+      let isUpdatingGrid = false;
+
+      const normalize = (str) =>
+        (str || "")
+          .toString()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase()
+          .trim();
 
       const extractTruckId = (el) => {
         if (!el) return null;
@@ -2024,15 +2092,78 @@ Règles strictes :
         return match ? match[1].toUpperCase() : null;
       };
 
-      const findFleetCard = (truckId) => {
-        if (!truckId) return null;
-        const target = truckId.toUpperCase();
-        return (
-          Array.from(fleetGrid.children).find((card) => {
-            const cardId = extractTruckId(card);
-            return cardId === target;
-          }) || null
-        );
+      const parseCardMetadata = (card) => {
+        const text = (card.textContent || "").replace(/\s+/g, " ").trim();
+        const id = extractTruckId(card) || "";
+
+        // Priorité (P3 / P2 / P1)
+        let priority = 1;
+        if (/\bP3\b/i.test(text)) priority = 3;
+        else if (/\bP2\b/i.test(text)) priority = 2;
+
+        // Retard (+35m, +10m, Nominal => 0)
+        const delayMatch = text.match(/\+(\d+)\s*m\b/i);
+        const delay = delayMatch ? parseInt(delayMatch[1], 10) : 0;
+
+        // Axe (ex: A7 - Valence-Avignon)
+        const axisMatch = text.match(/\b(A\d{1,3}\s*-\s*[^•\n]+?)(?=\s+(?:Organes|Produits|Composants|Pneus|Sérums|Marchandise|Matériel|Vaccins|Colis|Pièces|Conteneur|Matériaux|En transit|Nominal|\+\d+m)|$)/i);
+        const axis = axisMatch ? axisMatch[1].trim() : "";
+
+        // Cargaison (extraite depuis la ligne italique/icône boîte de la carte)
+        const italicEl = card.querySelector(".italic, [class*='italic']");
+        let cargo = italicEl ? italicEl.textContent.trim() : "";
+        if (!cargo) {
+          const lines = (card.innerText || "")
+            .split("\n")
+            .map((l) => l.trim())
+            .filter(Boolean);
+          if (lines.length >= 3) {
+            cargo = lines[2];
+          }
+        }
+
+        return {
+          id,
+          priority,
+          delay,
+          axis,
+          cargo,
+          fullTextNorm: normalize(text),
+        };
+      };
+
+      const syncCargoOptions = (cards) => {
+        if (!zoneCargoSelect) return;
+        const cargos = new Set();
+        cards.forEach((card) => {
+          const { cargo } = parseCardMetadata(card);
+          if (cargo && cargo.length > 1 && !/^en transit$/i.test(cargo)) {
+            cargos.add(cargo);
+          }
+        });
+
+        const currentZoneVal = zoneCargoSelect.value;
+        const sortedCargos = Array.from(cargos).sort((a, b) => a.localeCompare(b, "fr"));
+
+        const existingOptions = Array.from(zoneCargoSelect.options)
+          .slice(1)
+          .map((o) => o.value);
+
+        if (
+          existingOptions.length !== sortedCargos.length ||
+          existingOptions.some((val, i) => val !== sortedCargos[i])
+        ) {
+          zoneCargoSelect.innerHTML = '<option value="ALL">Fret : Tous</option>';
+          sortedCargos.forEach((c) => {
+            const opt = document.createElement("option");
+            opt.value = c;
+            opt.textContent = c;
+            zoneCargoSelect.appendChild(opt);
+          });
+          if (sortedCargos.includes(currentZoneVal)) {
+            zoneCargoSelect.value = currentZoneVal;
+          }
+        }
       };
 
       const markLatestSignal = (truckId) => {
@@ -2041,32 +2172,139 @@ Règles strictes :
         signalOrderMap.set(truckId.toUpperCase(), sequenceCounter);
       };
 
-      const sortFleetGridByLatestSignal = () => {
-        if (isReordering) return;
+      const applyFleetSortAndFilters = () => {
+        if (isUpdatingGrid) return;
         const cards = Array.from(fleetGrid.children).filter(
           (el) => !el.classList.contains("col-span-full")
         );
-        if (cards.length < 2) return;
+        if (cards.length === 0) return;
 
-        isReordering = true;
+        isUpdatingGrid = true;
         try {
-          const indexed = cards.map((card, idx) => {
-            const id = extractTruckId(card);
-            const rank = id && signalOrderMap.has(id) ? signalOrderMap.get(id) : -1;
-            return { card, idx, rank };
+          syncCargoOptions(cards);
+
+          const sortBy = zoneSortSelect ? zoneSortSelect.value : "recent";
+          const sortDir = zoneSortDirBtn ? zoneSortDirBtn.dataset.dir || "desc" : "desc";
+          const dirFactor = sortDir === "asc" ? -1 : 1;
+
+          const prioFilter = zonePrioritySelect ? zonePrioritySelect.value : "ALL";
+          const statusFilter = zoneStatusSelect ? zoneStatusSelect.value : "ALL";
+          const zoneCargoFilter = zoneCargoSelect ? zoneCargoSelect.value : "ALL";
+          const zoneQuery = normalize(zoneSearchInput ? zoneSearchInput.value : "");
+
+          // Filtres globaux du haut (également pris en compte)
+          const topCargoFilter = dashCargoFilter ? dashCargoFilter.value : "ALL";
+          const topQuery = normalize(dashSearchInput ? dashSearchInput.value : "");
+          const topLimit = dashLimitFilter ? dashLimitFilter.value : "ALL";
+
+          const enriched = cards.map((card, idx) => {
+            const meta = parseCardMetadata(card);
+            const rank =
+              meta.id && signalOrderMap.has(meta.id) ? signalOrderMap.get(meta.id) : -1;
+            return { card, idx, rank, ...meta };
           });
 
-          indexed.sort((a, b) => {
-            if (b.rank !== a.rank) return b.rank - a.rank;
+          // 1. Tri des cartes
+          enriched.sort((a, b) => {
+            let cmp = 0;
+            if (sortBy === "recent") {
+              cmp = b.rank - a.rank;
+            } else if (sortBy === "priority") {
+              cmp = b.priority - a.priority || b.delay - a.delay || b.rank - a.rank;
+            } else if (sortBy === "delay") {
+              cmp = b.delay - a.delay || b.priority - a.priority || b.rank - a.rank;
+            } else if (sortBy === "id") {
+              cmp = a.id.localeCompare(b.id, "fr", { numeric: true });
+              return sortDir === "asc" ? cmp : -cmp;
+            } else if (sortBy === "axis") {
+              cmp = a.axis.localeCompare(b.axis, "fr", { numeric: true });
+              return sortDir === "asc" ? cmp : -cmp;
+            }
+
+            if (cmp !== 0) return cmp * dirFactor;
             return a.idx - b.idx;
           });
 
-          indexed.forEach(({ card }) => {
+          // Réordonner dans le DOM
+          enriched.forEach(({ card }) => {
             fleetGrid.appendChild(card);
           });
+
+          // 2. Filtrage combiné (Zone Flotte + Barre supérieure)
+          let visibleCount = 0;
+          const maxVisible = topLimit !== "ALL" ? parseInt(topLimit, 10) : Infinity;
+
+          enriched.forEach((item) => {
+            let matches = true;
+
+            if (prioFilter !== "ALL" && String(item.priority) !== prioFilter) {
+              matches = false;
+            }
+            if (matches && statusFilter !== "ALL") {
+              if (statusFilter === "DELAYED" && item.delay <= 0) matches = false;
+              if (statusFilter === "CRITICAL" && item.delay <= 30) matches = false;
+              if (statusFilter === "NOMINAL" && item.delay > 0) matches = false;
+            }
+            if (matches && zoneCargoFilter !== "ALL") {
+              if (normalize(item.cargo) !== normalize(zoneCargoFilter)) matches = false;
+            }
+            if (matches && topCargoFilter !== "ALL") {
+              if (!item.fullTextNorm.includes(normalize(topCargoFilter))) matches = false;
+            }
+            if (matches && zoneQuery && !item.fullTextNorm.includes(zoneQuery)) {
+              matches = false;
+            }
+            if (matches && topQuery && !item.fullTextNorm.includes(topQuery)) {
+              matches = false;
+            }
+            if (matches && visibleCount >= maxVisible) {
+              matches = false;
+            }
+
+            if (matches) {
+              item.card.classList.remove("hidden");
+              item.card.style.display = "";
+              visibleCount += 1;
+            } else {
+              item.card.classList.add("hidden");
+              item.card.style.display = "none";
+            }
+          });
+
+          // Message si aucun véhicule ne correspond aux filtres
+          let emptyBanner = fleetGrid.querySelector("#fleet-empty-filter-msg");
+          if (visibleCount === 0) {
+            if (!emptyBanner) {
+              emptyBanner = document.createElement("div");
+              emptyBanner.id = "fleet-empty-filter-msg";
+              emptyBanner.className =
+                "col-span-full p-4 rounded-xl bg-slate-50 border border-slate-200 text-center text-slate-500 italic text-xs";
+              emptyBanner.textContent = "Aucun véhicule ne correspond aux filtres sélectionnés.";
+              fleetGrid.appendChild(emptyBanner);
+            }
+            emptyBanner.classList.remove("hidden");
+          } else if (emptyBanner) {
+            emptyBanner.classList.add("hidden");
+          }
+
+          if (fleetVisibleCount) {
+            fleetVisibleCount.textContent =
+              visibleCount === cards.length
+                ? String(cards.length)
+                : `${visibleCount} / ${cards.length}`;
+          }
         } finally {
-          isReordering = false;
+          isUpdatingGrid = false;
         }
+      };
+
+      const findFleetCard = (truckId) => {
+        if (!truckId) return null;
+        const target = truckId.toUpperCase();
+        return (
+          Array.from(fleetGrid.children).find((card) => extractTruckId(card) === target) ||
+          null
+        );
       };
 
       const highlightFleetCard = (truckId) => {
@@ -2075,6 +2313,8 @@ Règles strictes :
         });
         const targetCard = findFleetCard(truckId);
         if (targetCard) {
+          targetCard.classList.remove("hidden");
+          targetCard.style.display = "";
           targetCard.classList.add("fleet-card-active");
           targetCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
         }
@@ -2108,7 +2348,70 @@ Règles strictes :
         });
       };
 
-      // Observer les nouveaux messages du journal (le plus récent est en haut)
+      // Écouteurs sur les contrôles dédiés de la zone ÉTAT DE LA FLOTTE
+      if (zoneSearchInput) {
+        zoneSearchInput.addEventListener("input", applyFleetSortAndFilters);
+      }
+      if (zoneSortSelect) {
+        zoneSortSelect.addEventListener("change", applyFleetSortAndFilters);
+      }
+      if (zoneSortDirBtn) {
+        zoneSortDirBtn.addEventListener("click", () => {
+          const nextDir = zoneSortDirBtn.dataset.dir === "desc" ? "asc" : "desc";
+          zoneSortDirBtn.dataset.dir = nextDir;
+          if (zoneSortIcon) {
+            zoneSortIcon.className =
+              nextDir === "desc"
+                ? "fa-solid fa-arrow-down-wide-short"
+                : "fa-solid fa-arrow-up-short-wide";
+          }
+          applyFleetSortAndFilters();
+        });
+      }
+      if (zonePrioritySelect) {
+        zonePrioritySelect.addEventListener("change", applyFleetSortAndFilters);
+      }
+      if (zoneStatusSelect) {
+        zoneStatusSelect.addEventListener("change", applyFleetSortAndFilters);
+      }
+      if (zoneCargoSelect) {
+        zoneCargoSelect.addEventListener("change", applyFleetSortAndFilters);
+      }
+      if (btnResetFleetZone) {
+        btnResetFleetZone.addEventListener("click", () => {
+          if (zoneSearchInput) zoneSearchInput.value = "";
+          if (zoneSortSelect) zoneSortSelect.value = "recent";
+          if (zoneSortDirBtn) zoneSortDirBtn.dataset.dir = "desc";
+          if (zoneSortIcon) zoneSortIcon.className = "fa-solid fa-arrow-down-wide-short";
+          if (zonePrioritySelect) zonePrioritySelect.value = "ALL";
+          if (zoneStatusSelect) zoneStatusSelect.value = "ALL";
+          if (zoneCargoSelect) zoneCargoSelect.value = "ALL";
+          applyFleetSortAndFilters();
+        });
+      }
+
+      // Écouteurs sur les filtres du bandeau supérieur (pour que les deux restent synchronisés)
+      if (dashLimitFilter) {
+        dashLimitFilter.addEventListener("change", applyFleetSortAndFilters);
+      }
+      if (dashCargoFilter) {
+        dashCargoFilter.addEventListener("change", () => {
+          if (zoneCargoSelect && dashCargoFilter.value === "ALL") {
+            zoneCargoSelect.value = "ALL";
+          }
+          applyFleetSortAndFilters();
+        });
+      }
+      if (dashSearchInput) {
+        dashSearchInput.addEventListener("input", applyFleetSortAndFilters);
+      }
+      if (btnResetDashFilters) {
+        btnResetDashFilters.addEventListener("click", () => {
+          setTimeout(applyFleetSortAndFilters, 0);
+        });
+      }
+
+      // Observers temps réel
       const logsObserver = new MutationObserver(() => {
         const firstEntry = logsContainer.firstElementChild;
         const latestId = extractTruckId(firstEntry);
@@ -2116,26 +2419,24 @@ Règles strictes :
           markLatestSignal(latestId);
         }
         bindLogEntries();
-        sortFleetGridByLatestSignal();
+        applyFleetSortAndFilters();
       });
       logsObserver.observe(logsContainer, { childList: true });
 
-      // Observer le bandeau "Dernier Signal Reçu"
       if (activeEventCard) {
         const signalObserver = new MutationObserver(() => {
           const latestId = extractTruckId(activeEventCard);
           if (latestId) {
             markLatestSignal(latestId);
-            sortFleetGridByLatestSignal();
+            applyFleetSortAndFilters();
           }
         });
         signalObserver.observe(activeEventCard, { childList: true, subtree: true });
       }
 
-      // Observer les re-rendus de la grille flotte pour maintenir le tri
       const fleetObserver = new MutationObserver(() => {
-        if (!isReordering) {
-          sortFleetGridByLatestSignal();
+        if (!isUpdatingGrid) {
+          applyFleetSortAndFilters();
         }
       });
       fleetObserver.observe(fleetGrid, { childList: true });
