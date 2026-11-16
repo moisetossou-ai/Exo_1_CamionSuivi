@@ -3,7 +3,7 @@ from __future__ import annotations
 """state_store.py
 
 Persistance Enterprise-Grade Cloud Native via Azure Cosmos DB.
-Remplace l'ancienne base locale SQLite pour garantir la haute disponibilité,
+Alignée sur la clé de partition '/id' de main.bicep pour garantir la haute disponibilité,
 la scalabilité horizontale (ACA) et la conservation des états (AMQP, HITL, RBAC).
 """
 
@@ -25,30 +25,38 @@ _cosmos_client = None
 def get_container():
     """Fournit le client du conteneur Cosmos DB (Singleton pattern)."""
     global _cosmos_client
+    endpoint = os.environ.get("COSMOS_ENDPOINT") or COSMOS_ENDPOINT
+    key = os.environ.get("COSMOS_KEY") or COSMOS_KEY
+    if not endpoint or not key:
+        raise RuntimeError(
+            "Variables COSMOS_ENDPOINT / COSMOS_KEY manquantes dans l'environnement."
+        )
+
     if not _cosmos_client:
-        _cosmos_client = CosmosClient(COSMOS_ENDPOINT, credential=COSMOS_KEY)
+        _cosmos_client = CosmosClient(endpoint, credential=key)
 
     database = _cosmos_client.get_database_client(DATABASE_NAME)
     return database.get_container_client(CONTAINER_NAME)
 
 
 def init_state_store():
-    """Initialise la base Cosmos DB, le conteneur, et amorce la sécurité RBAC."""
+    """Initialise la base Cosmos DB, le conteneur (/id), et amorce la sécurité RBAC."""
     global _cosmos_client
-    if not COSMOS_ENDPOINT or not COSMOS_KEY:
+    endpoint = os.environ.get("COSMOS_ENDPOINT") or COSMOS_ENDPOINT
+    key = os.environ.get("COSMOS_KEY") or COSMOS_KEY
+    if not endpoint or not key:
         print(
             "⚠️ [STATE STORE] Variables Cosmos DB manquantes. Vérifiez le pipeline CI/CD."
         )
         return
 
-    _cosmos_client = CosmosClient(COSMOS_ENDPOINT, credential=COSMOS_KEY)
+    _cosmos_client = CosmosClient(endpoint, credential=key)
 
-    # Création automatique de la BDD et du conteneur (Partitionné par 'type' de document)
     database = _cosmos_client.create_database_if_not_exists(id=DATABASE_NAME)
 
-    # Retrait de offer_throughput=400 pour le mode Serverless
+    # Aligné sur main.bicep : clé de partition '/id' en mode Serverless
     container = database.create_container_if_not_exists(
-        id=CONTAINER_NAME, partition_key=PartitionKey(path="/type")
+        id=CONTAINER_NAME, partition_key=PartitionKey(path="/id")
     )
 
     # Seeding initial de sécurité (RBAC)
@@ -60,7 +68,7 @@ def init_state_store():
     if not count_result or count_result[0] == 0:
         now_iso = datetime.now(UTC).isoformat()
 
-        # Base 100% Vierge : on n'injecte aucun e-mail
+        # Base 100% Vierge : groupe administrateur par défaut uniquement
         default_seeds = [
             {
                 "id": "rbac_sg-fleet-globaladmins",
@@ -84,7 +92,7 @@ def get_partition_checkpoint(partition_id: str) -> int | None:
     container = get_container()
     doc_id = f"amqp_{partition_id}"
     try:
-        item = container.read_item(item=doc_id, partition_key="amqp_checkpoint")
+        item = container.read_item(item=doc_id, partition_key=doc_id)
         return int(item.get("sequence_number"))
     except CosmosResourceNotFoundError:
         return None
@@ -133,7 +141,8 @@ def save_hitl_dossier(event_id: str, truck_id: str, payload: dict[str, Any]):
 
 def get_pending_hitl_dossiers() -> list[dict[str, Any]]:
     container = get_container()
-    query = "SELECT * FROM c WHERE c.type = 'hitl_arbitration' AND c.status = 'PENDING' ORDER BY c.created_at DESC"
+    # Tri effectué côté Python pour éviter l'exigence d'un index composite Cosmos DB
+    query = "SELECT * FROM c WHERE c.type = 'hitl_arbitration' AND c.status = 'PENDING'"
     items = list(container.query_items(query=query, enable_cross_partition_query=True))
 
     dossiers: list[dict[str, Any]] = []
@@ -159,7 +168,7 @@ def resolve_hitl_dossier(event_id: str, choice: str) -> dict[str, Any] | None:
     container = get_container()
     doc_id = f"hitl_{event_id}"
     try:
-        item = container.read_item(item=doc_id, partition_key="hitl_arbitration")
+        item = container.read_item(item=doc_id, partition_key=doc_id)
         now_iso = datetime.now(UTC).isoformat()
         item["status"] = "RESOLVED"
         item["operator_choice"] = choice
@@ -177,7 +186,7 @@ def resolve_hitl_dossier(event_id: str, choice: str) -> dict[str, Any] | None:
 
 def get_last_100_resolutions() -> list[dict[str, Any]]:
     container = get_container()
-    query = "SELECT TOP 100 * FROM c WHERE c.type = 'hitl_arbitration' AND c.status = 'RESOLVED' ORDER BY c.resolved_at DESC"
+    query = "SELECT TOP 100 * FROM c WHERE c.type = 'hitl_arbitration' AND c.status = 'RESOLVED'"
     items = list(container.query_items(query=query, enable_cross_partition_query=True))
 
     results = []
@@ -199,12 +208,14 @@ def get_last_100_resolutions() -> list[dict[str, Any]]:
                 "timestamp": item.get("resolved_at"),
             }
         )
+
+    results.sort(key=lambda r: str(r.get("resolved_at") or ""), reverse=True)
     return results
 
 
 def get_token_usage_history() -> list[dict[str, Any]]:
     container = get_container()
-    query = "SELECT * FROM c WHERE c.type = 'hitl_arbitration' AND c.status = 'RESOLVED' ORDER BY c.resolved_at DESC"
+    query = "SELECT * FROM c WHERE c.type = 'hitl_arbitration' AND c.status = 'RESOLVED'"
     items = list(container.query_items(query=query, enable_cross_partition_query=True))
 
     results = []
@@ -233,6 +244,8 @@ def get_token_usage_history() -> list[dict[str, Any]]:
                 "requires_hitl": bool(payload.get("requires_hitl", True)),
             }
         )
+
+    results.sort(key=lambda r: str(r.get("timestamp") or ""), reverse=True)
     return results
 
 
@@ -273,7 +286,7 @@ def delete_rbac_assignment(identifier: str) -> bool:
     clean_id = identifier.strip().lower()
     doc_id = f"rbac_{clean_id}"
     try:
-        container.delete_item(item=doc_id, partition_key="rbac_assignment")
+        container.delete_item(item=doc_id, partition_key=doc_id)
         return True
     except CosmosResourceNotFoundError:
         return False

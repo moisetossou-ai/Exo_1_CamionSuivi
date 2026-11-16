@@ -7,20 +7,32 @@ param location string = resourceGroup().location
 @description('Image Docker du conteneur Tour de Contrôle')
 param containerImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 
+@description('Serveur ACR privé (ex. acrtourcontrole123456.azurecr.io)')
+param acrServer string = ''
+
+@description('Utilisateur Admin ACR (optionnel si image publique)')
+param acrUsername string = ''
+
+@secure()
+@description('Mot de passe Admin ACR (optionnel si image publique)')
+param acrPassword string = ''
+
 @description('Client ID pour Microsoft Entra ID (MSAL)')
 param entraClientId string = ''
 
 @description('Tenant ID pour Microsoft Entra ID (MSAL)')
 param entraTenantId string = ''
 
-var uniqueSuffix = substring(uniqueString(subscription().subscriptionId), 0, 6)
+var uniqueSuffix = substring(uniqueString(subscription().subscriptionId, resourceGroup().id), 0, 6)
 var cosmosAccountName = 'cosmos-${appName}-${uniqueSuffix}'
 var mapsAccountName = 'maps-${appName}-${uniqueSuffix}'
 var databaseName = 'TourDeControleDB'
 var containerName = 'production_state'
-var logAnalyticsName = 'workspace-tourcontrole-shared-prod'
-var environmentName = 'cae-${appName}'
+var logAnalyticsName = 'law-${appName}-${uniqueSuffix}'
+var environmentName = 'cae-${appName}-${uniqueSuffix}'
 var containerAppName = 'app-${appName}'
+
+var usePrivateRegistry = !empty(acrServer) && !empty(acrUsername) && !empty(acrPassword)
 
 // 1. Azure Cosmos DB (NoSQL, Serverless)
 resource cosmosAccount 'Microsoft.DocumentDB/databaseAccounts@2024-05-15' = {
@@ -113,6 +125,24 @@ resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
   }
 }
 
+var baseSecrets = [
+  {
+    name: 'cosmos-key'
+    value: cosmosAccount.listKeys().primaryMasterKey
+  }
+  {
+    name: 'azure-maps-key'
+    value: azureMaps.listKeys().primaryKey
+  }
+]
+
+var registrySecrets = usePrivateRegistry ? [
+  {
+    name: 'acr-password'
+    value: acrPassword
+  }
+] : []
+
 // 3. Container App Principale
 resource containerApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: containerAppName
@@ -125,16 +155,14 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = {
         targetPort: 8000
         transport: 'auto'
       }
-      secrets: [
+      registries: usePrivateRegistry ? [
         {
-          name: 'cosmos-key'
-          value: cosmosAccount.listKeys().primaryMasterKey
+          server: acrServer
+          username: acrUsername
+          passwordSecretRef: 'acr-password'
         }
-        {
-          name: 'azure-maps-key'
-          value: azureMaps.listKeys().primaryKey
-        }
-      ]
+      ] : []
+      secrets: concat(baseSecrets, registrySecrets)
     }
     template: {
       containers: [
