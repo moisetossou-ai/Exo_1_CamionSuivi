@@ -15,6 +15,7 @@ param entraTenantId string = ''
 
 var uniqueSuffix = substring(uniqueString(subscription().subscriptionId), 0, 6)
 var cosmosAccountName = 'cosmos-${appName}-${uniqueSuffix}'
+var mapsAccountName = 'maps-${appName}-${uniqueSuffix}'
 var databaseName = 'TourDeControleDB'
 var containerName = 'production_state'
 var logAnalyticsName = 'workspace-tourcontrole-shared-prod'
@@ -73,6 +74,19 @@ resource cosmosStateContainer 'Microsoft.DocumentDB/databaseAccounts/sqlDatabase
   }
 }
 
+// 1b. Azure Maps (Routage Poids Lourd & Trafic Live)
+resource azureMaps 'Microsoft.Maps/accounts@2023-06-01' = {
+  name: mapsAccountName
+  location: 'global'
+  sku: {
+    name: 'G2'
+  }
+  kind: 'Gen2'
+  properties: {
+    disableLocalAuth: false
+  }
+}
+
 // 2. Log Analytics & Container Apps Environment
 resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
   name: logAnalyticsName
@@ -116,6 +130,10 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = {
           name: 'cosmos-key'
           value: cosmosAccount.listKeys().primaryMasterKey
         }
+        {
+          name: 'azure-maps-key'
+          value: azureMaps.listKeys().primaryKey
+        }
       ]
     }
     template: {
@@ -152,6 +170,10 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = {
               name: 'ENTRA_TENANT_ID'
               value: entraTenantId
             }
+            {
+              name: 'AZURE_MAPS_SUBSCRIPTION_KEY'
+              secretRef: 'azure-maps-key'
+            }
           ]
         }
       ]
@@ -165,3 +187,4 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = {
 
 output appUrl string = 'https://${containerApp.properties.configuration.ingress.fqdn}'
 output cosmosEndpoint string = cosmosAccount.properties.documentEndpoint
+output mapsAccountName string = azureMaps.name

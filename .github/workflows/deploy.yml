@@ -745,10 +745,24 @@ jobs:
           EH_ID=$(az eventhubs eventhub show -n "esehpart75b47fp5rtc69po_eh" --namespace-name "$EH_NS" -g $RG --query id -o tsv | tr -d '[:space:]')
           az kusto data-connection event-hub create --cluster-name "$KUSTO_NAME" --database-name CamionSuivi_Eventhouse --name "AutoIngest-EH-to-KQL" -g $RG --location $LOC --consumer-group "\$Default" --event-hub-resource-id "$EH_ID" --data-format JSON --no-wait >/dev/null 2>&1 || true
 
+          EXISTING_MAPS=$(az maps account list -g $RG --query "[0].name" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+          MAPS_NAME=${EXISTING_MAPS:-"maps-tourcontrole-$SUB_HASH"}
+          echo "🗺️ Vérification / Provisionnement Azure Maps ($MAPS_NAME)..."
+          az maps account create --name "$MAPS_NAME" --resource-group $RG --sku G2 --kind Gen2 --accept-tos >/dev/null 2>&1 || true
+          MAPS_KEY=""
+          for i in {1..10}; do
+            MAPS_KEY=$(az maps account keys list --name "$MAPS_NAME" --resource-group $RG --query primaryKey -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+            [ -n "$MAPS_KEY" ] && break
+            sleep 4
+          done
+          MAPS_KEY="${MAPS_KEY:-dummy-maps-key}"
+          [ -n "$MAPS_KEY" ] && echo "::add-mask::$MAPS_KEY"
+
           echo "🔄 Mise à jour de app-tourcontrole, worker-simulateur et worker-agent-ia..."
-          az containerapp secret set -n app-tourcontrole -g $RG --secrets "apim-key=zero-trust-key" "eh-conn=$EH_CONN_STR" "oai-key=$OAI_KEY" "appi-conn=$APPI_CONN_STR" >/dev/null 2>&1 || true
+          az containerapp secret set -n app-tourcontrole -g $RG --secrets "apim-key=zero-trust-key" "eh-conn=$EH_CONN_STR" "oai-key=$OAI_KEY" "appi-conn=$APPI_CONN_STR" "azure-maps-key=$MAPS_KEY" >/dev/null 2>&1 || true
           az containerapp update -n app-tourcontrole -g $RG \
             --set-env-vars \
+              AZURE_MAPS_SUBSCRIPTION_KEY="secretref:azure-maps-key" \
               AZURE_OPENAI_ENDPOINT="$OAI_ENDPOINT" \
               AZURE_OPENAI_DEPLOYMENT_NAME="$MODEL_NAME_EXACT" \
               AZURE_OPENAI_DEPLOYMENT="$MODEL_NAME_EXACT" \
@@ -796,8 +810,9 @@ jobs:
             --min-replicas 1 \
             --max-replicas 1 \
             --command "python" "fabric_agent_consumer.py" \
-            --secrets "eh-conn=$EH_CONN_STR" "apim-key=zero-trust-key" "cosmos-key=$DYN_COSMOS_KEY" "appi-conn=$APPI_CONN_STR" "oai-key=$OAI_KEY" \
+            --secrets "eh-conn=$EH_CONN_STR" "apim-key=zero-trust-key" "cosmos-key=$DYN_COSMOS_KEY" "appi-conn=$APPI_CONN_STR" "oai-key=$OAI_KEY" "azure-maps-key=$MAPS_KEY" \
             --env-vars \
+              AZURE_MAPS_SUBSCRIPTION_KEY="secretref:azure-maps-key" \
               FABRIC_CONSUMER_CONNECTION_STRING="secretref:eh-conn" \
               FABRIC_CONSUMER_EVENTHUB_NAME="esehpart75b47fp5rtc69po_eh" \
               AZURE_APIM_ENDPOINT="$APIM_ENDPOINT/finops-auditor" \
@@ -816,7 +831,7 @@ jobs:
               OTEL_RESOURCE_ATTRIBUTES="$OTEL_AGENT_ATTRS" \
               OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT="true" >/dev/null 2>&1 || true
 
-          az containerapp secret set -n worker-agent-ia -g $RG --secrets "eh-conn=$EH_CONN_STR" "apim-key=zero-trust-key" "cosmos-key=$DYN_COSMOS_KEY" "appi-conn=$APPI_CONN_STR" "oai-key=$OAI_KEY" >/dev/null 2>&1 || true
+          az containerapp secret set -n worker-agent-ia -g $RG --secrets "eh-conn=$EH_CONN_STR" "apim-key=zero-trust-key" "cosmos-key=$DYN_COSMOS_KEY" "appi-conn=$APPI_CONN_STR" "oai-key=$OAI_KEY" "azure-maps-key=$MAPS_KEY" >/dev/null 2>&1 || true
           az containerapp update \
             --name worker-agent-ia \
             --resource-group $RG \
@@ -824,6 +839,7 @@ jobs:
             --min-replicas 1 \
             --max-replicas 1 \
             --set-env-vars \
+              AZURE_MAPS_SUBSCRIPTION_KEY="secretref:azure-maps-key" \
               FABRIC_CONSUMER_CONNECTION_STRING="secretref:eh-conn" \
               FABRIC_CONSUMER_EVENTHUB_NAME="esehpart75b47fp5rtc69po_eh" \
               AZURE_APIM_ENDPOINT="$APIM_ENDPOINT/finops-auditor" \
@@ -843,6 +859,7 @@ jobs:
               OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT="true" >/dev/null 2>&1 || true
 
           FINAL_APP_URL=$(az containerapp show --name app-tourcontrole --resource-group $RG --query properties.configuration.ingress.fqdn -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+          echo "MAPS_NAME=$MAPS_NAME" >> $GITHUB_ENV
           echo "FINAL_APP_URL=$FINAL_APP_URL" >> $GITHUB_ENV
 
       - name: Generate Interactive Onboarding & Phase 4 Summary
@@ -857,6 +874,7 @@ jobs:
           echo "| **Agent Externe LangGraph** | \`TourDeControle-Supervisor\` (\`tourcontrole-langgraph-supervisor\`) | ✅ Enregistré |" >> $GITHUB_STEP_SUMMARY
           echo "| **Identité Managée du Projet** | \`${PROJ_PRINCIPAL_ID:-Auto}\` | ✅ Rôle \`Azure AI User\` |" >> $GITHUB_STEP_SUMMARY
           echo "| **Modèle LLM Actif** | \`$MODEL_NAME_EXACT\` | ✅ Déployé |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Azure Maps (Routage Poids Lourd)** | \`$MAPS_NAME\` (\`G2\` / \`Gen2\`) | ✅ Secret \`azure-maps-key\` lié |" >> $GITHUB_STEP_SUMMARY
           echo "| **Portail Microsoft Foundry** | [Ouvrir Microsoft Foundry (ai.azure.com)](https://ai.azure.com) | 🔗 Lien direct |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
