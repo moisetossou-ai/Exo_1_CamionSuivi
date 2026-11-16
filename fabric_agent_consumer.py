@@ -6,7 +6,7 @@ import os
 import time
 import uuid
 from contextlib import nullcontext
-from datetime import UTC, datetime, timedelta
+from datetime import timezone, datetime, timedelta
 from typing import Any
 
 from dotenv import load_dotenv
@@ -677,7 +677,7 @@ async def on_event(partition_context, event):
         )
 
         # 3. Calcul de l'ETA et modélisation de l'état complet du camion
-        now_dt = datetime.now(UTC)
+        now_dt = datetime.now(timezone.utc)
         now_iso = now_dt.isoformat()
         effective_delay = (
             max(delay, int(existing_doc.get("delay_minutes", 0)))

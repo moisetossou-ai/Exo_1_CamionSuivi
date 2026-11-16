@@ -5,7 +5,7 @@ import json
 import logging
 import os
 from contextlib import nullcontext
-from datetime import UTC, datetime
+from datetime import timezone, datetime
 from typing import Any
 
 from azure.eventhub.aio import EventHubConsumerClient
@@ -221,7 +221,7 @@ def get_fabric_listener_task(manager):
             f"(Token: {driver_token}) | P{priority} | Retard : +{delay} min"
         )
 
-        now_dt = datetime.now(UTC)
+        now_dt = datetime.now(timezone.utc)
         now_str = now_dt.isoformat()
         epoch_ms = int(now_dt.timestamp() * 1000)
 

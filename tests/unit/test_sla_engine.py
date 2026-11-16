@@ -1,5 +1,5 @@
 import pytest
-from core.agent_graph import LogisticsState, supervisor_node
+from agent_graph import LogisticsState, supervisor_node
 
 
 def _build_base_state(

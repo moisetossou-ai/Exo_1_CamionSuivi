@@ -9,7 +9,7 @@ Cadence bridée : 2 événements par minute (pause de 30s) avec incidents garant
 import os
 import random
 import time
-from datetime import UTC, datetime
+from datetime import timezone, datetime
 
 from azure.core.exceptions import AzureError
 from azure.kusto.data import KustoClient, KustoConnectionStringBuilder
@@ -79,7 +79,7 @@ while True:
     delay = random.randint(25, 55)
     incident = random.choice(INCIDENTS)
     speed = random.uniform(40.0, 65.0)
-    now_utc = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     # 4. Ingestion unitaire dans la table Fabric KQL
     query = f"""

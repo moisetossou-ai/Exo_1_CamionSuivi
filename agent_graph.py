@@ -14,7 +14,7 @@ import os
 import re
 import time
 from contextlib import nullcontext
-from datetime import UTC, datetime, timedelta
+from datetime import timezone, datetime, timedelta
 from typing import Any, NotRequired, TypedDict
 
 import httpx
@@ -233,7 +233,7 @@ def _write_cached_route_sync(
             "truck_id": cache_id,
             "type": "ROUTE_CACHE",
             "ttl": ttl_seconds,
-            "cached_at": datetime.now(UTC).isoformat(),
+            "cached_at": datetime.now(timezone.utc).isoformat(),
             "distance_km": route_data["distance_km"],
             "travel_time_minutes": route_data["travel_time_minutes"],
             "traffic_delay_minutes": route_data["traffic_delay_minutes"],
@@ -711,7 +711,7 @@ async def router_node(state: LogisticsState) -> dict[str, Any]:
             effective_road_delay = max(
                 telemetry_delay, int(route_info["traffic_delay_minutes"])
             )
-            road_eta_dt = datetime.now(UTC) + timedelta(
+            road_eta_dt = datetime.now(timezone.utc) + timedelta(
                 minutes=int(route_info["no_traffic_minutes"]) + effective_road_delay
             )
 
@@ -820,7 +820,7 @@ async def supervisor_node(state: LogisticsState) -> dict[str, Any]:
         )
         total_delay = effective_traffic_delay + rse_break_min
 
-        final_eta_dt = datetime.now(UTC) + timedelta(
+        final_eta_dt = datetime.now(timezone.utc) + timedelta(
             minutes=base_road_min + total_delay
         )
         final_eta_iso = final_eta_dt.isoformat()

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import os
-from datetime import UTC, datetime
+from datetime import timezone, datetime
 from typing import Any
 
 import pandas as pd
@@ -194,7 +194,7 @@ def auditer_decision_agent(
     2. Fallback transactionnel direct (.ingest inline)
     3. QueuedIngestClient en cas de repli sur file d'attente
     """
-    now_utc = datetime.now(UTC)
+    now_utc = datetime.now(timezone.utc)
     full_justification = (
         f"[Retard +{delay_minutes}m | {incident_reason}] {justification}"
     )
