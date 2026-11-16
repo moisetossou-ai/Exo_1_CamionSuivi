@@ -375,6 +375,7 @@ async def get_persisted_state():
         "ai_enabled": bool(hb.get("ai_enabled", True)),
         "hitl_threshold_eur": float(hb.get("hitl_threshold_eur", 300.0)),
         "llm_model": active_model,
+        "default_deployment": DEPLOYMENT_NAME,
         "llm_endpoint_verified": hb.get("llm_endpoint_verified"),
         "llm_latency_ms": hb.get("llm_latency_ms"),
         "llm_validated_at": hb.get("llm_validated_at"),

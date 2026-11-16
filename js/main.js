@@ -70,6 +70,13 @@ function syncActiveModelUI(modelName, meta = {}) {
   const cleanModel = String(modelName || "").trim();
   if (!cleanModel) return;
 
+  const installDefault = String(
+    meta.default_deployment || state.defaultDeploymentModel || cleanModel
+  ).trim();
+  if (installDefault) {
+    state.defaultDeploymentModel = installDefault;
+  }
+
   state.activeLlmModel = cleanModel;
   state.tokenStats = state.tokenStats || {};
   state.tokenStats.model = cleanModel;
@@ -85,9 +92,21 @@ function syncActiveModelUI(modelName, meta = {}) {
   const customInput = document.getElementById('rule-llm-custom-input');
 
   if (selectEl) {
+    const defaultOpt = document.getElementById('rule-llm-default-opt');
+    if (defaultOpt && installDefault) {
+      defaultOpt.value = installDefault;
+      defaultOpt.text = `${installDefault} (Défaut • Installation)`;
+      Array.from(selectEl.options).forEach(opt => {
+        if (opt.id !== 'rule-llm-default-opt' && opt.value !== 'CUSTOM') {
+          opt.hidden = (opt.value === installDefault);
+        }
+      });
+    }
+
     const knownOptions = Array.from(selectEl.options)
       .map(o => o.value)
-      .filter(v => v !== 'CUSTOM');
+      .filter(v => v && v !== 'CUSTOM');
+
     if (knownOptions.includes(cleanModel)) {
       selectEl.value = cleanModel;
       if (customContainer) customContainer.classList.add('hidden');
@@ -125,7 +144,7 @@ async function handleValidateAndActivateModel() {
 
   const candidateModel = selectEl.value === 'CUSTOM'
     ? (customInput?.value || '').trim()
-    : selectEl.value.trim();
+    : (selectEl.value || state.activeLlmModel || '').trim();
 
   if (!candidateModel) {
     showNotification("Veuillez saisir le nom exact du déploiement Foundry.", "error");
@@ -285,8 +304,10 @@ window.addEventListener('DOMContentLoaded', async () => {
         state.pendingArbitrations = stateData.pending_arbitrations;
       }
       const remoteModel = stateData.llm_model || (stateData.governance && stateData.governance.llm_model);
+      const installDefault = stateData.default_deployment || remoteModel;
       if (remoteModel) {
         syncActiveModelUI(remoteModel, {
+          default_deployment: installDefault,
           latency_ms: stateData.llm_latency_ms || (stateData.governance && stateData.governance.llm_latency_ms),
           endpoint_used: stateData.llm_endpoint_verified || (stateData.governance && stateData.governance.llm_endpoint_verified)
         });
