@@ -3056,7 +3056,11 @@ function renderActiveEventCard(data) {
     });
   }
 
-  const badge = delay > 0 ? `<span class="mono px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold">+${delay} min de retard</span>` : `<span class="mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">Trafic nominal</span>`;
+  const isAzureMapsRouted = Array.isArray(routePoints) && routePoints.length > 2;
+  const gpsSourceBadge = isAzureMapsRouted
+    ? `<span class="mono text-[10px] px-2 py-0.5 rounded bg-cyan-50 text-cyan-800 border border-cyan-200 font-semibold" title="Tracé routier calculé via Azure Maps"><i class="fa-solid fa-route mr-1"></i>Azure Maps</span>`
+    : `<span class="mono text-[10px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold" title="Estimation directe sans appel payant Azure Maps"><i class="fa-solid fa-piggy-bank mr-1"></i>Éco GPS (0 appel Maps)</span>`;
+  const badge = `<div class="flex items-center gap-1.5 flex-wrap">${gpsSourceBadge}${delay > 0 ? `<span class="mono px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold">+${delay} min de retard</span>` : `<span class="mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">Trafic nominal</span>`}</div>`;
   cardContainer.className = isCritical ? "p-4 rounded-xl border text-xs text-slate-800 transition-all border-amber-400 bg-amber-50/85 shadow-md ring-2 ring-amber-300" : "p-4 rounded-xl border text-xs text-slate-700 transition-all border-slate-200 bg-white shadow-sm";
 
   cardContainer.innerHTML = `

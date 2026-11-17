@@ -189,6 +189,10 @@
                 <h3 class="text-xs font-bold text-slate-900 uppercase">Positionnement GPS en Temps Réel</h3>
               </div>
               <div class="flex items-center gap-2">
+                <div class="hidden sm:flex items-center gap-3 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[10px] font-mono text-slate-600" title="Les trames nominales utilisent un tracé direct en pointillés pour éviter tout appel payant à Azure Maps">
+                  <span class="inline-flex items-center gap-1.5"><span class="w-4 h-0.5 bg-cyan-600 inline-block"></span>Azure Maps</span>
+                  <span class="inline-flex items-center gap-1.5"><span class="w-4 border-t-2 border-dashed border-cyan-600 inline-block"></span>Éco GPS (0 appel)</span>
+                </div>
                 <button id="btn-reset-dash-map" type="button" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer text-[10px] transition shadow-sm flex items-center gap-1">
                   <i class="fa-solid fa-crosshairs text-cyan-600 text-[10px]"></i>
                   <span>Centrer</span>
@@ -437,6 +441,10 @@
               <div id="hitl-selected-info" class="hidden flex items-center gap-2 ml-1 border-l border-slate-200 pl-3"></div>
             </div>
             <div class="flex items-center gap-2 shrink-0 ml-auto">
+              <div class="hidden xl:flex items-center gap-2.5 px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[10px] font-mono text-slate-600">
+                <span class="inline-flex items-center gap-1"><span class="w-3.5 h-0.5 bg-rose-600 inline-block"></span>Azure Maps</span>
+                <span class="inline-flex items-center gap-1"><span class="w-3.5 border-t-2 border-dashed border-rose-600 inline-block"></span>Éco GPS (0 appel)</span>
+              </div>
               <select id="hitl-map-style" class="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-[10px] text-slate-600 outline-none cursor-pointer">
                 <option value="light">Fond Clair</option>
                 <option value="dark">Fond Sombre</option>
