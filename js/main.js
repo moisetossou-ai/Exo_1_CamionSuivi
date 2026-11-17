@@ -391,12 +391,12 @@ document.addEventListener('domainDataPurged', () => {
   setTimeout(() => fetchFleetData(), 1500);
 });
 document.addEventListener('truckFocused', (e) => {
-  renderActiveEventCard(e.detail);
   const badge = document.getElementById('current-badge');
   if (badge) {
     badge.innerText = "Sélection manuelle";
     badge.className = "mono text-xs px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200";
   }
+  renderActiveEventCard(e.detail);
 });
 
 window.addEventListener('DOMContentLoaded', async () => {
@@ -1484,6 +1484,25 @@ function processIncomingCosmosEvent(data) {
       renderArbitrageQueue();
       removeHitlTruckMarker(truck.id);
     }
+
+    const cleanIncident = incidentTxt.trim();
+    const hasRealIncident = Boolean(cleanIncident) && !/^(ras|nominal|trafic nominal|aucun|-)$/i.test(cleanIncident);
+    const isExplicitAuto = String(data.status || "").toUpperCase() === "AUTO_RESOLVED";
+    if (hasRealIncident || delayMin > 0 || costEur > 0 || isExplicitAuto) {
+      const autoSummary = String(data.decision || data.arbitration_summary || "").trim()
+        || (hasRealIncident
+          ? `${cleanIncident}${delayMin > 0 ? ` (+${delayMin} min)` : ''} — Incident résolu automatiquement par l'agent IA.`
+          : `Retard de +${delayMin} min résolu automatiquement par l'agent IA.`);
+      const autoSignature = `AUTO|${truck.id}|${cleanIncident}|${delayMin}`;
+      const nowMs = Date.now();
+      const lastAutoLoggedMs = recentIncidentLogCache.get(autoSignature) || 0;
+      if ((nowMs - lastAutoLoggedMs) >= 120000) {
+        recentIncidentLogCache.set(autoSignature, nowMs);
+        const eventTimeStr = incomingTimestamp ? formatDisplayDateTime(incomingTimestamp) : null;
+        const delayTag = delayMin > 0 ? `, +${delayMin}m` : '';
+        addLog("success", `[RÉSOLU AUTO] ${truck.id} [${truck.license_plate}] (P${truck.priority}${delayTag}) : ${autoSummary}`, eventTimeStr);
+      }
+    }
   }
 
   syncGlobalKpiCounters();
@@ -1550,7 +1569,7 @@ async function resolveArbitrage(idx, action, skipRender = false) {
   if (!item) return;
 
   const truck = state.FLEET_MAP[item.truck_id] || {};
-  const choice = action === 'valider' • 'approve' : 'postpone';
+  const choice = action === 'valider' ? 'approve' : 'postpone';
   const nowIso = new Date().toISOString();
   const alertIso = item.alert_timestamp || item.timestamp || item.created_at || item.iso_time || nowIso;
   const delayVal = Number(item.delay ?? item.delay_minutes ?? truck.delay) || 0;
@@ -1836,9 +1855,26 @@ function rebuildFleetFromHistory() {
         last_update: parseEventDate(item.timestamp || item.resolved_at).getTime() || (Date.now() - 100000)
       };
     }
-    const action = item.choice === 'approve' • 'VALIDÉ' : 'REPORTÉ';
+    const action = item.choice === 'approve' ? 'VALIDÉ' : 'REPORTÉ';
     const timeStr = formatDisplayDateTime(item.resolved_at || item.timestamp);
     addLog("info", `[HISTORIQUE - ${action}] ${item.truck_id} : ${item.decision || `Arbitrage ${action}`}`, timeStr);
+  });
+
+  Object.values(state.FLEET_MAP).forEach(t => {
+    if (!t.requires_human && t.status !== "critical") {
+      const cleanComment = String(t.comment || "").trim();
+      const hasIncident = Boolean(cleanComment) && !/^(ras|nominal|trafic nominal|aucun|-)$/i.test(cleanComment);
+      if (hasIncident || (Number(t.delay) || 0) > 0 || (Number(t.cost) || 0) > 0) {
+        const delayVal = Number(t.delay) || 0;
+        const autoSummary = String(t.decision || "").trim()
+          || (hasIncident
+            ? `${cleanComment}${delayVal > 0 ? ` (+${delayVal} min)` : ''} — Incident résolu automatiquement par l'agent IA.`
+            : `Retard de +${delayVal} min résolu automatiquement par l'agent IA.`);
+        const timeStr = formatDisplayDateTime(t.last_event_ts || t.last_update);
+        const delayTag = delayVal > 0 ? `, +${delayVal}m` : '';
+        addLog("success", `[RÉSOLU AUTO] ${t.id} [${t.license_plate || 'XX-000-XX'}] (P${t.priority || 1}${delayTag}) : ${autoSummary}`, timeStr);
+      }
+    }
   });
 
   populateCargoFilterDropdown(); populateFullscreenSelect(); populateFilterDropdowns();
@@ -2952,16 +2988,16 @@ async function sendCustomTruckEvent(event) {
 }
 
 function toggleCustomDateVisibility(view) {
-  const prefix = view === 'history' • 'filter' : `${view}-filter`;
+  const prefix = view === 'history' ? 'filter' : `${view}-filter`;
   const p = document.getElementById(`${prefix}-period`)?.value;
-  const c = document.getElementById(`${view === 'history' • 'custom' : view + '-custom'}-date-container`);
+  const c = document.getElementById(`${view === 'history' ? 'custom' : view + '-custom'}-date-container`);
   if (c) { if (p === 'custom' || p === 'personnalise') c.classList.remove('hidden'); else c.classList.add('hidden'); }
 }
 
 function toggleCustomTimeVisibility(view) {
-  const prefix = view === 'history' • 'filter' : `${view}-filter`;
+  const prefix = view === 'history' ? 'filter' : `${view}-filter`;
   const p = document.getElementById(`${prefix}-time`)?.value;
-  const c = document.getElementById(`${view === 'history' • 'custom' : view + '-custom'}-time-container`);
+  const c = document.getElementById(`${view === 'history' ? 'custom' : view + '-custom'}-time-container`);
   if (c) { if (p === 'custom' || p === 'personnalise') c.classList.remove('hidden'); else c.classList.add('hidden'); }
 }
 
@@ -3171,16 +3207,16 @@ function addLog(type, msg, customTime = null) {
 
   let vehicleBadgeHtml = '';
   if (detectedId && !/^(P[0-3]|DRV-|HIST-|EVT-|RBAC-|SYSTEM-|DOMAIN-)/.test(detectedId)) {
-    let badgeStyle = 'bg-cyan-100 text-cyan-950 border-cyan-300';
+    let badgeStyle = 'bg-cyan-100 text-cyan-950 border-cyan-400';
     let badgeIcon = 'fa-truck';
     if (detectedId.startsWith('TAXI')) {
-      badgeStyle = 'bg-amber-100 text-amber-950 border-amber-300';
+      badgeStyle = 'bg-amber-100 text-amber-950 border-amber-400';
       badgeIcon = 'fa-taxi';
     } else if (detectedId.startsWith('BUS')) {
-      badgeStyle = 'bg-indigo-100 text-indigo-950 border-indigo-300';
+      badgeStyle = 'bg-indigo-100 text-indigo-950 border-indigo-400';
       badgeIcon = 'fa-bus';
     }
-    vehicleBadgeHtml = `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border font-mono font-extrabold text-[11px] shadow-xs ${badgeStyle}"><i class="fa-solid ${badgeIcon}"></i>${detectedId}</span>`;
+    vehicleBadgeHtml = `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border-2 font-mono font-black text-xs tracking-wide shadow-xs ${badgeStyle}"><i class="fa-solid ${badgeIcon}"></i>${detectedId}</span>`;
   }
 
   // Extraction du badge d'état entre crochets [ESCALADE HITL], [ARBITRAGE VALIDER], etc.
@@ -3197,24 +3233,24 @@ function addLog(type, msg, customTime = null) {
       : isOk
         ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
         : 'bg-slate-200 text-slate-800 border-slate-300';
-    statusBadgeHtml = `<span class="px-2 py-0.5 rounded border font-mono font-bold text-[10px] ${tagClass}">${tagLabel}</span>`;
+    statusBadgeHtml = `<span class="px-2.5 py-0.5 rounded-md border font-mono font-bold text-[11px] ${tagClass}">${tagLabel}</span>`;
   }
 
-  // Mettre en gras la référence véhicule dans le corps du texte également
+  // Mettre en gras et plus grand la référence véhicule dans le corps du texte également
   if (detectedId) {
     const escapedId = detectedId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    bodyText = bodyText.replace(new RegExp(`\\b${escapedId}\\b`, 'gi'), `<strong class="font-mono font-extrabold text-slate-900">${detectedId}</strong>`);
+    bodyText = bodyText.replace(new RegExp(`\\b${escapedId}\\b`, 'gi'), `<strong class="font-mono font-black text-xs text-slate-950 bg-slate-100 px-1 rounded">${detectedId}</strong>`);
   }
 
   const logDiv = document.createElement('div');
-  logDiv.className = "p-3 rounded-xl bg-white border border-slate-200 shadow-xs space-y-2 hover:border-cyan-400 transition-all cursor-pointer";
+  logDiv.className = "p-3.5 rounded-xl bg-white border border-slate-200 shadow-xs space-y-2 hover:border-cyan-400 transition-all cursor-pointer";
   if (detectedId) logDiv.dataset.truckId = detectedId;
 
   logDiv.innerHTML = `
     <div class="flex justify-between items-center gap-2 flex-wrap">
       <div class="flex items-center gap-2 flex-wrap">
-        <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-100 border border-slate-300 font-mono font-extrabold text-[11px] text-slate-900">
-          <i class="fa-regular fa-clock text-slate-600"></i>${timeDisplay}
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-300 font-mono font-black text-xs text-slate-950">
+          <i class="fa-regular fa-clock text-slate-700"></i>${timeDisplay}
         </span>
         ${vehicleBadgeHtml}
         ${statusBadgeHtml}
@@ -3223,7 +3259,7 @@ function addLog(type, msg, customTime = null) {
         <i class="fa-solid fa-volume-high text-xs pointer-events-none"></i>
       </button>
     </div>
-    <div class="text-slate-700 leading-relaxed text-[11px]">${bodyText}</div>
+    <div class="text-slate-800 leading-relaxed text-xs">${bodyText}</div>
   `;
   el.prepend(logDiv);
 }
