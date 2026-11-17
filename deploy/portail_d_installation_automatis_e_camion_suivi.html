@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Portail d'Onboarding & Déploiement Zero-Touch — Camion Suivi Pro</title>
+  <title>Portail d'Onboarding & Déploiement Zero-Touch — Tour de Contrôle IA Multi-Domaines</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <script>
@@ -39,19 +39,19 @@
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
       <div class="flex items-center gap-3">
         <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center shadow-lg shadow-blue-500/20">
-          <i data-lucide="truck" class="w-5 h-5 text-white"></i>
+          <i data-lucide="radar" class="w-5 h-5 text-white"></i>
         </div>
         <div>
-          <span class="font-bold text-lg tracking-tight bg-gradient-to-r from-white via-slate-100 to-slate-400 bg-clip-text text-transparent">Camion Suivi — Tour de Contrôle</span>
+          <span class="font-bold text-lg tracking-tight bg-gradient-to-r from-white via-slate-100 to-slate-400 bg-clip-text text-transparent">Tour de Contrôle IA — Multi-Domaines</span>
           <span class="ml-2 text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20">100 % Cloud-Native</span>
         </div>
       </div>
       <div class="flex items-center gap-4 text-xs font-medium text-slate-400">
-        <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span> Entra ID Zero-Trust</span>
+        <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span> Entra ID &amp; RBAC Cosmos</span>
         <span class="hidden sm:inline-block">•</span>
-        <span class="hidden sm:inline-block">LangGraph Fan-Out / Fan-In</span>
+        <span class="hidden sm:inline-block">Fret / TaxiTour / CarVisite</span>
         <span class="hidden sm:inline-block">•</span>
-        <span class="hidden sm:inline-block">Azure Maps + Cosmos DB + Foundry</span>
+        <span class="hidden sm:inline-block">LangGraph + Azure Maps + Foundry</span>
       </div>
     </div>
   </header>
@@ -63,7 +63,7 @@
     <div class="text-center max-w-3xl mx-auto mb-10">
       <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/90 border border-slate-800 text-xs font-medium text-slate-300 mb-4 shadow-inner">
         <i data-lucide="sparkles" class="w-3.5 h-3.5 text-blue-400"></i>
-        Déploiement Automatisé Zero-Config — Microsoft Foundry, Azure Maps, Cosmos DB & Container Apps
+        Déploiement Automatisé Zero-Config — Bascule Métier à Chaud &amp; Gouvernance FinOps / HITL
       </div>
       <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-white mb-4">
         Déployez votre <span class="bg-gradient-to-r from-blue-400 via-indigo-300 to-teal-300 bg-clip-text text-transparent">Tour de Contrôle IA</span> sans effort
@@ -76,7 +76,7 @@
       </div>
 
       <p class="text-slate-400 text-base sm:text-lg leading-relaxed">
-        Aucune installation locale requise : le script provisionne automatiquement l'application Entra ID (MSAL SPA), compile l'image Docker dans le Cloud (ACR), déploie Cosmos DB Serverless, Azure Maps Gen2 et Microsoft Foundry.
+        Aucune installation locale requise : le script provisionne l'application Entra ID (MSAL SPA), compile l'image Docker dans le Cloud (ACR), déploie Cosmos DB Serverless (avec profils métiers &amp; purge sélective), Azure Maps Gen2 (<code>truck</code> / <code>car</code> / <code>bus</code>) et Microsoft Foundry.
       </p>
     </div>
 
@@ -107,7 +107,7 @@
     </div>
 
     <!-- 3-Card Guided Journey -->
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-12">
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-10">
 
       <!-- Card 1: Déploiement Clé en Main Zero-Config (Recommandé) -->
       <div class="bg-slate-900/70 border border-slate-800 hover:border-blue-500/40 rounded-2xl p-6 transition flex flex-col justify-between shadow-xl relative overflow-hidden group">
@@ -121,9 +121,9 @@
             Clone le dépôt et exécute <code>deploy.ps1</code> : tout est construit et configuré directement sur Azure sans aucune saisie manuelle.
           </p>
           <ul class="text-xs text-slate-300 space-y-1.5 mb-5">
-            <li class="flex items-center gap-2"><i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i> Crée l'App Entra ID SPA & configure les Redirect URIs</li>
-            <li class="flex items-center gap-2"><i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i> Déploie AI Foundry (<code>gpt-5-mini</code>) & build Docker ACR</li>
-            <li class="flex items-center gap-2"><i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i> Provisionne Cosmos DB, Azure Maps & Container Apps</li>
+            <li class="flex items-center gap-2"><i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i> Crée l'App Entra ID SPA &amp; configure les Redirect URIs</li>
+            <li class="flex items-center gap-2"><i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i> Déploie AI Foundry (<code>gpt-5-mini</code>) &amp; build Docker ACR</li>
+            <li class="flex items-center gap-2"><i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i> Provisionne Cosmos DB, Azure Maps &amp; Container Apps</li>
           </ul>
         </div>
         <div>
@@ -149,7 +149,7 @@
           </div>
           <h3 class="text-xl font-bold text-white mb-2">Pipeline CI/CD GitHub Actions</h3>
           <p class="text-sm text-slate-400 mb-4">
-            Si vous souhaitez automatiser les redéploiements à chaque <code>git push</code> sur votre fork sans secret expirant :
+            Automatisez le déploiement continu de l'API, du simulateur multi-domaines et du worker LangGraph à chaque <code>git push</code> sans secret expirant :
           </p>
           <div class="p-3 bg-slate-950/90 border border-indigo-500/20 rounded-xl text-xs text-slate-300 space-y-2 mb-4">
             <div class="font-semibold text-indigo-300">Configuration OIDC automatisée :</div>
@@ -174,14 +174,14 @@
       <div class="bg-slate-900/70 border border-slate-800 hover:border-teal-500/40 rounded-2xl p-6 transition flex flex-col justify-between shadow-xl relative overflow-hidden group">
         <div>
           <div class="flex items-center justify-between mb-4">
-            <span class="px-2.5 py-1 rounded-md text-xs font-semibold bg-teal-500/10 text-teal-400 border border-teal-500/20">Étape 3 • Entreprise & Reset</span>
+            <span class="px-2.5 py-1 rounded-md text-xs font-semibold bg-teal-500/10 text-teal-400 border border-teal-500/20">Étape 3 • Entreprise &amp; Reset</span>
             <i data-lucide="shield-alert" class="w-6 h-6 text-teal-400"></i>
           </div>
-          <h3 class="text-xl font-bold text-white mb-2">Délégation DSI & Remise à Zéro</h3>
+          <h3 class="text-xl font-bold text-white mb-2">Délégation DSI &amp; Remise à Zéro</h3>
           <p class="text-sm text-slate-400 mb-4">
-            Besoin des droits auprès de votre DSI ou envie de purger intégralement l'environnement (RG + Entra ID + corbeille OpenAI) pour repartir d'une base vierge ?
+            Besoin des droits auprès de votre DSI ou envie de purger intégralement l'environnement Azure (RG + Entra ID) pour repartir d'une base vierge ?
           </p>
-          <label class="block text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wider">Commande Clean Slate (Purge totale) :</label>
+          <label class="block text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wider">Commande Clean Slate (Purge totale Azure) :</label>
           <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-xs text-slate-300 flex items-center justify-between gap-2 break-all mb-4">
             <span id="cmd-reset">az ad app list --query "[?starts_with(displayName,'TourDeControle')].appId" -o tsv | ForEach-Object { az ad app delete --id $_ }; az group delete -n rg-tourcontrole-prod --yes</span>
             <button onclick="copyToClipboard('cmd-reset')" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition shrink-0" title="Copier">
@@ -196,6 +196,74 @@
         </div>
       </div>
 
+    </div>
+
+    <!-- Section Multi-Domaines & Gouvernance FinOps -->
+    <div class="bg-slate-900/70 border border-cyan-500/25 rounded-3xl p-6 sm:p-8 mb-10 shadow-2xl">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 pb-5 border-b border-slate-800">
+        <div>
+          <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 text-[11px] font-mono font-bold mb-2">
+            HOT-RELOAD MÉTIER &amp; PURGE SÉLECTIVE COSMOS DB
+          </div>
+          <h2 class="text-xl font-bold text-white flex items-center gap-2.5">
+            <i data-lucide="layers" class="w-5 h-5 text-cyan-400"></i>
+            3 Métiers Pré-Configurés &amp; Bascule à Chaud Sans Redéploiement
+          </h2>
+          <p class="text-sm text-slate-400 mt-1">
+            Depuis l'onglet <strong>Règles &amp; Paramètres</strong>, basculez d'un clic le simulateur, les itinéraires Azure Maps, les barèmes SLA et les rapports PDF d'audit, avec modale de purge sélective (préservant les droits RBAC Entra ID).
+          </p>
+        </div>
+        <div class="px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 font-mono text-xs text-slate-300 shrink-0">
+          <span class="text-slate-500">Formule FinOps :</span> <span class="text-cyan-300">max(0, Retard − Franchise) × Tarif/min + Forfait + Relais</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-5 text-xs">
+        <!-- Domaine 1 : Fret -->
+        <div class="p-5 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-sm text-white flex items-center gap-2"><i data-lucide="truck" class="w-4 h-4 text-cyan-400"></i> Mode Fret (TRUCK-01..30)</span>
+            <span class="px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-300 font-mono text-[10px]">travelMode=truck</span>
+          </div>
+          <p class="text-slate-400 leading-relaxed">
+            Supervision de 30 poids lourds sur les axes autoroutiers français (A1, A4, A6, A7, A10...). Gestion de la chaîne du froid, des coupures légales RSE (+45 min) et des refus de quai.
+          </p>
+          <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800/80 font-mono text-[11px] text-slate-300 space-y-1">
+            <div><strong class="text-indigo-400">P3 Sensible :</strong> 0 min | 15 €/min + 500 €</div>
+            <div><strong class="text-amber-400">Découché (+120m) :</strong> +250 € forfait nuit</div>
+          </div>
+        </div>
+
+        <!-- Domaine 2 : TaxiTour -->
+        <div class="p-5 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-sm text-white flex items-center gap-2"><i data-lucide="car-taxi-front" class="w-4 h-4 text-amber-400"></i> Mode TaxiTour (TAXI-01..30)</span>
+            <span class="px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 font-mono text-[10px]">travelMode=car</span>
+          </div>
+          <p class="text-slate-400 leading-relaxed">
+            Régulation urbaine Île-de-France : transferts VIP aéroports (Roissy-CDG T2E, Orly), navettes gares TGV (Gare de Lyon, Montparnasse) et berlines affaires La Défense.
+          </p>
+          <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800/80 font-mono text-[11px] text-slate-300 space-y-1">
+            <div><strong class="text-indigo-400">P3 VIP Vol/TGV :</strong> 0 min | 5 €/min + 80 €</div>
+            <div><strong class="text-amber-400">Relais (+60m) :</strong> +60 € partenaire urgence</div>
+          </div>
+        </div>
+
+        <!-- Domaine 3 : CarVisite -->
+        <div class="p-5 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-sm text-white flex items-center gap-2"><i data-lucide="bus" class="w-4 h-4 text-indigo-400"></i> Mode CarVisite (BUS-01..30)</span>
+            <span class="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-300 font-mono text-[10px]">travelMode=bus</span>
+          </div>
+          <p class="text-slate-400 leading-relaxed">
+            Circuits touristiques multi-étapes intra-muros dans les grandes villes : <strong>Paris</strong> (Opéra, Louvre, Champs-Élysées, Eiffel, Montmartre), <strong>Lyon</strong>, <strong>Marseille</strong>, <strong>Bordeaux</strong> et <strong>Nice</strong>.
+          </p>
+          <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800/80 font-mono text-[11px] text-slate-300 space-y-1">
+            <div><strong class="text-indigo-400">P3 Monument :</strong> 5 min | 8 €/min + 120 €</div>
+            <div><strong class="text-amber-400">Car Relais (+90m) :</strong> +180 € + FPS autocar</div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- Interactive Checklist -->
@@ -219,8 +287,8 @@
             <i data-lucide="circle-dashed" class="w-4 h-4 text-slate-400"></i>
           </div>
           <div>
-            <div class="text-sm font-semibold text-slate-200">1. App Entra ID SPA</div>
-            <div class="status-desc text-xs text-slate-400 mt-0.5">Création automatique & injection des Redirect URIs HTTPS</div>
+            <div class="text-sm font-semibold text-slate-200">1. Entra ID &amp; RBAC Cosmos</div>
+            <div class="status-desc text-xs text-slate-400 mt-0.5">App SPA, Redirect URIs HTTPS &amp; vérification <code>Admin.All</code></div>
           </div>
         </div>
 
@@ -230,7 +298,7 @@
           </div>
           <div>
             <div class="text-sm font-semibold text-slate-200">2. Build Cloud ACR</div>
-            <div class="status-desc text-xs text-slate-400 mt-0.5">Compilation Docker FastAPI sur Azure sans Docker local</div>
+            <div class="status-desc text-xs text-slate-400 mt-0.5">Compilation image FastAPI + Simulateur multi-domaines</div>
           </div>
         </div>
 
@@ -239,8 +307,8 @@
             <i data-lucide="circle-dashed" class="w-4 h-4 text-slate-400"></i>
           </div>
           <div>
-            <div class="text-sm font-semibold text-slate-200">3. Foundry & Azure Maps</div>
-            <div class="status-desc text-xs text-slate-400 mt-0.5">Modèle <code>gpt-5-mini</code> + API Route Directions Gen2</div>
+            <div class="text-sm font-semibold text-slate-200">3. Foundry &amp; Azure Maps</div>
+            <div class="status-desc text-xs text-slate-400 mt-0.5">Modèle <code>gpt-5-mini</code> + Routage <code>truck/car/bus</code></div>
           </div>
         </div>
 
@@ -249,8 +317,8 @@
             <i data-lucide="circle-dashed" class="w-4 h-4 text-slate-400"></i>
           </div>
           <div>
-            <div class="text-sm font-semibold text-slate-200">4. Cosmos DB Serverless</div>
-            <div class="status-desc text-xs text-slate-400 mt-0.5">Partitionnement <code>/id</code> & secret OpenAI lié Zero-Trust</div>
+            <div class="text-sm font-semibold text-slate-200">4. Cosmos DB &amp; Hot-Reload</div>
+            <div class="status-desc text-xs text-slate-400 mt-0.5"><code>DOMAIN_PROFILE</code>, purge sélective &amp; Container Apps</div>
           </div>
         </div>
       </div>
@@ -285,9 +353,9 @@
       </div>
 
       <div class="relative mb-6">
-        <textarea id="dsi-text" readonly rows="16" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs text-slate-300 focus:outline-none focus:ring-1 focus:ring-teal-500 select-all leading-relaxed">Bonjour l'équipe Cloud & Infrastructure,
+        <textarea id="dsi-text" readonly rows="16" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs text-slate-300 focus:outline-none focus:ring-1 focus:ring-teal-500 select-all leading-relaxed">Bonjour l'équipe Cloud &amp; Infrastructure,
 
-Dans le cadre du déploiement de la solution "Camion Suivi — Tour de Contrôle" (Azure Container Apps + Cosmos DB Serverless + Azure AI Foundry + Azure Maps Gen2 + ACR), merci de m'accorder les droits suivants :
+Dans le cadre du déploiement de la solution "Tour de Contrôle IA Multi-Domaines" (Fret / TaxiTour / CarVisite — Azure Container Apps + Cosmos DB Serverless + Azure AI Foundry + Azure Maps Gen2 + ACR), merci de m'accorder les droits suivants :
 
 1. Groupe de ressources cible : "rg-tourcontrole-prod" (Région : swedencentral)
 2. Rôle RBAC sur ce groupe de ressources : "Contributor" (Contributeur)
@@ -321,7 +389,7 @@ Merci d'avance pour votre accompagnement.</textarea>
   </div>
 
   <footer class="border-t border-slate-800/60 py-6 text-center text-xs text-slate-500">
-    Camion Suivi Automation Suite — Architecture Zero-Trust, LangGraph, Azure Maps & Microsoft Foundry.<br>
+    Tour de Contrôle IA Multi-Domaines — Architecture Zero-Trust, LangGraph, Azure Maps Gen2 &amp; Microsoft Foundry.<br>
     Conçu et développé par <span class="text-slate-300 font-semibold">Moïse Tossou</span>.
   </footer>
 
@@ -381,22 +449,22 @@ Merci d'avance pour votre accompagnement.</textarea>
       const steps = [
         {
           id: 'check-auth',
-          log: '[OK] Application Entra ID SPA créée automatiquement et Redirect URI HTTPS injecté via Microsoft Graph.',
+          log: '[OK] Application Entra ID SPA créée, Redirect URI HTTPS injecté et garde RBAC Cosmos DB (Admin.All) actif.',
           delay: 650
         },
         {
           id: 'check-rbac',
-          log: '[OK] Image Docker FastAPI compilée dans le Cloud sur Azure Container Registry (az acr build).',
+          log: '[OK] Image Docker FastAPI + Simulateur Multi-Domaines (Fret / TaxiTour / CarVisite) compilée sur ACR.',
           delay: 800
         },
         {
           id: 'check-providers',
-          log: '[OK] Azure AI Foundry (gpt-5-mini) et Azure Maps Gen2 (Microsoft.Maps) provisionnés et testés.',
+          log: '[OK] Azure AI Foundry (gpt-5-mini) et Azure Maps Gen2 (routage dynamique truck / car / bus) opérationnels.',
           delay: 800
         },
         {
           id: 'check-ai',
-          log: '[OK] Cosmos DB Serverless (/id) et Container Apps connectés en Zero-Trust.',
+          log: '[OK] Cosmos DB Serverless (/id) initialisé avec DOMAIN_PROFILE, matrices SLA et purge sélective sans perte RBAC.',
           delay: 800
         }
       ];
@@ -421,7 +489,7 @@ Merci d'avance pour votre accompagnement.</textarea>
 
       const finalLine = document.createElement('div');
       finalLine.className = 'pt-2 text-emerald-400 font-bold';
-      finalLine.innerText = '✔ Tout est aligné : lancez simplement pwsh ./deploy.ps1 pour déployer votre environnement !';
+      finalLine.innerText = '✔ Tout est aligné : lancez pwsh ./deploy.ps1 pour déployer la plateforme multi-domaines !';
       terminalLogs.appendChild(finalLine);
 
       btn.disabled = false;

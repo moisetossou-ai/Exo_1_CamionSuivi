@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Documentation d'Architecture • Supervision Logistique Multi-Agent</title>
+  <title>Documentation d'Architecture • Supervision Logistique &amp; Mobilité Multi-Agent</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <style>
@@ -31,16 +31,19 @@
             <h1 class="text-lg font-bold text-slate-900 tracking-tight">Dossier d'Architecture Système &amp; CI/CD</h1>
             <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-cyan-50 text-cyan-700 border border-cyan-200">
               <span class="w-1.5 h-1.5 rounded-full bg-cyan-500 animate-ping"></span>
-              Déploiement 100% Automatisé
+              Multi-Domaines Hot-Reload
             </span>
           </div>
-          <p class="text-xs text-slate-500">Plateforme de Supervision Logistique IA Multi-Agent &bull; Projet <code>Exo_1_CamionSuivi</code> (Flotte 30 Camions)</p>
+          <p class="text-xs text-slate-500">Plateforme de Supervision IA Multi-Agent &bull; Projet <code>Exo_1_CamionSuivi</code> (Fret &bull; TaxiTour &bull; CarVisite)</p>
         </div>
       </div>
 
-      <nav class="flex items-center gap-1.5 bg-slate-100 p-1.5 rounded-xl border border-slate-200 text-xs font-semibold">
+      <nav class="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1.5 rounded-xl border border-slate-200 text-xs font-semibold">
         <a href="#prerequis" class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white transition shadow-sm flex items-center gap-1.5">
           <i class="fa-solid fa-rocket text-rose-600"></i> Prérequis
+        </a>
+        <a href="#domaines" class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white transition shadow-sm flex items-center gap-1.5">
+          <i class="fa-solid fa-wand-magic-sparkles text-purple-600"></i> Multi-Domaines
         </a>
         <a href="#repartition" class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white transition shadow-sm flex items-center gap-1.5">
           <i class="fa-solid fa-table-list text-cyan-600"></i> Répartition
@@ -59,13 +62,13 @@
   <section class="border-b border-slate-200 bg-gradient-to-b from-white to-slate-50 px-6 py-10">
     <div class="max-w-7xl mx-auto space-y-4">
       <div class="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-mono font-medium">
-        <i class="fa-solid fa-server"></i> Architecture Cloud-Native &amp; Serverless (Microsoft Fabric &bull; Azure Maps &bull; Microsoft Foundry)
+        <i class="fa-solid fa-server"></i> Architecture Cloud-Native &amp; Serverless (Microsoft Fabric &bull; Azure Maps Gen2 &bull; Cosmos DB &bull; Microsoft Foundry)
       </div>
       <h2 class="text-3xl font-extrabold text-slate-900 tracking-tight sm:text-4xl">
-        Cartographie de Déploiement et d'Écosystème
+        Cartographie de Déploiement et d'Écosystème Multi-Métiers
       </h2>
       <p class="text-slate-600 text-sm max-w-4xl leading-relaxed">
-        Ce document décrit l'architecture complète de la plateforme <strong>Tour de Contrôle Logistique IA</strong> : ingestion télémétrique temps réel sur 30 camions, filtrage FinOps <em>0-Token</em>, routage GPS Poids Lourd via <strong>Azure Maps Gen2 (G2) Route Directions</strong> avec <strong>cache géospatial Cosmos DB (TTL 30 min)</strong> et rognage progressif des segments parcourus, contrôle réglementaire RSE via <strong>Fabric Eventhouse (KQL)</strong> et arbitrage <strong>Human-in-the-Loop (HITL)</strong>.
+        Ce document décrit l'architecture complète de la plateforme <strong>Tour de Contrôle IA</strong> : ingestion télémétrique temps réel sur 30 véhicules, <strong>bascule métier à chaud (Hot-Reload) avec purge sélective Cosmos DB</strong> (Fret poids lourd, régulation urbaine TaxiTour, circuits touristiques intra-muros CarVisite), filtrage FinOps <em>0-Token</em>, routage GPS multi-étapes via <strong>Azure Maps Gen2 (G2) Route Directions</strong> (<code>truck</code> / <code>car</code> / <code>bus</code>) avec <strong>cache géospatial Cosmos DB (TTL 30 min)</strong>, contrôle réglementaire RSE via <strong>Fabric Eventhouse (KQL)</strong> et arbitrage <strong>Human-in-the-Loop (HITL)</strong>.
       </p>
     </div>
   </section>
@@ -83,7 +86,7 @@
 
     <div class="p-6 rounded-2xl bg-white border border-rose-200 shadow-sm space-y-4">
       <h4 class="font-bold text-slate-900 text-sm flex items-center gap-2">
-        <i class="fa-solid fa-triangle-exclamation text-amber-500"></i> Prérequis de Sécurité &amp; RBAC Foundry
+        <i class="fa-solid fa-triangle-exclamation text-amber-500"></i> Prérequis de Sécurité &amp; RBAC Foundry / Cosmos DB
       </h4>
       <p class="text-sm text-slate-600 leading-relaxed">
         Pour que GitHub Actions provisionne automatiquement l'ensemble du socle Azure en mode <em>Zero-Touch</em> (Container Apps, Cosmos DB Serverless, <strong>Azure Maps Gen2 (G2)</strong> avec enregistrement automatique du fournisseur <code>Microsoft.Maps</code>, Microsoft Foundry AIServices GA <code>2025-06-01</code>, APIM et Event Hubs), le Service Principal OIDC doit disposer des droits suivants :
@@ -96,9 +99,86 @@ pwsh ./setup_cicd.ps1 -Location "swedencentral"</pre>
         <ol class="list-decimal list-inside space-y-1.5 ml-2 text-xs text-slate-600">
           <li>Attribution des rôles <code>Contributor</code> et <code>User Access Administrator</code> sur la souscription cible.</li>
           <li>Attribution du rôle <strong>Administrateur d'application</strong> dans Microsoft Entra ID pour la création automatique de l'App Registration SPA/API.</li>
-          <li>Injection automatique des variables <code>AZURE_CLIENT_ID</code>, <code>AZURE_TENANT_ID</code>, <code>AZURE_SUBSCRIPTION_ID</code> et <code>ADMIN_USER_OBJECT_ID</code> dans GitHub Actions.</li>
+          <li>Injection automatique des variables <code>AZURE_CLIENT_ID</code>, <code>AZURE_TENANT_ID</code>, <code>AZURE_SUBSCRIPTION_ID</code> et <code>ADMIN_USER_OBJECT_ID</code> dans GitHub Actions (auto-bootstrap <code>Admin.All</code> dans Cosmos DB).</li>
         </ol>
       </div>
+    </div>
+  </section>
+
+  <!-- SECTION 1B : Architecture Multi-Domaines & Purge Sélective -->
+  <section id="domaines" class="max-w-7xl mx-auto px-6 py-12 w-full space-y-6">
+    <div class="flex items-center justify-between border-b border-slate-200 pb-4">
+      <div>
+        <h3 class="text-xl font-bold text-slate-900 flex items-center gap-2.5">
+          <i class="fa-solid fa-wand-magic-sparkles text-purple-600"></i> Architecture Multi-Domaines à Chaud &amp; Purge Sélective
+        </h3>
+        <p class="text-xs text-slate-500 mt-1">Synchronisation temps réel entre l'interface (<code>js/domain.js</code>), l'API (<code>api/routes.py</code>), le moteur IA (<code>agent_graph.py</code>) et le simulateur (<code>fabric_realtime_simulator.py</code>).</p>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <!-- FRET -->
+      <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-slate-900 text-sm flex items-center gap-2"><i class="fa-solid fa-truck text-cyan-600"></i> Mode Fret (TRUCK-01..30)</span>
+          <span class="mono text-[10px] px-2 py-0.5 rounded bg-cyan-50 text-cyan-800 border border-cyan-200 font-bold">travelMode=truck</span>
+        </div>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Corridors autoroutiers nationaux (A1, A4, A6, A7, A10...). Gestion des ruptures de chaîne du froid, des coupures légales RSE (+45 min) et des refus de quai.
+        </p>
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 font-mono text-[11px] text-slate-700 space-y-1">
+          <div><strong>P3 :</strong> 0 min | 15,00 €/min + 500 €</div>
+          <div><strong>P2 :</strong> 30 min | 5,00 €/min + 150 €</div>
+          <div><strong>P1 :</strong> 120 min | 1,50 €/min + 50 €</div>
+          <div class="text-rose-700"><strong>Découché (+120m) :</strong> +250,00 €</div>
+        </div>
+      </div>
+
+      <!-- TAXITOUR -->
+      <div class="p-6 rounded-2xl bg-white border border-amber-200 shadow-sm space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-slate-900 text-sm flex items-center gap-2"><i class="fa-solid fa-taxi text-amber-600"></i> Mode TaxiTour (TAXI-01..30)</span>
+          <span class="mono text-[10px] px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold">travelMode=car</span>
+        </div>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Régulation urbaine Île-de-France : transferts VIP Roissy-CDG T2E / Orly, navettes Gare de Lyon et berlines affaires La Défense avec suivi d'approche rue par rue.
+        </p>
+        <div class="p-3 rounded-xl bg-amber-50/40 border border-amber-200/80 font-mono text-[11px] text-slate-700 space-y-1">
+          <div><strong>P3 VIP Vol/TGV :</strong> 0 min | 5,00 €/min + 80 €</div>
+          <div><strong>P2 Affaires :</strong> 10 min | 2,50 €/min + 30 €</div>
+          <div><strong>P1 Urbain :</strong> 15 min | 1,00 €/min + 15 €</div>
+          <div class="text-rose-700"><strong>Véhicule relais (+60m) :</strong> +60,00 €</div>
+        </div>
+      </div>
+
+      <!-- CARVISITE -->
+      <div class="p-6 rounded-2xl bg-white border border-indigo-200 shadow-sm space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-slate-900 text-sm flex items-center gap-2"><i class="fa-solid fa-bus text-indigo-600"></i> Mode CarVisite (BUS-01..30)</span>
+          <span class="mono text-[10px] px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-bold">travelMode=bus</span>
+        </div>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Circuits touristiques multi-étapes réels intra-muros : <strong>Paris</strong> (Opéra &rarr; Louvre &rarr; Concorde &rarr; Champs-Élysées &rarr; Tour Eiffel ; Notre-Dame &rarr; Sacré-Cœur), <strong>Lyon</strong>, <strong>Marseille</strong>, <strong>Bordeaux</strong> et <strong>Nice</strong>.
+        </p>
+        <div class="p-3 rounded-xl bg-indigo-50/40 border border-indigo-200/80 font-mono text-[11px] text-slate-700 space-y-1">
+          <div><strong>P3 Monument :</strong> 5 min | 8,00 €/min + 120 €</div>
+          <div><strong>P2 Excursion :</strong> 15 min | 4,00 €/min + 60 €</div>
+          <div><strong>P1 Panoramique :</strong> 30 min | 2,00 €/min + 30 €</div>
+          <div class="text-rose-700"><strong>Car relais (+90m) :</strong> +180,00 € + FPS</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="p-5 rounded-2xl bg-slate-900 text-slate-200 border border-slate-800 text-xs space-y-2">
+      <div class="font-bold text-cyan-300 flex items-center gap-2">
+        <i class="fa-solid fa-broom"></i> Mécanisme de Purge Sélective lors d'un Changement de Métier (<code>POST /api/settings/domain</code>)
+      </div>
+      <p class="text-slate-400 leading-relaxed">
+        Lorsqu'un administrateur bascule de métier via la modale <code>#modal-domain-switch</code> et choisit <strong>« Purger &amp; repartir à zéro »</strong> :
+        (1) Cosmos DB supprime uniquement les documents opérationnels (<code>TRUCK-*</code>, <code>TAXI-*</code>, <code>BUS-*</code>, <code>HISTORY_HITL</code>, <code>HISTORY_USAGE</code>, <code>ROUTE-CACHE_*</code>) en <strong>préservant intégralement</strong> <code>RBAC_*</code>, <code>SYSTEM_HEARTBEAT</code> et <code>SYSTEM_AI_CONFIG</code> ;
+        (2) l'interface purge la mémoire locale et les 3 cartes Leaflet ;
+        (3) une salve initiale du nouveau domaine est immédiatement publiée dans Event Hubs.
+      </p>
     </div>
   </section>
 
@@ -135,11 +215,11 @@ pwsh ./setup_cicd.ps1 -Location "swedencentral"</pre>
                 <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-cyan-800 font-medium">main.py</span>
                 <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-cyan-800 font-medium">agent_graph.py</span>
                 <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-cyan-800 font-medium">fabric_kql_service.py</span>
-                <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-cyan-800 font-medium">api/ &amp; core/</span>
+                <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-cyan-800 font-medium">api/routes.py</span>
               </div>
             </td>
             <td class="py-4 px-6 text-xs text-slate-600 leading-relaxed">
-              <strong class="text-slate-900">API FastAPI &amp; Orchestration LangGraph :</strong> Graphe parallèle Fan-Out/Fan-In intégrant la pseudonymisation RGPD, les requêtes RSE KQL, le routage poids lourd temps réel <strong>Azure Maps Gen2</strong> avec <strong>cache géospatial Cosmos DB (TTL 30 min, clé arrondie à 0,01°)</strong>, l'exclusion des entrées <code>ROUTE-CACHE_</code> sur <code>/api/fleet</code> et l'arbitrage SLA via Microsoft Foundry.
+              <strong class="text-slate-900">API FastAPI &amp; Orchestration LangGraph :</strong> Graphe parallèle Fan-Out/Fan-In intégrant la pseudonymisation RGPD, les requêtes RSE KQL, le routage temps réel <strong>Azure Maps Gen2</strong> (<code>truck</code> / <code>car</code> / <code>bus</code>) avec <strong>cache géospatial Cosmos DB (TTL 30 min, clé arrondie à 0,01°)</strong>, la persistance de <code>DOMAIN_PROFILE</code>, la purge sélective et la vérification RBAC hybride (JWT + Cosmos DB).
             </td>
           </tr>
 
@@ -158,7 +238,7 @@ pwsh ./setup_cicd.ps1 -Location "swedencentral"</pre>
               </div>
             </td>
             <td class="py-4 px-6 text-xs text-slate-600 leading-relaxed">
-              <strong class="text-slate-900">Ingestion &amp; Filtrage Temps Réel :</strong> Simulation réaliste de 30 camions (cadence 30s, 4% d'incidents pondérés), Edge Gating FinOps à 0 token, cooldown anti-rafale de 15 min par véhicule, <strong>rognage progressif des polylignes GPS déjà parcourues</strong> (purge automatique si sortie d'axe &gt; 10 km) et escalade HITL ciblée (&gt; 300 € ou alerte critique P3).
+              <strong class="text-slate-900">Ingestion &amp; Filtrage Temps Réel :</strong> Simulation multi-domaines de 30 véhicules (rechargement à chaud du profil actif toutes les 15 s), circuits urbains multi-étapes réels dans Paris, Lyon, Marseille, Bordeaux et Nice, Edge Gating FinOps à 0 token, cooldown anti-rafale de 15 min, rognage progressif des polylignes GPS et escalade HITL ciblée.
             </td>
           </tr>
 
@@ -173,13 +253,14 @@ pwsh ./setup_cicd.ps1 -Location "swedencentral"</pre>
             <td class="py-4 px-6 align-top font-mono text-xs">
               <div class="flex flex-wrap gap-1.5">
                 <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-indigo-800 font-medium">index.html</span>
+                <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-indigo-800 font-medium">js/domain.js</span>
                 <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-indigo-800 font-medium">js/main.js</span>
-                <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-indigo-800 font-medium">js/auth.js</span>
                 <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-indigo-800 font-medium">js/map.js</span>
+                <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-indigo-800 font-medium">js/auth.js</span>
               </div>
             </td>
             <td class="py-4 px-6 text-xs text-slate-600 leading-relaxed">
-              <strong class="text-slate-900">IHM Tour de Contrôle :</strong> Authentification MSAL PKCE, tracé continu des polylignes Azure Maps sur Leaflet avec <strong>drapeau de destination d'entrepôt</strong>, ancrage dynamique sur la position courante du camion, <strong>badge vert « Cache FinOps »</strong> (<code>azure-maps-cached</code>), pagination 100/page et inspecteur multi-agents.
+              <strong class="text-slate-900">IHM Tour de Contrôle Multi-Métiers :</strong> Modale Tailwind moderne de changement de profil (<code>#modal-domain-switch</code>), fiches explicatives SLA dynamiques avec exemples chiffrés pas-à-pas, cadrage intelligent des cartes (<code>fitBounds</code> / zoom urbain), polylignes Azure Maps, rapports PDF d'audit synchronisés et inspecteur multi-agents.
             </td>
           </tr>
 
@@ -227,13 +308,13 @@ pwsh ./setup_cicd.ps1 -Location "swedencentral"</pre>
             <div class="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-700 font-mono text-xs font-bold">AI</div>
             <div>
               <h4 class="font-bold text-slate-900 text-sm mono">agent_graph.py</h4>
-              <span class="text-[11px] font-medium text-indigo-700">Graphe LangGraph + Azure Maps</span>
+              <span class="text-[11px] font-medium text-indigo-700">Graphe LangGraph + SLA Multi-Métiers</span>
             </div>
           </div>
           <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">Orchestration</span>
         </div>
         <p class="text-xs text-slate-600 leading-relaxed">
-          Interroge d'abord le <strong>cache géospatial Cosmos DB (TTL 30 min, clé arrondie à 0,01°)</strong> avant d'appeler <strong>Azure Maps Route Directions</strong> (<code>travelMode=truck</code>, <code>traffic=true</code>), résout l'ensemble des entrepôts cibles (<code>JIT_FACTORY</code>, <code>PORT_EXPORT</code>, etc.), produit <code>eta_breakdown</code> et <code>route_points</code>, puis arbitre les pénalités SLA.
+          Charge le profil actif <code>DOMAIN_PROFILE</code>, sélectionne le mode <strong>Azure Maps</strong> (<code>truck</code>, <code>car</code> ou <code>bus</code>) avec <strong>cache Cosmos DB (TTL 30 min)</strong>, résout les escales/hubs (<code>ESCALE_EIFFEL</code>, <code>HUB_CDG</code>, <code>JIT_FACTORY</code>...) et applique la formule SLA propre au métier.
         </p>
       </div>
 
@@ -250,7 +331,7 @@ pwsh ./setup_cicd.ps1 -Location "swedencentral"</pre>
           <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">Worker</span>
         </div>
         <p class="text-xs text-slate-600 leading-relaxed">
-          Consomme les trames Eventstream, applique le filtrage <em>0-Token</em>, gère le cooldown de 15 min par camion, <strong>tronque dynamiquement les segments d'itinéraire déjà parcourus</strong> (ou purge l'itinéraire si réinitialisation hors corridor) et persiste l'état dans Cosmos DB avec tracing OpenTelemetry Foundry.
+          Consomme les trames Eventstream, applique le filtrage <em>0-Token</em>, gère le cooldown de 15 min par véhicule, tronque dynamiquement les segments d'itinéraire déjà parcourus et persiste l'état dans Cosmos DB avec tracing OpenTelemetry Foundry.
         </p>
       </div>
 
@@ -261,47 +342,47 @@ pwsh ./setup_cicd.ps1 -Location "swedencentral"</pre>
             <div class="w-8 h-8 rounded-lg bg-cyan-50 border border-cyan-200 flex items-center justify-center text-cyan-700 font-mono text-xs font-bold">SIM</div>
             <div>
               <h4 class="font-bold text-slate-900 text-sm mono">fabric_realtime_simulator.py</h4>
-              <span class="text-[11px] font-medium text-cyan-700">Simulateur Flotte 30 Camions</span>
+              <span class="text-[11px] font-medium text-cyan-700">Simulateur Multi-Domaines &amp; Villes</span>
             </div>
           </div>
           <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">Télémétrie</span>
         </div>
         <p class="text-xs text-slate-600 leading-relaxed">
-          Émet des trames pseudonymisées (<code>DriverToken</code>) toutes les 30s sur 30 corridors français avec un taux d'incidents calibré à 4 % (75 % aléas courants auto-résolus, 25 % avaries majeures).
+          Lit <code>DOMAIN_PROFILE</code> toutes les 15 s et génère 30 véhicules (<code>TRUCK</code>, <code>TAXI</code> ou <code>BUS</code>) le long de polylignes multi-étapes réelles (boulevards et monuments de Paris, Lyon, Marseille, Bordeaux et Nice) avec pseudonymisation <code>DriverToken</code>.
         </p>
       </div>
 
-      <!-- Carte index.html & js/main.js -->
+      <!-- Carte js/domain.js & js/map.js -->
       <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3 hover:border-slate-300 transition">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2.5">
             <div class="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700 font-mono text-xs font-bold">UI</div>
             <div>
-              <h4 class="font-bold text-slate-900 text-sm mono">index.html &amp; js/main.js</h4>
-              <span class="text-[11px] font-medium text-amber-700">Interface Opérateur &amp; Cartes</span>
+              <h4 class="font-bold text-slate-900 text-sm mono">js/domain.js &amp; js/map.js</h4>
+              <span class="text-[11px] font-medium text-amber-700">Hot-Reload Métier &amp; Cartes Leaflet</span>
             </div>
           </div>
           <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">Frontend</span>
         </div>
         <p class="text-xs text-slate-600 leading-relaxed">
-          Supervision multi-cartes Leaflet avec polyligne continue, <strong>drapeau de destination d'entrepôt</strong>, ancrage anti-décalage sur la position GPS courante, <strong>badge vert « Cache FinOps »</strong>, file HITL avec rapports PDF d'audit, pagination 100/page et inspecteur d'agents.
+          Pilote la modale de confirmation de purge, réinitialise les couches Leaflet (<code>clearAllMapLayers()</code>), recadre la vue selon le métier (<code>fitMapToActiveDomain()</code>) et affiche dynamiquement la matrice SLA ainsi que les 4 postes de coûts et l'exemple chiffré.
         </p>
       </div>
 
-      <!-- Carte main.py & js/auth.js -->
+      <!-- Carte api/routes.py & js/auth.js -->
       <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3 hover:border-slate-300 transition">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2.5">
             <div class="w-8 h-8 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-700 font-mono text-xs font-bold">SEC</div>
             <div>
-              <h4 class="font-bold text-slate-900 text-sm mono">main.py &amp; js/auth.js</h4>
-              <span class="text-[11px] font-medium text-rose-700">API FastAPI &amp; Zero-Trust MSAL</span>
+              <h4 class="font-bold text-slate-900 text-sm mono">api/routes.py &amp; js/auth.js</h4>
+              <span class="text-[11px] font-medium text-rose-700">API FastAPI, Purge &amp; RBAC Hybride</span>
             </div>
           </div>
           <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">Sécurité</span>
         </div>
         <p class="text-xs text-slate-600 leading-relaxed">
-          Validation cryptographique des jetons JWT Entra ID (<code>PyJWKClient</code>), filtrage SQL Cosmos DB sur <code>/api/fleet</code> et <code>/api/state</code> excluant <code>ROUTE-CACHE_</code>, résolution des destinations du simulateur et contrôle d'accès RBAC granulaire.
+          Expose <code>GET/POST /api/settings/domain</code> et <code>POST /api/settings/domain/purge</code>, valide <code>Admin.All</code> à la fois via le JWT Entra ID et la matrice RBAC Cosmos DB (<code>get_all_rbac_assignments()</code>), et réinjecte une salve initiale post-purge.
         </p>
       </div>
 
@@ -353,12 +434,12 @@ pwsh ./setup_cicd.ps1 -Location "swedencentral"</pre>
           </tr>
           <tr class="hover:bg-slate-50/70 transition bg-amber-50/30">
             <td class="py-3.5 px-6 font-bold text-amber-800">COSMOS_ENDPOINT &amp; KEY</td>
-            <td class="py-3.5 px-6 text-slate-700 font-sans">Base NoSQL temps réel &amp; historique d'audit</td>
-            <td class="py-3.5 px-6 text-amber-700 font-sans font-semibold"><i class="fa-solid fa-robot mr-1"></i> Serverless Azure Cosmos DB (bascule SQLite en local si absent).</td>
+            <td class="py-3.5 px-6 text-slate-700 font-sans">Base NoSQL temps réel, profils métiers &amp; RBAC</td>
+            <td class="py-3.5 px-6 text-amber-700 font-sans font-semibold"><i class="fa-solid fa-robot mr-1"></i> Serverless Azure Cosmos DB (stocke <code>DOMAIN_PROFILE</code>, <code>RBAC_*</code> et les flux).</td>
           </tr>
           <tr class="hover:bg-slate-50/70 transition bg-cyan-50/30">
             <td class="py-3.5 px-6 font-bold text-cyan-800">AZURE_MAPS_SUBSCRIPTION_KEY</td>
-            <td class="py-3.5 px-6 text-slate-700 font-sans">Routage GPS Poids Lourd Gen2 (G2) &amp; trafic temps réel</td>
+            <td class="py-3.5 px-6 text-slate-700 font-sans">Routage GPS Gen2 (<code>truck</code> / <code>car</code> / <code>bus</code>) &amp; trafic live</td>
             <td class="py-3.5 px-6 text-cyan-800 font-sans font-semibold"><i class="fa-solid fa-robot mr-1"></i> Provisionné et injecté automatiquement via ARM (repli Haversine si absent).</td>
           </tr>
           <tr class="hover:bg-slate-50/70 transition bg-emerald-50/20">
@@ -383,7 +464,7 @@ pwsh ./setup_cicd.ps1 -Location "swedencentral"</pre>
           </tr>
           <tr class="hover:bg-slate-50/70 transition">
             <td class="py-3.5 px-6 font-bold text-slate-800">INCIDENT_RATE &amp; TRUCK_AI_COOLDOWN_SECONDS</td>
-            <td class="py-3.5 px-6 text-slate-700 font-sans">Calibrage FinOps flotte 30 camions</td>
+            <td class="py-3.5 px-6 text-slate-700 font-sans">Calibrage FinOps flotte 30 véhicules</td>
             <td class="py-3.5 px-6 text-slate-600 font-sans">Valeurs par défaut : <code>0.04</code> (4 % d'incidents) et <code>900</code> (15 min de cooldown).</td>
           </tr>
         </tbody>
@@ -394,7 +475,7 @@ pwsh ./setup_cicd.ps1 -Location "swedencentral"</pre>
   <!-- Footer -->
   <footer class="border-t border-slate-200 bg-white px-6 py-6 text-center text-xs text-slate-500">
     <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
-      <div>Dossier Technique &bull; Microsoft Fabric, Azure Maps &amp; Microsoft Foundry</div>
+      <div>Dossier Technique Multi-Domaines &bull; Microsoft Fabric, Azure Maps Gen2 &amp; Microsoft Foundry</div>
       <div class="text-slate-400">&copy; 2026 Moïse Tossou — Projet Exo_1_CamionSuivi</div>
     </div>
   </footer>
