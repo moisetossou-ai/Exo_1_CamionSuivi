@@ -3,6 +3,8 @@ import { state } from './state.js';
 import { showNotification } from './utils.js';
 import { getAuthToken } from './auth.js';
 import {
+  clearAllMapLayers,
+  fitMapToActiveDomain,
   updateTruckMarker,
   updateFullscreenTruckMarker,
   updateHitlTruckMarker
@@ -74,17 +76,20 @@ export const DOMAIN_PRESETS = {
     hub_label: "Escale / Monument",
     driver_label: "Chauffeur-Guide",
     cargo_types: [
-      "Paris Grand Tour (Eiffel - Louvre - Montmartre)",
-      "Lyon Patrimoine (Bellecour - Fourvière - Confluence)",
-      "Marseille Littoral (Vieux-Port - Notre-Dame - Mucem)",
-      "Bordeaux Vignobles & Place de la Bourse",
-      "Nice Côte d'Azur (Promenade des Anglais)"
+      "Paris Grand Tour (Opéra - Louvre - Champs-Élysées - Eiffel)",
+      "Paris Rive Gauche & Montmartre (Notre-Dame - Sacré-Cœur)",
+      "Lyon Patrimoine (Bellecour - Tête d'Or - Confluences)",
+      "Marseille Littoral (Vieux-Port - Corniche - Mucem)",
+      "Bordeaux Grand Tour (Quinconces - Miroir d'Eau - Cité du Vin)",
+      "Nice Côte d'Azur (Promenade des Anglais - Masséna - Port)"
     ],
     depots: [
       { id: "ESCALE_EIFFEL", name: "Paris — Trocadéro / Tour Eiffel", priority: 3, tolerance_min: 5, penalty_per_min: 8.0, fixed_penalty: 120.0 },
       { id: "ESCALE_LOUVRE", name: "Paris — Musée du Louvre / Rivoli", priority: 3, tolerance_min: 10, penalty_per_min: 6.0, fixed_penalty: 90.0 },
-      { id: "ESCALE_LYON", name: "Lyon — Place Bellecour / Fourvière", priority: 2, tolerance_min: 15, penalty_per_min: 4.0, fixed_penalty: 60.0 },
-      { id: "ESCALE_MARSEILLE", name: "Marseille — Vieux-Port / Mucem", priority: 2, tolerance_min: 15, penalty_per_min: 4.0, fixed_penalty: 60.0 }
+      { id: "ESCALE_LYON", name: "Lyon — Place Bellecour / Confluences", priority: 2, tolerance_min: 15, penalty_per_min: 4.0, fixed_penalty: 60.0 },
+      { id: "ESCALE_MARSEILLE", name: "Marseille — Vieux-Port / Mucem", priority: 2, tolerance_min: 15, penalty_per_min: 4.0, fixed_penalty: 60.0 },
+      { id: "ESCALE_BORDEAUX", name: "Bordeaux — Quinconces / Cité du Vin", priority: 1, tolerance_min: 15, penalty_per_min: 3.5, fixed_penalty: 50.0 },
+      { id: "ESCALE_NICE", name: "Nice — Promenade des Anglais / Port", priority: 2, tolerance_min: 15, penalty_per_min: 4.0, fixed_penalty: 60.0 }
     ],
     llm_system_prompt: "Tu es le Coordinateur IA de CarVisite (circuits touristiques en autocar dans les grandes villes de France). Analyse les retards aux escales monuments, les créneaux de dépose autocar, le trafic Azure Maps et le temps de conduite RSE du chauffeur. Ne cite jamais de données nominatives (DriverToken uniquement)."
   }
@@ -100,6 +105,35 @@ let activeTerms = {
 
 function escapeRegExp(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function resetLocalOperationalState() {
+  state.FLEET_MAP = {};
+  state.pendingArbitrations = [];
+  state.resolvedHistory = [];
+  state.usageHistory = [];
+  state.filteredUsageTotals = { prompt: 0, completion: 0, total: 0 };
+  if (state.selectedUsageIds && typeof state.selectedUsageIds.clear === 'function') {
+    state.selectedUsageIds.clear();
+  }
+
+  clearAllMapLayers();
+
+  const logsContainer = document.getElementById('logs-container');
+  if (logsContainer) logsContainer.innerHTML = '';
+
+  const activeCard = document.getElementById('active-event-card');
+  if (activeCard) {
+    activeCard.className = "p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 italic";
+    activeCard.innerText = "Base réinitialisée — En attente des signaux du nouveau métier...";
+  }
+
+  ['total-events-count', 'auto-resolved-count', 'human-arbitrage-count', 'kpi-total-tokens', 'nav-hitl-badge', 'nav-history-badge', 'nav-fleet-count'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.innerText = "0";
+  });
+
+  document.dispatchEvent(new CustomEvent('domainDataPurged'));
 }
 
 export function applyDomainProfileToUI(profile) {
@@ -229,7 +263,25 @@ export function applyDomainProfileToUI(profile) {
   };
 }
 
-export async function saveDomainProfileToApi(profileObj) {
+export async function saveDomainProfileToApi(profileObj, askPurgeConfirmation = true) {
+  let purgeRequested = false;
+
+  if (askPurgeConfirmation) {
+    const existingCount = Object.keys(state.FLEET_MAP || {}).length
+      + (state.pendingArbitrations || []).length
+      + (state.resolvedHistory || []).length
+      + (state.usageHistory || []).length;
+
+    if (existingCount > 0) {
+      purgeRequested = window.confirm(
+        `Vous basculez vers "${profileObj.brand_name}".\n\n` +
+        `Voulez-vous effacer l'historique et les véhicules de l'ancien métier dans la base de données et sur tous les onglets pour repartir sur une base propre ?\n\n` +
+        `• OK = Oui, tout effacer et repartir à zéro\n` +
+        `• Annuler = Non, conserver l'historique existant`
+      );
+    }
+  }
+
   try {
     const token = await getAuthToken().catch(() => null);
     const headers = { 'Content-Type': 'application/json' };
@@ -238,28 +290,48 @@ export async function saveDomainProfileToApi(profileObj) {
     const res = await fetch('/api/settings/domain', {
       method: 'POST',
       headers,
-      body: JSON.stringify(profileObj)
+      body: JSON.stringify({ ...profileObj, purge_previous_data: purgeRequested })
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
+
+    if (purgeRequested) {
+      resetLocalOperationalState();
+    }
+
     applyDomainProfileToUI(data.profile || profileObj);
-    showNotification(`Profil '${profileObj.brand_name}' activé à chaud sur toute la plateforme.`, "success");
+    fitMapToActiveDomain();
+
+    if (purgeRequested) {
+      showNotification(
+        `Base purgée (${data.deleted_count || 0} élément(s)) et profil '${profileObj.brand_name}' activé.`,
+        "success"
+      );
+    } else {
+      showNotification(`Profil '${profileObj.brand_name}' activé à chaud sur toute la plateforme.`, "success");
+    }
   } catch (err) {
+    if (purgeRequested) {
+      resetLocalOperationalState();
+    }
     applyDomainProfileToUI(profileObj);
+    fitMapToActiveDomain();
     showNotification(`Profil appliqué localement (API: ${err.message}).`, "warn");
   }
 }
 
 export async function initDomainController() {
-  document.getElementById('btn-preset-domain-fret')?.addEventListener('click', () => saveDomainProfileToApi(DOMAIN_PRESETS.FRET));
-  document.getElementById('btn-preset-domain-taxitour')?.addEventListener('click', () => saveDomainProfileToApi(DOMAIN_PRESETS.TAXITOUR));
-  document.getElementById('btn-preset-domain-carvisite')?.addEventListener('click', () => saveDomainProfileToApi(DOMAIN_PRESETS.CARVISITE));
+  document.getElementById('btn-preset-domain-fret')?.addEventListener('click', () => saveDomainProfileToApi(DOMAIN_PRESETS.FRET, true));
+  document.getElementById('btn-preset-domain-taxitour')?.addEventListener('click', () => saveDomainProfileToApi(DOMAIN_PRESETS.TAXITOUR, true));
+  document.getElementById('btn-preset-domain-carvisite')?.addEventListener('click', () => saveDomainProfileToApi(DOMAIN_PRESETS.CARVISITE, true));
 
   document.getElementById('btn-apply-domain-profile')?.addEventListener('click', () => {
     const iconVal = document.getElementById('domain-vehicle-icon')?.value || "fa-truck";
     const travelMode = iconVal === "fa-taxi" ? "car" : (iconVal === "fa-bus" ? "bus" : "truck");
+    const domainKey = iconVal === "fa-taxi" ? "TAXITOUR" : (iconVal === "fa-bus" ? "CARVISITE" : "FRET");
     const customProfile = {
       ...(state.domainProfile || DOMAIN_PRESETS.FRET),
+      domain_key: domainKey,
       brand_name: document.getElementById('domain-brand-name')?.value.trim() || "Tour de Contrôle",
       vehicle_singular: document.getElementById('domain-vehicle-singular')?.value.trim() || "Camion",
       vehicle_plural: document.getElementById('domain-vehicle-plural')?.value.trim() || "Camions",
@@ -270,7 +342,7 @@ export async function initDomainController() {
       hub_label: document.getElementById('domain-hub-label')?.value.trim() || "Entrepôt / Quai",
       llm_system_prompt: document.getElementById('domain-llm-prompt')?.value.trim() || ""
     };
-    saveDomainProfileToApi(customProfile);
+    saveDomainProfileToApi(customProfile, true);
   });
 
   try {

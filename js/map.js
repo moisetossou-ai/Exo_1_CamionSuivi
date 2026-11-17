@@ -26,6 +26,44 @@ function getActiveCargoLabel() {
   return (state.domainProfile && state.domainProfile.cargo_label) || 'Fret';
 }
 
+export function clearAllMapLayers() {
+  if (state.maps.main) {
+    Object.values(state.markers || {}).forEach((m) => state.maps.main.removeLayer(m));
+  }
+  if (state.maps.fullscreen) {
+    Object.values(state.fsMarkers || {}).forEach((m) => state.maps.fullscreen.removeLayer(m));
+  }
+  if (state.maps.hitl) {
+    Object.values(state.hitlMarkers || {}).forEach((m) => state.maps.hitl.removeLayer(m));
+  }
+  state.markers = {};
+  state.fsMarkers = {};
+  state.hitlMarkers = {};
+  activeDashTruckId = null;
+  activeFullscreenTruckId = null;
+  activeHitlTruckId = null;
+}
+
+export function fitMapToActiveDomain() {
+  const domainKey = String((state.domainProfile && state.domainProfile.domain_key) || 'FRET').toUpperCase();
+  const activeVehicles = Object.values(state.FLEET_MAP || {}).filter(
+    (t) => t.status !== 'maintenance' && Number.isFinite(Number(t.lat)) && Number.isFinite(Number(t.lng))
+  );
+
+  if (state.maps.main) {
+    if (activeVehicles.length > 0) {
+      const bounds = L.latLngBounds(activeVehicles.map((t) => [Number(t.lat), Number(t.lng)]));
+      state.maps.main.fitBounds(bounds.pad(0.18), { maxZoom: domainKey === 'TAXITOUR' ? 12 : 11 });
+    } else if (domainKey === 'TAXITOUR') {
+      state.maps.main.flyTo([48.875, 2.35], 11, { duration: 1.0 });
+    } else if (domainKey === 'CARVISITE') {
+      state.maps.main.flyTo([46.6033, 2.80], 6, { duration: 1.0 });
+    } else {
+      state.maps.main.flyTo([46.6033, 2.20], 6, { duration: 1.0 });
+    }
+  }
+}
+
 export function setHighlightDashTruck(truckId) {
   const oldId = activeDashTruckId;
   activeDashTruckId = truckId;
@@ -120,8 +158,8 @@ export function changeMapStyle(styleKey) {
 }
 
 export function resetDashMapView() {
-  if (state.maps.main) state.maps.main.flyTo([46.6033, 2.20], 6, { duration: 1.2 });
   setHighlightDashTruck(null);
+  fitMapToActiveDomain();
 }
 
 export function resetFullscreenMapView() {
@@ -137,7 +175,9 @@ export function resetHitlMapView() {
 export function focusTruckOnMap(truckId) {
   const t = state.FLEET_MAP[truckId];
   if (t && state.maps.main) {
-    state.maps.main.flyTo([t.lat, t.lng], 9, { duration: 1.2 });
+    const domainKey = String((state.domainProfile && state.domainProfile.domain_key) || 'FRET').toUpperCase();
+    const targetZoom = domainKey === 'CARVISITE' ? 13 : (domainKey === 'TAXITOUR' ? 12 : 9);
+    state.maps.main.flyTo([t.lat, t.lng], targetZoom, { duration: 1.2 });
     setHighlightDashTruck(truckId);
     document.dispatchEvent(new CustomEvent('truckFocused', { detail: t }));
   }
@@ -147,9 +187,11 @@ export function focusTruckOnHitlMap(truckId) {
   if (!state.maps.hitl) initHitlMap();
   const t = state.pendingArbitrations.find(p => (p.truck_id || p.id) === truckId) || state.FLEET_MAP[truckId];
   if (t && state.maps.hitl) {
-    const lat = Number(t.lat || t.latitude || (state.FLEET_MAP[truckId] && state.FLEET_MAP[truckId].lat) || 46.6);
-    const lng = Number(t.lng || t.longitude || (state.FLEET_MAP[truckId] && state.FLEET_MAP[truckId].lng) || 2.2);
-    state.maps.hitl.flyTo([lat, lng], 10, { duration: 1.2 });
+    const lat = Number(t.lat || t.latitude || (state.FLEET_MAP[truckId] && state.FLEET_MAP[truckId].lat) || 48.8584);
+    const lng = Number(t.lng || t.longitude || (state.FLEET_MAP[truckId] && state.FLEET_MAP[truckId].lng) || 2.2945);
+    const domainKey = String((state.domainProfile && state.domainProfile.domain_key) || 'FRET').toUpperCase();
+    const targetZoom = domainKey === 'CARVISITE' ? 13 : (domainKey === 'TAXITOUR' ? 12 : 10);
+    state.maps.hitl.flyTo([lat, lng], targetZoom, { duration: 1.2 });
     setHighlightHitlTruck(truckId);
     showHitlTruckCard(t);
   }
@@ -157,8 +199,8 @@ export function focusTruckOnHitlMap(truckId) {
 
 export function updateTruckMarker(t) {
   if (!state.maps.main) return;
-  const lat = !isNaN(Number(t.lat)) && Number(t.lat) !== 0 ? Number(t.lat) : 46.6033 + (Math.random() - 0.5) * 3;
-  const lng = !isNaN(Number(t.lng)) && Number(t.lng) !== 0 ? Number(t.lng) : 2.20 + (Math.random() - 0.5) * 3;
+  const lat = !isNaN(Number(t.lat)) && Number(t.lat) !== 0 ? Number(t.lat) : 48.8584;
+  const lng = !isNaN(Number(t.lng)) && Number(t.lng) !== 0 ? Number(t.lng) : 2.2945;
   t.lat = lat; t.lng = lng;
 
   const isCritical = t.status === "critical";
@@ -195,8 +237,8 @@ export function updateTruckMarker(t) {
 
 export function updateFullscreenTruckMarker(t) {
   if (!state.maps.fullscreen) return;
-  const lat = !isNaN(Number(t.lat)) && Number(t.lat) !== 0 ? Number(t.lat) : 46.6033;
-  const lng = !isNaN(Number(t.lng)) && Number(t.lng) !== 0 ? Number(t.lng) : 2.20;
+  const lat = !isNaN(Number(t.lat)) && Number(t.lat) !== 0 ? Number(t.lat) : 48.8584;
+  const lng = !isNaN(Number(t.lng)) && Number(t.lng) !== 0 ? Number(t.lng) : 2.2945;
   
   const isCritical = t.status === "critical";
   let color = t.priority === 3 ? "#4338ca" : (t.priority === 2 ? "#d97706" : "#059669");
@@ -239,8 +281,8 @@ export function updateHitlTruckMarker(t) {
   if (!state.maps.hitl) return;
   const truckId = t.truck_id || t.id;
   const fleetRef = state.FLEET_MAP[truckId] || {};
-  const lat = Number(t.lat || t.latitude || fleetRef.lat || 46.6033);
-  const lng = Number(t.lng || t.longitude || fleetRef.lng || 2.20);
+  const lat = Number(t.lat || t.latitude || fleetRef.lat || 48.8584);
+  const lng = Number(t.lng || t.longitude || fleetRef.lng || 2.2945);
   const color = "#e11d48"; 
 
   const vehicleIcon = getActiveVehicleIcon();

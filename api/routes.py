@@ -143,6 +143,7 @@ class DomainProfileRequest(BaseModel):
     depots: list[dict[str, Any]] = Field(default_factory=list)
     sla_matrix: dict[str, Any] = Field(default_factory=dict)
     llm_system_prompt: str = ""
+    purge_previous_data: bool = False
 
 
 def _require_admin_user(
@@ -155,7 +156,7 @@ def _require_admin_user(
     if not any(r in {"Admin.All", "Fleet.Admin.All"} for r in roles):
         raise HTTPException(
             status_code=403,
-            detail="Privilèges Administrateur (Admin.All) requis pour modifier la configuration.",
+            detail="Privilèges Administrateur (Admin.All) requis pour modifier ces paramètres.",
         )
     return user
 
@@ -199,7 +200,7 @@ def _upsert_system_heartbeat_sync(patch: dict[str, Any]) -> dict[str, Any]:
 
 
 def _read_domain_profile_sync() -> dict[str, Any]:
-    """Lit le profil métier actif (FRET, TAXITOUR, CARVISITE) depuis Cosmos DB."""
+    """Lit DOMAIN_PROFILE depuis Cosmos DB (ou retourne le profil Fret par défaut)."""
     container = _get_cosmos_container()
     if container is not None:
         try:
@@ -222,11 +223,39 @@ def _read_domain_profile_sync() -> dict[str, Any]:
         "cargo_label": "Fret",
         "hub_label": "Entrepôt / Quai",
         "driver_label": "Conducteur",
-        "llm_system_prompt": (
-            "Tu es le Superviseur IA d'une Tour de Contrôle Fret. "
-            "Analyse le retard, le trafic Azure Maps, la conformité RSE et les pénalités SLA."
-        ),
     }
+
+
+def _purge_operational_cosmos_data_sync() -> int:
+    """
+    Supprime les données opérationnelles de l'ancien métier dans Cosmos DB
+    (véhicules, dossiers HITL, historiques SLA/tokens, caches itinéraires),
+    tout en préservant SYSTEM_HEARTBEAT, SYSTEM_AI_CONFIG, DOMAIN_PROFILE et RBAC_*.
+    """
+    container = _get_cosmos_container()
+    if container is None:
+        return 0
+
+    query = (
+        "SELECT c.id FROM c WHERE "
+        "NOT STARTSWITH(c.id, 'SYSTEM') "
+        "AND NOT STARTSWITH(c.id, 'RBAC') "
+        "AND c.id != 'DOMAIN_PROFILE'"
+    )
+    items = list(
+        container.query_items(query=query, enable_cross_partition_query=True)
+    )
+    deleted_count = 0
+    for item in items:
+        doc_id = item.get("id")
+        if not doc_id:
+            continue
+        try:
+            container.delete_item(item=doc_id, partition_key=doc_id)
+            deleted_count += 1
+        except Exception as err:  # noqa: BLE001
+            logger.debug(f"Suppression Cosmos ignorée pour {doc_id} : {err}")
+    return deleted_count
 
 
 # -----------------------------------------------------------------------------
@@ -277,8 +306,8 @@ manager = ConnectionManager()
 # -----------------------------------------------------------------------------
 # Helpers de relance du pipeline Cloud (Event Hubs + Azure Container Apps)
 # -----------------------------------------------------------------------------
-def _emit_bootstrap_telemetry_burst() -> int:
-    """Injecte une salve initiale (1 trame nominale + 1 alerte P3) dans Event Hubs."""
+def _emit_bootstrap_telemetry_burst(domain_key: str | None = None) -> int:
+    """Injecte une salve initiale adaptée au domaine actif (FRET, TAXITOUR ou CARVISITE)."""
     conn_str = os.getenv("FABRIC_EVENTSTREAM_CONNECTION_STRING") or os.getenv(
         "FABRIC_CONSUMER_CONNECTION_STRING"
     )
@@ -288,49 +317,156 @@ def _emit_bootstrap_telemetry_burst() -> int:
     if not conn_str or not hub_name:
         return 0
 
-    domain = _read_domain_profile_sync()
-    prefix = str(domain.get("vehicle_prefix") or "TRUCK").upper()
+    if not domain_key:
+        profile = _read_domain_profile_sync()
+        domain_key = str(profile.get("domain_key") or "FRET").upper()
+
     now_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
-    samples = [
-        {
-            "TruckId": f"{prefix}-02",
-            "DriverToken": "DRV-902",
-            "CurrentAxis": "A7 - Lyon-Marseille",
-            "WarehouseId": "WH-MRS",
-            "Priority": 1,
-            "CargoType": "Marchandise Générale (Palette)",
-            "Latitude": 44.93,
-            "Longitude": 4.89,
-            "ProgressPct": 42.0,
-            "DelayMinutes": 0,
-            "IncidentReason": "RAS",
-            "DriverVoiceTranscript": "Trafic fluide sur l'axe A7, vitesse nominale.",
-            "WarehouseTextNote": "Quai disponible à l'heure prévue.",
-            "InitialEta": "18:00",
-            "DelayedEta": "18:00",
-            "Timestamp": now_str,
-        },
-        {
-            "TruckId": f"{prefix}-01",
-            "DriverToken": "DRV-901",
-            "CurrentAxis": "A1 - Paris-Lille",
-            "WarehouseId": "WH-LIL",
-            "Priority": 3,
-            "CargoType": "Vaccins & Produits Frais (Frigo)",
-            "Latitude": 49.42,
-            "Longitude": 2.81,
-            "ProgressPct": 38.5,
-            "DelayMinutes": 65,
-            "IncidentReason": "Alerte température groupe frigorifique (+7°C)",
-            "DriverVoiceTranscript": (
-                "Voyant alarme frigo orange sur l'A1, température remontée à +7 degrés sur lot vaccins."
-            ),
-            "WarehouseTextNote": "Priorité absolue : déchargement d'urgence requis dès l'arrivée.",
-            "InitialEta": "18:00",
-            "DelayedEta": "19:05",
-            "Timestamp": now_str,
-        },
-    ]
+
+    if domain_key == "TAXITOUR":
+        samples = [
+            {
+                "TruckId": "TAXI-01",
+                "DriverToken": "DRV-901",
+                "CurrentAxis": "A1 - Paris Opéra -> Roissy-CDG T2E",
+                "WarehouseId": "HUB_CDG",
+                "Priority": 3,
+                "CargoType": "Transfert VIP Aéroport",
+                "DomainKey": "TAXITOUR",
+                "Latitude": 48.9245,
+                "Longitude": 2.3880,
+                "ProgressPct": 42.0,
+                "DelayMinutes": 0,
+                "IncidentReason": "RAS",
+                "DriverVoiceTranscript": "Progression fluide en voie réservée taxi vers le Terminal 2E.",
+                "WarehouseTextNote": "Accueil pancarte VIP confirmé porte 10.",
+                "InitialEta": "18:00",
+                "DelayedEta": "18:00",
+                "Timestamp": now_str,
+            },
+            {
+                "TruckId": "TAXI-02",
+                "DriverToken": "DRV-902",
+                "CurrentAxis": "Boulevard Diderot -> Gare de Lyon",
+                "WarehouseId": "GARE_LYON",
+                "Priority": 2,
+                "CargoType": "Navette Gare TGV",
+                "DomainKey": "TAXITOUR",
+                "Latitude": 48.8532,
+                "Longitude": 2.3690,
+                "ProgressPct": 55.0,
+                "DelayMinutes": 0,
+                "IncidentReason": "RAS",
+                "DriverVoiceTranscript": "Approche nominale par le boulevard Diderot.",
+                "WarehouseTextNote": "Dépose-minute Hall 1 disponible.",
+                "InitialEta": "18:00",
+                "DelayedEta": "18:00",
+                "Timestamp": now_str,
+            },
+        ]
+    elif domain_key == "CARVISITE":
+        samples = [
+            {
+                "TruckId": "BUS-01",
+                "DriverToken": "DRV-901",
+                "CurrentAxis": "Paris Rive Droite (Opéra -> Louvre -> Concorde -> Tour Eiffel)",
+                "WarehouseId": "ESCALE_EIFFEL",
+                "Priority": 3,
+                "CargoType": "Paris Grand Tour (Eiffel - Louvre - Montmartre)",
+                "DomainKey": "CARVISITE",
+                "Latitude": 48.8656,
+                "Longitude": 2.3212,
+                "ProgressPct": 48.0,
+                "DelayMinutes": 0,
+                "IncidentReason": "RAS",
+                "DriverVoiceTranscript": "Passage Place de la Concorde vers les Champs-Élysées et le Trocadéro.",
+                "WarehouseTextNote": "Créneau dépose autocar Quai Branly confirmé.",
+                "InitialEta": "18:00",
+                "DelayedEta": "18:00",
+                "Timestamp": now_str,
+            },
+            {
+                "TruckId": "BUS-03",
+                "DriverToken": "DRV-903",
+                "CurrentAxis": "Lyon Presqu'île (Bellecour -> Hôtel de Ville -> Confluences)",
+                "WarehouseId": "ESCALE_LYON",
+                "Priority": 2,
+                "CargoType": "Lyon Patrimoine (Bellecour - Fourvière - Confluence)",
+                "DomainKey": "CARVISITE",
+                "Latitude": 45.7578,
+                "Longitude": 4.8320,
+                "ProgressPct": 35.0,
+                "DelayMinutes": 0,
+                "IncidentReason": "RAS",
+                "DriverVoiceTranscript": "Départ Place Bellecour, groupe complet à bord.",
+                "WarehouseTextNote": "Aire autocar Musée des Confluences réservée.",
+                "InitialEta": "18:00",
+                "DelayedEta": "18:00",
+                "Timestamp": now_str,
+            },
+            {
+                "TruckId": "BUS-04",
+                "DriverToken": "DRV-904",
+                "CurrentAxis": "Marseille Littoral (Vieux-Port -> Corniche -> Mucem)",
+                "WarehouseId": "ESCALE_MARSEILLE",
+                "Priority": 2,
+                "CargoType": "Marseille Littoral (Vieux-Port - Notre-Dame - Mucem)",
+                "DomainKey": "CARVISITE",
+                "Latitude": 43.2951,
+                "Longitude": 5.3744,
+                "ProgressPct": 40.0,
+                "DelayMinutes": 0,
+                "IncidentReason": "RAS",
+                "DriverVoiceTranscript": "Circuit panoramique Corniche Kennedy fluide.",
+                "WarehouseTextNote": "Escale J4 Mucem prête.",
+                "InitialEta": "18:00",
+                "DelayedEta": "18:00",
+                "Timestamp": now_str,
+            },
+        ]
+    else:
+        samples = [
+            {
+                "TruckId": "TRUCK-02",
+                "DriverToken": "DRV-902",
+                "CurrentAxis": "A7 - Lyon-Marseille",
+                "WarehouseId": "WH-MRS",
+                "Priority": 1,
+                "CargoType": "Marchandise Générale (Palette)",
+                "DomainKey": "FRET",
+                "Latitude": 44.93,
+                "Longitude": 4.89,
+                "ProgressPct": 42.0,
+                "DelayMinutes": 0,
+                "IncidentReason": "RAS",
+                "DriverVoiceTranscript": "Trafic fluide sur l'axe A7, vitesse nominale.",
+                "WarehouseTextNote": "Quai disponible à l'heure prévue.",
+                "InitialEta": "18:00",
+                "DelayedEta": "18:00",
+                "Timestamp": now_str,
+            },
+            {
+                "TruckId": "TRUCK-01",
+                "DriverToken": "DRV-901",
+                "CurrentAxis": "A1 - Paris-Lille",
+                "WarehouseId": "WH-LIL",
+                "Priority": 3,
+                "CargoType": "Vaccins & Produits Frais (Frigo)",
+                "DomainKey": "FRET",
+                "Latitude": 49.42,
+                "Longitude": 2.81,
+                "ProgressPct": 38.5,
+                "DelayMinutes": 65,
+                "IncidentReason": "Alerte température groupe frigorifique (+7°C)",
+                "DriverVoiceTranscript": (
+                    "Voyant alarme frigo orange sur l'A1, température remontée à +7 degrés sur lot vaccins."
+                ),
+                "WarehouseTextNote": "Priorité absolue : déchargement d'urgence requis dès l'arrivée.",
+                "InitialEta": "18:00",
+                "DelayedEta": "19:05",
+                "Timestamp": now_str,
+            },
+        ]
 
     producer = EventHubProducerClient.from_connection_string(
         conn_str=conn_str, eventhub_name=hub_name
@@ -408,25 +544,67 @@ async def update_domain_profile(
     user: dict[str, Any] = Depends(_require_admin_user),  # noqa: B008
 ):
     payload = req.model_dump()
+    purge_requested = bool(payload.pop("purge_previous_data", False))
+    domain_key = str(payload.get("domain_key") or "FRET").upper().strip()
+    payload["domain_key"] = domain_key
     payload["id"] = "DOMAIN_PROFILE"
     payload["truck_id"] = "DOMAIN_PROFILE"
     payload["updated_at"] = datetime.now(UTC).isoformat()
-    payload["updated_by"] = (
-        user.get("preferred_username")
-        or user.get("email")
-        or user.get("name")
-        or "admin"
-    )
+
+    deleted_count = 0
+    if purge_requested:
+        deleted_count = await asyncio.to_thread(_purge_operational_cosmos_data_sync)
 
     container = _get_cosmos_container()
     if container is not None:
         await asyncio.to_thread(container.upsert_item, payload)
 
-    await manager.broadcast({"type": "DOMAIN_PROFILE_UPDATED", "profile": payload})
-    logger.info(
-        f"✅ Profil métier basculé à chaud : {payload['brand_name']} ({payload['vehicle_prefix']})"
+    burst_count = 0
+    if purge_requested:
+        try:
+            burst_count = await asyncio.to_thread(
+                _emit_bootstrap_telemetry_burst, domain_key
+            )
+        except Exception as err:  # noqa: BLE001
+            logger.warning(f"Bootstrap télémétrique post-purge ignoré : {err}")
+
+    await manager.broadcast(
+        {
+            "type": "DOMAIN_PROFILE_UPDATED",
+            "profile": payload,
+            "purged": purge_requested,
+            "deleted_count": deleted_count,
+        }
     )
-    return JSONResponse({"status": "updated", "profile": payload})
+    return JSONResponse(
+        {
+            "status": "updated",
+            "profile": payload,
+            "purged": purge_requested,
+            "deleted_count": deleted_count,
+            "bootstrap_emitted": burst_count,
+        }
+    )
+
+
+@router.post("/api/settings/domain/purge")
+async def purge_domain_operational_data(
+    user: dict[str, Any] = Depends(_require_admin_user),  # noqa: B008
+):
+    deleted_count = await asyncio.to_thread(_purge_operational_cosmos_data_sync)
+    burst_count = 0
+    try:
+        burst_count = await asyncio.to_thread(_emit_bootstrap_telemetry_burst)
+    except Exception as err:  # noqa: BLE001
+        logger.warning(f"Bootstrap télémétrique post-purge ignoré : {err}")
+
+    return JSONResponse(
+        {
+            "status": "purged",
+            "deleted_count": deleted_count,
+            "bootstrap_emitted": burst_count,
+        }
+    )
 
 
 @router.get("/api/state")
@@ -451,7 +629,6 @@ async def get_persisted_state():
                 "(c.requires_human = true OR c.requires_hitl = true) "
                 "AND NOT STARTSWITH(c.id, 'HIST-') "
                 "AND NOT STARTSWITH(c.id, 'ROUTE-CACHE_') "
-                "AND c.id != 'DOMAIN_PROFILE' "
                 "AND (NOT IS_DEFINED(c.type) OR (NOT STARTSWITH(c.type, 'HISTORY') AND c.type != 'ROUTE_CACHE'))"
             )
             items = await asyncio.to_thread(
@@ -499,10 +676,6 @@ async def update_and_validate_llm_model(
     req: ModelUpdateRequest,
     user: dict[str, Any] = Depends(_require_admin_user),  # noqa: B008
 ):
-    """
-    Exécute le sas de validation Canary sur Microsoft Foundry / APIM avant
-    d'enregistrer le modèle dans SYSTEM_HEARTBEAT (Cosmos DB).
-    """
     check = await validate_llm_deployment(req.model_name)
     if not check.get("valid"):
         raise HTTPException(
@@ -599,9 +772,7 @@ async def get_usage_history_endpoint():
 
             for doc in raw_items:
                 t_id = str(doc.get("truck_id") or doc.get("id") or "")
-                if not t_id or t_id.startswith(
-                    ("SYSTEM", "RBAC", "ROUTE-CACHE_", "DOMAIN_PROFILE")
-                ):
+                if not t_id or t_id.startswith(("SYSTEM", "RBAC", "ROUTE-CACHE_", "DOMAIN")):
                     continue
 
                 iso_ts = str(
@@ -639,8 +810,7 @@ async def get_usage_history_endpoint():
                     }
                 )
 
-            if consolidated:
-                return JSONResponse(consolidated)
+            return JSONResponse(consolidated)
         except Exception as err:  # noqa: BLE001
             logger.warning(f"Repli Cosmos state_store sur /api/usage/history : {err}")
 
@@ -724,7 +894,7 @@ async def resolve_hitl_endpoint(req: HitlResolutionRequest):
         or dossier.get("cargo_type")
         or existing_truck.get("cargo_type")
         or existing_truck.get("cargo")
-        or "Mission standard"
+        or "Fret standard"
     )
     incident_reason = (
         req.incident_reason
@@ -902,7 +1072,6 @@ async def restart_full_pipeline():
     actions_report: list[str] = []
     now_iso = datetime.now(UTC).isoformat()
 
-    # 1. Réactivation de la gouvernance IA dans Cosmos DB
     container = _get_cosmos_container()
     if container is not None:
         try:
@@ -920,7 +1089,6 @@ async def restart_full_pipeline():
         except Exception as exc:  # noqa: BLE001
             actions_report.append(f"Config Cosmos DB : {exc}")
 
-    # 2. Redémarrage des workers Azure Container Apps via ARM
     sub_id = os.getenv("AZURE_SUBSCRIPTION_ID")
     rg_name = os.getenv("AZURE_RESOURCE_GROUP", "rg-tourcontrole-prod")
 
@@ -944,7 +1112,6 @@ async def restart_full_pipeline():
             "AZURE_SUBSCRIPTION_ID non défini : redémarrage des révisions ARM ignoré."
         )
 
-    # 3. Injection immédiate d'une salve télémétrique dans Event Hubs
     try:
         sent_count = await asyncio.to_thread(_emit_bootstrap_telemetry_burst)
         if sent_count > 0:
@@ -1083,7 +1250,6 @@ async def simulate_custom_truck_endpoint(
     if requires_hitl_bool:
         await asyncio.to_thread(save_hitl_dossier, event_id, req.truck_id, payload)
 
-    # Persistance directe dans Cosmos DB pour affichage immédiat dans "Arbitrages & Suivi" et sur la carte
     container = _get_cosmos_container()
     if container is not None:
         try:

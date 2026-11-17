@@ -25,63 +25,120 @@ COSMOS_KEY = os.getenv("COSMOS_KEY")
 COSMOS_DATABASE = os.getenv("COSMOS_DATABASE", "TourDeControleDB")
 COSMOS_CONTAINER = os.getenv("COSMOS_CONTAINER", "production_state")
 
-# Paramètres FinOps & cadence réaliste pour 30 véhicules (surchargeables via variables d'environnement)
 SIMULATOR_INTERVAL_SECONDS = max(5, int(os.getenv("SIMULATOR_INTERVAL_SECONDS", "30")))
 INCIDENT_RATE = min(1.0, max(0.0, float(os.getenv("INCIDENT_RATE", "0.04"))))
 
 # =============================================================================
-# 1. CORRIDORS & ITINÉRAIRES PAR DOMAINE MÉTIER
+# 1. CIRCUITS MULTI-ÉTAPES RÉELS PAR DOMAINE MÉTIER
+#    Chaque trajet est une polyligne de points GPS réels (rues, avenues, monuments)
 # =============================================================================
-CORRIDOR_COORDS_BY_DOMAIN: dict[str, dict[str, dict[str, tuple[float, float]]]] = {
+ROUTES_BY_DOMAIN: dict[str, dict[str, list[tuple[float, float]]]] = {
     "FRET": {
-        "A1 - Paris-Lille": {"start": (48.900, 2.350), "end": (50.630, 3.060)},
-        "A7 - Lyon-Marseille": {"start": (45.720, 4.830), "end": (43.320, 5.370)},
-        "A10 - Tours-Bordeaux": {"start": (47.390, 0.690), "end": (44.840, -0.580)},
-        "A25 - Dunkerque-Lille": {"start": (51.030, 2.370), "end": (50.630, 3.060)},
-        "A4 - Paris-Strasbourg": {"start": (48.880, 2.450), "end": (48.580, 7.740)},
-        "A6 - Paris-Lyon": {"start": (48.750, 2.360), "end": (45.780, 4.800)},
-        "A13 - Paris-Rouen": {"start": (48.890, 2.220), "end": (49.440, 1.090)},
-        "A71 - Orléans-Clermont": {"start": (47.900, 1.900), "end": (45.780, 3.080)},
-        "A62 - Bordeaux-Toulouse": {"start": (44.840, -0.580), "end": (43.600, 1.440)},
-        "A31 - Metz-Nancy": {"start": (49.120, 6.170), "end": (48.690, 6.180)},
-        "A11 - Paris-Nantes": {"start": (48.400, 1.500), "end": (47.220, -1.550)},
-        "A9 - Montpellier-Perpignan": {"start": (43.610, 3.870), "end": (42.690, 2.890)},
-        "A8 - Aix-Nice": {"start": (43.530, 5.450), "end": (43.700, 7.260)},
-        "A20 - Vierzon-Limoges": {"start": (47.220, 2.070), "end": (45.830, 1.260)},
-        "A28 - Rouen-Le Mans": {"start": (49.440, 1.090), "end": (48.000, 0.200)},
-        "A36 - Beaune-Mulhouse": {"start": (47.020, 4.840), "end": (47.750, 7.340)},
-        "A89 - Lyon-Bordeaux": {"start": (45.750, 4.850), "end": (44.840, -0.580)},
-        "A84 - Caen-Rennes": {"start": (49.180, -0.370), "end": (48.110, -1.680)},
-        "A43 - Lyon-Chambéry": {"start": (45.750, 4.850), "end": (45.570, 5.920)},
-        "A64 - Bayonne-Pau": {"start": (43.490, -1.470), "end": (43.300, -0.370)},
-        "A1 - Senlis-Arras": {"start": (49.200, 2.580), "end": (50.290, 2.780)},
-        "A6 - Chalon-Mâcon": {"start": (46.780, 4.850), "end": (46.300, 4.830)},
-        "A10 - Blois-Poitiers": {"start": (47.590, 1.330), "end": (46.580, 0.340)},
-        "A7 - Valence-Avignon": {"start": (44.930, 4.890), "end": (43.950, 4.810)},
-        "A26 - Reims-Calais": {"start": (49.250, 4.030), "end": (50.950, 1.860)},
-        "A4 - Reims-Metz": {"start": (49.250, 4.030), "end": (49.120, 6.170)},
-        "A29 - Amiens-Le Havre": {"start": (49.890, 2.300), "end": (49.490, 0.110)},
-        "A75 - Clermont-Béziers": {"start": (45.780, 3.080), "end": (43.340, 3.220)},
-        "A61 - Toulouse-Narbonne": {"start": (43.600, 1.440), "end": (43.180, 3.000)},
-        "A81 - Le Mans-Laval": {"start": (48.000, 0.200), "end": (48.070, -0.770)},
+        "A1 - Paris-Lille": [(48.9000, 2.3500), (49.4170, 2.8260), (50.2910, 2.7775), (50.6292, 3.0573)],
+        "A7 - Lyon-Marseille": [(45.7200, 4.8300), (44.9334, 4.8924), (43.9493, 4.8055), (43.2965, 5.3698)],
+        "A10 - Tours-Bordeaux": [(47.3900, 0.6900), (46.5802, 0.3404), (45.6484, 0.1562), (44.8378, -0.5792)],
+        "A25 - Dunkerque-Lille": [(51.0300, 2.3700), (50.7420, 2.5360), (50.6292, 3.0573)],
+        "A4 - Paris-Strasbourg": [(48.8800, 2.4500), (49.2583, 4.0317), (49.1193, 6.1757), (48.5734, 7.7521)],
+        "A6 - Paris-Lyon": [(48.7500, 2.3600), (47.7982, 3.5738), (46.7806, 4.8539), (45.7640, 4.8357)],
+        "A13 - Paris-Rouen": [(48.8900, 2.2200), (48.9930, 1.7140), (49.4432, 1.0999)],
+        "A71 - Orléans-Clermont": [(47.9000, 1.9000), (47.0810, 2.3988), (45.7772, 3.0870)],
+        "A62 - Bordeaux-Toulouse": [(44.8400, -0.5800), (44.2031, 0.6164), (43.6047, 1.4442)],
+        "A31 - Metz-Nancy": [(49.1200, 6.1700), (48.9040, 6.0540), (48.6921, 6.1844)],
+        "A11 - Paris-Nantes": [(48.4000, 1.5000), (48.0061, 0.1996), (47.4784, -0.5632), (47.2184, -1.5536)],
+        "A9 - Montpellier-Perpignan": [(43.6100, 3.8700), (43.3442, 3.2158), (43.1839, 3.0031), (42.6887, 2.8948)],
+        "A8 - Aix-Nice": [(43.5300, 5.4500), (43.4670, 6.4670), (43.5528, 7.0174), (43.7102, 7.2620)],
+        "A20 - Vierzon-Limoges": [(47.2200, 2.0700), (46.8103, 1.6911), (45.8336, 1.2611)],
+        "A28 - Rouen-Le Mans": [(49.4400, 1.0900), (48.4329, 0.0913), (48.0061, 0.1996)],
+        "A36 - Beaune-Mulhouse": [(47.0200, 4.8400), (47.2378, 6.0241), (47.7508, 7.3359)],
+        "A89 - Lyon-Bordeaux": [(45.7500, 4.8500), (45.7772, 3.0870), (45.1840, 0.7210), (44.8378, -0.5792)],
+        "A84 - Caen-Rennes": [(49.1800, -0.3700), (48.8380, -1.2010), (48.1173, -1.6778)],
+        "A43 - Lyon-Chambéry": [(45.7500, 4.8500), (45.5880, 5.2740), (45.5646, 5.9178)],
+        "A64 - Bayonne-Pau": [(43.4900, -1.4700), (43.4830, -0.7740), (43.2951, -0.3708)],
     },
     "TAXITOUR": {
-        "A1 - Paris Opera -> Roissy-CDG T2E": {"start": (48.871, 2.332), "end": (49.009, 2.548)},
-        "A6b - Châtelet -> Aéroport Orly Ouest": {"start": (48.858, 2.347), "end": (48.726, 2.365)},
-        "Boulevard Diderot -> Gare de Lyon": {"start": (48.867, 2.363), "end": (48.844, 2.374)},
-        "Avenue Charles de Gaulle -> La Défense": {"start": (48.878, 2.283), "end": (48.892, 2.238)},
-        "A86 - Roissy-CDG -> La Défense": {"start": (49.009, 2.548), "end": (48.892, 2.238)},
-        "Périphérique Sud -> Gare Montparnasse": {"start": (48.822, 2.338), "end": (48.841, 2.321)},
-        "A13 - Porte Maillot -> Versailles": {"start": (48.878, 2.282), "end": (48.804, 2.120)},
-        "Rue de Rivoli -> Gare du Nord": {"start": (48.860, 2.341), "end": (48.880, 2.355)},
+        "Paris Opéra -> Roissy-CDG T2E (via A1)": [
+            (48.8719, 2.3316),  # Opéra Garnier
+            (48.8842, 2.3553),  # Gare du Nord
+            (48.9012, 2.3595),  # Porte de la Chapelle
+            (48.9362, 2.3574),  # Saint-Denis Stade de France
+            (48.9810, 2.4950),  # Parc des Expositions Villepinte
+            (49.0097, 2.5479),  # Aéroport Paris-CDG Terminal 2E
+        ],
+        "Châtelet -> Aéroport Paris-Orly (via A6b)": [
+            (48.8584, 2.3470),  # Châtelet
+            (48.8339, 2.3557),  # Place d'Italie
+            (48.8180, 2.3570),  # Porte d'Italie
+            (48.7760, 2.3590),  # Chevilly-Larue / A6b
+            (48.7262, 2.3652),  # Aéroport Paris-Orly Ouest
+        ],
+        "République -> Gare de Lyon (via Bd Beaumarchais / Bastille)": [
+            (48.8676, 2.3638),  # Place de la République
+            (48.8530, 2.3692),  # Place de la Bastille
+            (48.8475, 2.3718),  # Rue de Lyon
+            (48.8443, 2.3744),  # Gare de Lyon
+        ],
+        "Étoile / Champs-Élysées -> La Défense (Axe Historique)": [
+            (48.8738, 2.2950),  # Arc de Triomphe
+            (48.8780, 2.2825),  # Porte Maillot
+            (48.8845, 2.2620),  # Avenue Charles de Gaulle (Neuilly)
+            (48.8918, 2.2384),  # La Défense - Grande Arche
+        ],
+        "Roissy-CDG -> La Défense (via A86 Nord)": [
+            (49.0097, 2.5479),  # Roissy-CDG
+            (48.9480, 2.4160),  # Le Bourget
+            (48.9360, 2.3280),  # Gennevilliers A86
+            (48.8918, 2.2384),  # La Défense
+        ],
+        "Porte Maillot -> Château de Versailles (via A13)": [
+            (48.8780, 2.2825),  # Porte Maillot
+            (48.8520, 2.2320),  # Pont de Saint-Cloud
+            (48.8280, 2.1720),  # Vaucresson A13
+            (48.8049, 2.1204),  # Château de Versailles
+        ],
     },
     "CARVISITE": {
-        "Paris Circuit Royal (Louvre -> Tour Eiffel)": {"start": (48.861, 2.338), "end": (48.858, 2.295)},
-        "Paris Rive Droite (Opéra -> Montmartre)": {"start": (48.872, 2.332), "end": (48.886, 2.343)},
-        "Lyon Presqu'île (Bellecour -> Fourvière)": {"start": (45.758, 4.832), "end": (45.762, 4.822)},
-        "Marseille Littoral (Vieux-Port -> Mucem)": {"start": (43.295, 5.374), "end": (43.297, 5.361)},
-        "Bordeaux Patrimoine (Quinconces -> Bourse)": {"start": (44.845, -0.574), "end": (44.841, -0.570)},
-        "Nice Baie des Anges (Promenade -> Port)": {"start": (43.695, 7.265), "end": (43.696, 7.285)},
+        "Paris Circuit Royal (Opéra -> Louvre -> Concorde -> Champs-Élysées -> Tour Eiffel)": [
+            (48.8719, 2.3316),  # 1. Opéra Garnier
+            (48.8675, 2.3294),  # 2. Place Vendôme
+            (48.8606, 2.3376),  # 3. Musée du Louvre
+            (48.8656, 2.3212),  # 4. Place de la Concorde
+            (48.8698, 2.3075),  # 5. Avenue des Champs-Élysées
+            (48.8738, 2.2950),  # 6. Arc de Triomphe
+            (48.8629, 2.2876),  # 7. Place du Trocadéro
+            (48.8584, 2.2945),  # 8. Tour Eiffel / Quai Branly
+        ],
+        "Paris Rive Gauche & Montmartre (Notre-Dame -> Hôtel de Ville -> Pigalle -> Sacré-Cœur)": [
+            (48.8530, 2.3499),  # 1. Cathédrale Notre-Dame de Paris
+            (48.8566, 2.3522),  # 2. Hôtel de Ville
+            (48.8676, 2.3638),  # 3. Place de la République
+            (48.8822, 2.3372),  # 4. Boulevard de Clichy / Pigalle
+            (48.8867, 2.3431),  # 5. Basilique du Sacré-Cœur (Montmartre)
+        ],
+        "Lyon Patrimoine (Bellecour -> Opéra -> Parc Tête d'Or -> Confluences)": [
+            (45.7578, 4.8320),  # 1. Place Bellecour
+            (45.7676, 4.8357),  # 2. Hôtel de Ville / Opéra de Lyon
+            (45.7772, 4.8552),  # 3. Parc de la Tête d'Or
+            (45.7536, 4.8270),  # 4. Quais du Rhône / Perrache
+            (45.7329, 4.8183),  # 5. Musée des Confluences
+        ],
+        "Marseille Littoral (Vieux-Port -> Corniche Kennedy -> Notre-Dame -> Mucem)": [
+            (43.2951, 5.3744),  # 1. Vieux-Port (Quai des Belges)
+            (43.2845, 5.3560),  # 2. Corniche Président John Fitzgerald Kennedy
+            (43.2840, 5.3712),  # 3. Basilique Notre-Dame de la Garde
+            (43.2967, 5.3610),  # 4. Mucem / Esplanade du J4
+        ],
+        "Bordeaux Grand Tour (Quinconces -> Miroir d'Eau -> Pont de Pierre -> Cité du Vin)": [
+            (44.8453, -0.5736),  # 1. Place des Quinconces
+            (44.8412, -0.5698),  # 2. Place de la Bourse & Miroir d'Eau
+            (44.8380, -0.5635),  # 3. Pont de Pierre
+            (44.8624, -0.5506),  # 4. La Cité du Vin (Bassins à Flot)
+        ],
+        "Nice Côte d'Azur (Promenade des Anglais -> Place Masséna -> Vieux-Nice -> Port)": [
+            (43.6942, 7.2530),  # 1. Promenade des Anglais (Negresco)
+            (43.6969, 7.2700),  # 2. Place Masséna
+            (43.6960, 7.2762),  # 3. Cours Saleya (Vieux-Nice)
+            (43.6961, 7.2852),  # 4. Port Lympia
+        ],
     },
 }
 
@@ -109,47 +166,40 @@ FRET_BASE_FLEET = [
     {"axis": "A84 - Caen-Rennes", "warehouse_id": "WH-RNS", "priority": 2, "cargo": "Produits Laitiers Frais", "progress": 0.15},
     {"axis": "A43 - Lyon-Chambéry", "warehouse_id": "WH-CHM", "priority": 1, "cargo": "Équipements de Sport", "progress": 0.50},
     {"axis": "A64 - Bayonne-Pau", "warehouse_id": "WH-PAU", "priority": 3, "cargo": "Turbines & Moteurs Hélico", "progress": 0.30},
-    {"axis": "A1 - Senlis-Arras", "warehouse_id": "WH-LIL", "priority": 2, "cargo": "Grande Distribution J+1", "progress": 0.60},
-    {"axis": "A6 - Chalon-Mâcon", "warehouse_id": "WH-LYO", "priority": 1, "cargo": "Vins & Spiritueux", "progress": 0.70},
-    {"axis": "A10 - Blois-Poitiers", "warehouse_id": "WH-BDX", "priority": 2, "cargo": "Matériel Électronique", "progress": 0.25},
-    {"axis": "A7 - Valence-Avignon", "warehouse_id": "WH-MRS", "priority": 3, "cargo": "Organes & Greffons Médicaux", "progress": 0.45},
-    {"axis": "A26 - Reims-Calais", "warehouse_id": "WH-LIL", "priority": 1, "cargo": "Bazar & Colis E-commerce", "progress": 0.90},
-    {"axis": "A4 - Reims-Metz", "warehouse_id": "WH-STR", "priority": 2, "cargo": "Quincaillerie Industrielle", "progress": 0.35},
-    {"axis": "A29 - Amiens-Le Havre", "warehouse_id": "WH-HAV", "priority": 3, "cargo": "Conteneur Sous Douane Express", "progress": 0.50},
-    {"axis": "A75 - Clermont-Béziers", "warehouse_id": "WH-MPL", "priority": 1, "cargo": "Alimentation Animale", "progress": 0.10},
-    {"axis": "A61 - Toulouse-Narbonne", "warehouse_id": "WH-TLS", "priority": 2, "cargo": "Pièces Usinées Aéro", "progress": 0.65},
-    {"axis": "A81 - Le Mans-Laval", "warehouse_id": "WH-RNS", "priority": 3, "cargo": "Produits Surgelés (-20°C)", "progress": 0.40},
 ]
 
 TAXITOUR_TEMPLATES = [
-    {"axis": "A1 - Paris Opera -> Roissy-CDG T2E", "warehouse_id": "HUB_CDG", "priority": 3, "cargo": "Transfert VIP Aéroport"},
-    {"axis": "A6b - Châtelet -> Aéroport Orly Ouest", "warehouse_id": "HUB_ORLY", "priority": 3, "cargo": "Transfert VIP Aéroport"},
-    {"axis": "Boulevard Diderot -> Gare de Lyon", "warehouse_id": "GARE_LYON", "priority": 2, "cargo": "Navette Gare TGV"},
-    {"axis": "Avenue Charles de Gaulle -> La Défense", "warehouse_id": "LA_DEFENSE", "priority": 2, "cargo": "Berline Affaires"},
-    {"axis": "A86 - Roissy-CDG -> La Défense", "warehouse_id": "LA_DEFENSE", "priority": 3, "cargo": "Berline Affaires"},
-    {"axis": "Périphérique Sud -> Gare Montparnasse", "warehouse_id": "GARE_LYON", "priority": 1, "cargo": "Course Urbaine Immédiate"},
-    {"axis": "A13 - Porte Maillot -> Versailles", "warehouse_id": "LA_DEFENSE", "priority": 2, "cargo": "Voiture PMR (Mobilité Réduite)"},
-    {"axis": "Rue de Rivoli -> Gare du Nord", "warehouse_id": "GARE_LYON", "priority": 1, "cargo": "Course Urbaine Immédiate"},
+    {"axis": "Paris Opéra -> Roissy-CDG T2E (via A1)", "warehouse_id": "HUB_CDG", "priority": 3, "cargo": "Transfert VIP Aéroport"},
+    {"axis": "Châtelet -> Aéroport Paris-Orly (via A6b)", "warehouse_id": "HUB_ORLY", "priority": 3, "cargo": "Transfert VIP Aéroport"},
+    {"axis": "République -> Gare de Lyon (via Bd Beaumarchais / Bastille)", "warehouse_id": "GARE_LYON", "priority": 2, "cargo": "Navette Gare TGV"},
+    {"axis": "Étoile / Champs-Élysées -> La Défense (Axe Historique)", "warehouse_id": "LA_DEFENSE", "priority": 2, "cargo": "Berline Affaires"},
+    {"axis": "Roissy-CDG -> La Défense (via A86 Nord)", "warehouse_id": "LA_DEFENSE", "priority": 3, "cargo": "Berline Affaires"},
+    {"axis": "Porte Maillot -> Château de Versailles (via A13)", "warehouse_id": "LA_DEFENSE", "priority": 2, "cargo": "Voiture PMR (Mobilité Réduite)"},
 ]
 
 CARVISITE_TEMPLATES = [
-    {"axis": "Paris Circuit Royal (Louvre -> Tour Eiffel)", "warehouse_id": "ESCALE_EIFFEL", "priority": 3, "cargo": "Paris Grand Tour (Eiffel - Louvre)"},
-    {"axis": "Paris Rive Droite (Opéra -> Montmartre)", "warehouse_id": "ESCALE_LOUVRE", "priority": 3, "cargo": "Paris Grand Tour (Eiffel - Louvre)"},
-    {"axis": "Lyon Presqu'île (Bellecour -> Fourvière)", "warehouse_id": "ESCALE_LYON", "priority": 2, "cargo": "Lyon Patrimoine (Bellecour - Fourvière)"},
-    {"axis": "Marseille Littoral (Vieux-Port -> Mucem)", "warehouse_id": "ESCALE_MARSEILLE", "priority": 2, "cargo": "Marseille Littoral (Vieux-Port - Mucem)"},
-    {"axis": "Bordeaux Patrimoine (Quinconces -> Bourse)", "warehouse_id": "ESCALE_BORDEAUX", "priority": 1, "cargo": "Bordeaux Vignobles & Place de la Bourse"},
-    {"axis": "Nice Baie des Anges (Promenade -> Port)", "warehouse_id": "ESCALE_NICE", "priority": 2, "cargo": "Nice Côte d'Azur (Promenade des Anglais)"},
+    {"axis": "Paris Circuit Royal (Opéra -> Louvre -> Concorde -> Champs-Élysées -> Tour Eiffel)", "warehouse_id": "ESCALE_EIFFEL", "priority": 3, "cargo": "Paris Grand Tour (Eiffel - Louvre)"},
+    {"axis": "Paris Rive Gauche & Montmartre (Notre-Dame -> Hôtel de Ville -> Pigalle -> Sacré-Cœur)", "warehouse_id": "ESCALE_LOUVRE", "priority": 3, "cargo": "Paris Rive Gauche & Montmartre"},
+    {"axis": "Lyon Patrimoine (Bellecour -> Opéra -> Parc Tête d'Or -> Confluences)", "warehouse_id": "ESCALE_LYON", "priority": 2, "cargo": "Lyon Patrimoine (Bellecour - Fourvière)"},
+    {"axis": "Marseille Littoral (Vieux-Port -> Corniche Kennedy -> Notre-Dame -> Mucem)", "warehouse_id": "ESCALE_MARSEILLE", "priority": 2, "cargo": "Marseille Littoral (Vieux-Port - Mucem)"},
+    {"axis": "Bordeaux Grand Tour (Quinconces -> Miroir d'Eau -> Pont de Pierre -> Cité du Vin)", "warehouse_id": "ESCALE_BORDEAUX", "priority": 1, "cargo": "Bordeaux Vignobles & Place de la Bourse"},
+    {"axis": "Nice Côte d'Azur (Promenade des Anglais -> Place Masséna -> Vieux-Nice -> Port)", "warehouse_id": "ESCALE_NICE", "priority": 2, "cargo": "Nice Côte d'Azur (Promenade des Anglais)"},
 ]
 
 
 def _build_domain_fleets() -> dict[str, list[dict[str, Any]]]:
     fret_fleet: list[dict[str, Any]] = []
-    for idx, item in enumerate(FRET_BASE_FLEET, start=1):
+    for idx in range(1, 31):
+        tpl = FRET_BASE_FLEET[(idx - 1) % len(FRET_BASE_FLEET)]
         fret_fleet.append(
             {
                 "truck_id": f"TRUCK-{idx:02d}",
                 "driver_token": f"DRV-{900 + idx}",
-                **item,
+                "axis": tpl["axis"],
+                "warehouse_id": tpl["warehouse_id"],
+                "priority": tpl["priority"],
+                "cargo": tpl["cargo"],
+                "progress": round(((idx * 0.11) % 0.85) + 0.05, 2),
             }
         )
 
@@ -208,12 +258,6 @@ NOMINAL_SCENARIOS_BY_DOMAIN: dict[str, list[dict[str, Any]]] = {
             "delay": 5,
             "voice": "Léger ralentissement au péage, perte de temps négligeable.",
             "note": "Dans la marge de tolérance SLA.",
-        },
-        {
-            "incident": "Densité habituelle périurbaine",
-            "delay": 10,
-            "voice": "Trafic dense mais roulant aux abords de la rocade.",
-            "note": "Absorption par le tampon horaire standard.",
         },
     ],
     "TAXITOUR": [
@@ -366,7 +410,6 @@ def _get_cosmos_container():
 
 
 def get_active_domain_config() -> dict[str, str]:
-    """Lit DOMAIN_PROFILE depuis Cosmos DB avec un cache mémoire de 15 s."""
     now_ts = time.monotonic()
     if now_ts < _domain_cache["expires_at"]:
         return {
@@ -421,29 +464,44 @@ def wait_for_enter():
     stop_event.set()
 
 
-def calculate_dynamic_gps(truck: dict[str, Any], domain_key: str) -> tuple[float, float]:
+def calculate_dynamic_gps(
+    truck: dict[str, Any], domain_key: str
+) -> tuple[float, float, list[list[float]]]:
+    """
+    Interpole la position GPS réelle le long des segments multi-étapes du circuit urbain
+    et retourne (latitude, longitude, route_points_restants).
+    """
     axis = truck["axis"]
-    domain_corridors = CORRIDOR_COORDS_BY_DOMAIN.get(
-        domain_key, CORRIDOR_COORDS_BY_DOMAIN["FRET"]
-    )
-    corridor = domain_corridors.get(
-        axis, {"start": (48.856, 2.352), "end": (45.764, 4.835)}
-    )
+    domain_routes = ROUTES_BY_DOMAIN.get(domain_key, ROUTES_BY_DOMAIN["FRET"])
+    waypoints = domain_routes.get(axis) or [(48.8584, 2.2945), (48.8606, 2.3376)]
 
     step = random.uniform(0.03, 0.06)
     truck["progress"] = (truck.get("progress", 0.0) + step) % 1.0
     p = truck["progress"]
 
-    start_lat, start_lng = corridor["start"]
-    end_lat, end_lng = corridor["end"]
+    if len(waypoints) < 2:
+        lat, lng = waypoints[0]
+        return round(lat, 5), round(lng, 5), [[lat, lng]]
 
-    noise_lat = random.uniform(-0.0008, 0.0008)
-    noise_lng = random.uniform(-0.0008, 0.0008)
+    num_segments = len(waypoints) - 1
+    scaled = p * num_segments
+    seg_idx = min(num_segments - 1, int(scaled))
+    seg_t = scaled - seg_idx
 
-    current_lat = round(start_lat + (end_lat - start_lat) * p + noise_lat, 5)
-    current_lng = round(start_lng + (end_lng - start_lng) * p + noise_lng, 5)
+    start_lat, start_lng = waypoints[seg_idx]
+    end_lat, end_lng = waypoints[seg_idx + 1]
 
-    return current_lat, current_lng
+    # Micro-variation routière réaliste (~15 m) pour rester strictement sur l'avenue
+    noise_lat = random.uniform(-0.00015, 0.00015)
+    noise_lng = random.uniform(-0.00015, 0.00015)
+
+    current_lat = round(start_lat + (end_lat - start_lat) * seg_t + noise_lat, 5)
+    current_lng = round(start_lng + (end_lng - start_lng) * seg_t + noise_lng, 5)
+
+    remaining_route = [[current_lat, current_lng]] + [
+        [round(pt[0], 5), round(pt[1], 5)] for pt in waypoints[seg_idx + 1 :]
+    ]
+    return current_lat, current_lng, remaining_route
 
 
 def format_delayed_eta(base_hour: int, base_minute: int, delay_minutes: int) -> str:
@@ -459,7 +517,7 @@ def main():
     print("==========================================================================")
     print("🔒 SIMULATEUR MULTI-DOMAINES RGPD & AI ACT (FRET / TAXITOUR / CARVISITE)")
     print("   • Zéro nom en clair dans le streaming : utilisation de DriverToken")
-    print("   • Synchronisation à chaud avec DOMAIN_PROFILE dans Cosmos DB")
+    print("   • Circuits urbains réels intra-muros & synchronisation DOMAIN_PROFILE")
     print(
         f"   • Cadence FinOps : 1 trame / {SIMULATOR_INTERVAL_SECONDS}s | Taux incidents : {int(INCIDENT_RATE * 100)}%"
     )
@@ -516,13 +574,12 @@ def main():
                 truck = random.choice(active_fleet)
                 scenario = random.choice(nominal_pool)
 
-            # Applique le préfixe personnalisé s'il a été édité manuellement dans l'IHM
             base_num = truck["truck_id"].split("-")[-1]
             vehicle_id = f"{custom_prefix}-{base_num}"
 
             delay = scenario["delay"]
             now = datetime.now(UTC)
-            lat, lng = calculate_dynamic_gps(truck, domain_key)
+            lat, lng, route_points = calculate_dynamic_gps(truck, domain_key)
             delayed_eta = format_delayed_eta(18, 0, delay)
 
             payload = {
@@ -535,6 +592,7 @@ def main():
                 "DomainKey": domain_key,
                 "Latitude": lat,
                 "Longitude": lng,
+                "RoutePoints": route_points,
                 "ProgressPct": round(truck["progress"] * 100, 1),
                 "DelayMinutes": delay,
                 "IncidentReason": scenario["incident"],

@@ -373,6 +373,15 @@ function drawRoutePolylineOnMap(mapInstance, routePoints, targetType = 'dash', i
 // ==========================================
 document.addEventListener('brandingLoaded', loadCompanyBranding);
 document.addEventListener('renderAdminUsers', renderAdminUsers);
+document.addEventListener('domainDataPurged', () => {
+  renderFleet();
+  renderFleetManagerTable();
+  renderArbitrageQueue();
+  applyFilters();
+  applyUsageFilters();
+  syncGlobalKpiCounters();
+  setTimeout(() => fetchFleetData(), 1500);
+});
 document.addEventListener('truckFocused', (e) => {
   renderActiveEventCard(e.detail);
   const badge = document.getElementById('current-badge');
@@ -1378,8 +1387,7 @@ function processIncomingCosmosEvent(data) {
     truck.lng = Number(data.longitude);
   } else if (isNew) {
     const baseCenter = state.CORRIDOR_CENTERS[truck.axis] || [49.80, 2.70];
-    truck.lat = baseCenter[0] + (Math.random() - 0.5) * 0.6;
-    truck.lng = baseCenter[1] + (Math.random() - 0.5) * 0.6;
+    truck.lat = baseCenter[0]; truck.lng = baseCenter[1];
   }
 
   state.FLEET_MAP[data.truck_id] = truck;
@@ -1779,8 +1787,8 @@ function rebuildFleetFromHistory() {
   state.pendingArbitrations.slice().reverse().forEach((item, index) => {
     if (!item.timestamp && !item.created_at && !item.iso_time) item.timestamp = new Date(nowMs - (state.pendingArbitrations.length - index) * 60000).toISOString();
     const baseCenter = state.CORRIDOR_CENTERS[item.axis] || [46.60, 2.20];
-    item.latitude = Number(item.latitude || item.lat) || (baseCenter[0] + (Math.random() - 0.5) * 2.5);
-    item.longitude = Number(item.longitude || item.lng) || (baseCenter[1] + (Math.random() - 0.5) * 2.5);
+    item.latitude = Number(item.latitude || item.lat) || (baseCenter[0] );
+    item.longitude = Number(item.longitude || item.lng) || (baseCenter[1] );
 
     if (!state.FLEET_MAP[item.truck_id]) {
       state.FLEET_MAP[item.truck_id] = {
@@ -1797,8 +1805,8 @@ function rebuildFleetFromHistory() {
 
   state.resolvedHistory.slice().reverse().forEach(item => {
     const baseCenter = state.CORRIDOR_CENTERS[item.axis] || [46.60, 2.20];
-    const lat = Number(item.latitude || item.lat) || (baseCenter[0] + (Math.random() - 0.5) * 4);
-    const lng = Number(item.longitude || item.lng) || (baseCenter[1] + (Math.random() - 0.5) * 4);
+    const lat = Number(item.latitude || item.lat) || (baseCenter[0] );
+    const lng = Number(item.longitude || item.lng) || (baseCenter[1] );
 
     if (!state.FLEET_MAP[item.truck_id]) {
       state.FLEET_MAP[item.truck_id] = {
@@ -2729,7 +2737,7 @@ function addNewTruck(event) {
     showNotification(`Véhicule ${id} mis à jour avec succès.`, "success"); addLog("info", `[PARC] Mise à jour du véhicule : ${id}`);
   } else {
     const baseCoords = state.CORRIDOR_CENTERS[axis] || [46.60, 2.20];
-    state.FLEET_MAP[id] = { id: id, license_plate: plate, driver_token: `DRV-MANUAL-${Math.floor(Math.random() * 900) + 100}`, axis: axis, priority: prio, cargo: prio === 3 ? "Produit Sensible" : "Fret Standard", lat: baseCoords[0] + (Math.random() - 0.5) * 4, lng: baseCoords[1] + (Math.random() - 0.5) * 4, delay: 0, cost: 0, status: "ok", origin: "STATIC", comment: comment, last_update: Date.now() };
+    state.FLEET_MAP[id] = { id: id, license_plate: plate, driver_token: `DRV-MANUAL-${Math.floor(Math.random() * 900) + 100}`, axis: axis, priority: prio, cargo: prio === 3 ? "Produit Sensible" : "Fret Standard", lat: baseCoords[0] , lng: baseCoords[1] , delay: 0, cost: 0, status: "ok", origin: "STATIC", comment: comment, last_update: Date.now() };
     showNotification(`Nouveau véhicule ${id} ajouté.`, "success"); addLog("info", `[PARC] Nouveau véhicule ajouté : ${id} [${plate}]`);
   }
 
