@@ -13,10 +13,18 @@ let currentDashLayer = null;
 let currentFsLayer = null;
 let currentHitlLayer = null;
 
-// --- VARIABLES DE SUIVI DES CAMIONS SÉLECTIONNÉS ---
+// --- VARIABLES DE SUIVI DES VÉHICULES SÉLECTIONNÉS ---
 let activeDashTruckId = null;
 let activeFullscreenTruckId = null;
 let activeHitlTruckId = null;
+
+function getActiveVehicleIcon() {
+  return (state.domainProfile && state.domainProfile.vehicle_icon) || 'fa-truck';
+}
+
+function getActiveCargoLabel() {
+  return (state.domainProfile && state.domainProfile.cargo_label) || 'Fret';
+}
 
 export function setHighlightDashTruck(truckId) {
   const oldId = activeDashTruckId;
@@ -124,7 +132,6 @@ export function resetFullscreenMapView() {
 
 export function resetHitlMapView() {
   if (state.maps.hitl) state.maps.hitl.flyTo([46.6033, 2.20], 6, { duration: 1.2 });
-  // On ne désélectionne plus le camion quand on clique sur "Centrer"
 }
 
 export function focusTruckOnMap(truckId) {
@@ -158,13 +165,21 @@ export function updateTruckMarker(t) {
   let color = t.priority === 3 ? "#4338ca" : (t.priority === 2 ? "#d97706" : "#059669");
   if (isCritical) color = "#ea580c";
 
+  const vehicleIcon = getActiveVehicleIcon();
+  const cargoLabel = getActiveCargoLabel();
   const isSelected = t.id === activeDashTruckId;
-  let iconHtml = isSelected 
-    ? `<div class="flex items-center justify-center bg-cyan-600 text-white rounded-full border-[3px] border-white shadow-[0_0_15px_rgba(8,145,178,0.6)] animate-pulse" style="width: 32px; height: 32px;"><i class="fa-solid fa-truck text-[10px]"></i></div>`
-    : `<div style="width:14px;height:14px;border-radius:9999px;background-color:${color};border:2px solid #fff;box-shadow: 0 2px 6px rgba(0,0,0,0.3);"></div>`;
 
-  const customIcon = L.divIcon({ className: isSelected ? 'pin-active' : 'pin', html: iconHtml, iconSize: isSelected ? [32, 32] : [14, 14], iconAnchor: isSelected ? [16, 16] : [7, 7] });
-  const tooltipText = `<div class="text-xs"><b class="text-cyan-700">${t.id}</b> <span class="text-[10px] text-slate-500 font-mono">(${t.license_plate || "XX-000-XX"})</span><br/>Fret: ${t.cargo}<br/>Retard: +${t.delay}m</div>`;
+  const iconHtml = isSelected 
+    ? `<div class="flex items-center justify-center bg-cyan-600 text-white rounded-full border-[3px] border-white shadow-[0_0_15px_rgba(8,145,178,0.6)] animate-pulse" style="width: 34px; height: 34px;"><i class="fa-solid ${vehicleIcon} text-xs"></i></div>`
+    : `<div class="flex items-center justify-center text-white rounded-full border-2 border-white shadow-md" style="width:24px;height:24px;background-color:${color};"><i class="fa-solid ${vehicleIcon} text-[10px]"></i></div>`;
+
+  const customIcon = L.divIcon({
+    className: isSelected ? 'pin-active' : 'pin',
+    html: iconHtml,
+    iconSize: isSelected ? [34, 34] : [24, 24],
+    iconAnchor: isSelected ? [17, 17] : [12, 12]
+  });
+  const tooltipText = `<div class="text-xs"><b class="text-cyan-700">${t.id}</b> <span class="text-[10px] text-slate-500 font-mono">(${t.license_plate || "XX-000-XX"})</span><br/>${cargoLabel}: ${t.cargo}<br/>Retard: +${t.delay}m</div>`;
 
   if (state.markers[t.id]) { 
     state.markers[t.id].setLatLng([t.lat, t.lng]); 
@@ -187,13 +202,21 @@ export function updateFullscreenTruckMarker(t) {
   let color = t.priority === 3 ? "#4338ca" : (t.priority === 2 ? "#d97706" : "#059669");
   if (isCritical) color = "#ea580c";
 
+  const vehicleIcon = getActiveVehicleIcon();
+  const cargoLabel = getActiveCargoLabel();
   const isSelected = t.id === activeFullscreenTruckId;
-  let iconHtml = isSelected
-    ? `<div class="flex items-center justify-center bg-cyan-600 text-white rounded-full border-4 border-white shadow-[0_0_15px_rgba(8,145,178,0.6)] animate-pulse" style="width: 44px; height: 44px;"><i class="fa-solid fa-truck text-base"></i></div>`
-    : `<div style="width:16px;height:16px;border-radius:9999px;background-color:${color};border:2.5px solid #fff;box-shadow: 0 2px 6px rgba(0,0,0,0.35);"></div>`;
 
-  const customIcon = L.divIcon({ className: isSelected ? 'pin-fs-active' : 'pin-fs', html: iconHtml, iconSize: isSelected ? [44, 44] : [16, 16], iconAnchor: isSelected ? [22, 22] : [8, 8] });
-  const tooltipText = `<div class="text-xs"><b class="text-cyan-700">${t.id}</b> <span class="text-[10px] text-slate-500 font-mono">(${t.license_plate || "XX-000-XX"})</span><br/>Fret: ${t.cargo}<br/>Retard: +${t.delay}m</div>`;
+  const iconHtml = isSelected
+    ? `<div class="flex items-center justify-center bg-cyan-600 text-white rounded-full border-4 border-white shadow-[0_0_15px_rgba(8,145,178,0.6)] animate-pulse" style="width: 44px; height: 44px;"><i class="fa-solid ${vehicleIcon} text-base"></i></div>`
+    : `<div class="flex items-center justify-center text-white rounded-full border-2 border-white shadow-md" style="width:28px;height:28px;background-color:${color};"><i class="fa-solid ${vehicleIcon} text-[11px]"></i></div>`;
+
+  const customIcon = L.divIcon({
+    className: isSelected ? 'pin-fs-active' : 'pin-fs',
+    html: iconHtml,
+    iconSize: isSelected ? [44, 44] : [28, 28],
+    iconAnchor: isSelected ? [22, 22] : [14, 14]
+  });
+  const tooltipText = `<div class="text-xs"><b class="text-cyan-700">${t.id}</b> <span class="text-[10px] text-slate-500 font-mono">(${t.license_plate || "XX-000-XX"})</span><br/>${cargoLabel}: ${t.cargo}<br/>Retard: +${t.delay}m</div>`;
 
   if (state.fsMarkers[t.id]) { 
     state.fsMarkers[t.id].setLatLng([lat, lng]); 
@@ -220,12 +243,18 @@ export function updateHitlTruckMarker(t) {
   const lng = Number(t.lng || t.longitude || fleetRef.lng || 2.20);
   const color = "#e11d48"; 
 
+  const vehicleIcon = getActiveVehicleIcon();
   const isSelected = truckId === activeHitlTruckId;
-  let iconHtml = isSelected
-    ? `<div class="flex items-center justify-center bg-rose-600 text-white rounded-full border-[3px] border-white shadow-[0_0_15px_rgba(225,29,72,0.8)] animate-pulse" style="width: 38px; height: 38px;"><i class="fa-solid fa-triangle-exclamation text-sm"></i></div>`
-    : `<div style="width:18px;height:18px;border-radius:9999px;background-color:${color};border:2.5px solid #fff;box-shadow: 0 0 10px rgba(225,29,72,0.8);animation:pulse 1.5s infinite;"></div>`;
+  const iconHtml = isSelected
+    ? `<div class="flex items-center justify-center bg-rose-600 text-white rounded-full border-[3px] border-white shadow-[0_0_15px_rgba(225,29,72,0.8)] animate-pulse" style="width: 38px; height: 38px;"><i class="fa-solid ${vehicleIcon} text-sm"></i></div>`
+    : `<div class="flex items-center justify-center text-white rounded-full border-2 border-white shadow-md" style="width:28px;height:28px;background-color:${color};box-shadow: 0 0 10px rgba(225,29,72,0.8);animation:pulse 1.5s infinite;"><i class="fa-solid ${vehicleIcon} text-[11px]"></i></div>`;
 
-  const customIcon = L.divIcon({ className: isSelected ? 'pin-hitl-active' : 'pin-hitl', html: iconHtml, iconSize: isSelected ? [38, 38] : [18, 18], iconAnchor: isSelected ? [19, 19] : [9, 9] });
+  const customIcon = L.divIcon({
+    className: isSelected ? 'pin-hitl-active' : 'pin-hitl',
+    html: iconHtml,
+    iconSize: isSelected ? [38, 38] : [28, 28],
+    iconAnchor: isSelected ? [19, 19] : [14, 14]
+  });
   const tooltipText = `<div class="text-xs font-sans"><b class="text-rose-700 font-bold">${truckId}</b> (${t.license_plate || 'XX-000-XX'})<br/>Retard: +${t.delay || t.delay_minutes || 0}m<br/>Coût: ${t.cost || 0} €</div>`;
 
   if (state.hitlMarkers[truckId]) {
@@ -257,14 +286,13 @@ export function showHitlTruckCard(t) {
   document.getElementById('hitl-card-plate').innerText = t.license_plate || "XX-000-XX";
   document.getElementById('hitl-card-driver').innerText = t.driver_token || "Chauffeur";
   document.getElementById('hitl-card-axis').innerText = t.axis || "--";
-  document.getElementById('hitl-card-cargo').innerText = t.cargo_type || t.cargo || "Fret";
+  document.getElementById('hitl-card-cargo').innerText = t.cargo_type || t.cargo || getActiveCargoLabel();
   
   const delayMin = t.delay || t.delay_minutes || 0;
   document.getElementById('hitl-card-delay').innerText = delayMin ? `+${delayMin} min` : "Nominal";
   document.getElementById('hitl-card-cost').innerText = t.cost ? `${t.cost} €` : "0 €";
   card.classList.remove('hidden');
 
-  // --- INJECTION DES DONNÉES DANS L'EN-TÊTE DE LA CARTE ---
   const infoContainer = document.getElementById('hitl-selected-info');
   const defaultTitle = document.getElementById('hitl-map-default-title');
   
@@ -288,7 +316,6 @@ export function showHitlTruckCard(t) {
 export function closeHitlCard() {
   document.getElementById('hitl-truck-card')?.classList.add('hidden');
   
-  // Rétablit l'en-tête par défaut
   const infoContainer = document.getElementById('hitl-selected-info');
   const defaultTitle = document.getElementById('hitl-map-default-title');
   if (infoContainer) infoContainer.classList.add('hidden');
@@ -303,7 +330,7 @@ export function showFullscreenTruckCard(t) {
   document.getElementById('fs-card-plate').innerText = t.license_plate || "XX-000-XX";
   document.getElementById('fs-card-driver').innerText = t.driver_token;
   document.getElementById('fs-card-axis').innerText = t.axis;
-  document.getElementById('fs-card-cargo').innerText = t.cargo || "Fret";
+  document.getElementById('fs-card-cargo').innerText = t.cargo || getActiveCargoLabel();
   document.getElementById('fs-card-delay').innerText = t.delay ? `+${t.delay} min` : "Nominal";
   document.getElementById('fs-card-cost').innerText = t.cost ? `${t.cost} €` : "0 €";
   card.classList.remove('hidden');

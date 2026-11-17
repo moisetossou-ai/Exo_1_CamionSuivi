@@ -1,10 +1,10 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 """
-agent_graph.py - VERSION CONFORME RGPD & EU AI ACT & SLA PRO (TRACING, AZURE MAPS & MODÈLE DYNAMIQUE)
-====================================================================================================
-GRAPHE MULTI-AGENTS PARALLÈLE (FAN-OUT/FAN-IN) D'ARBITRAGE LOGISTIQUE TEMPS RÉEL
-====================================================================================================
+agent_graph.py - VERSION CONFORME RGPD, EU AI ACT, SLA PRO & PROFIL MÉTIER DYNAMIQUE
+===================================================================================
+GRAPHE MULTI-AGENTS PARALLÈLE (FAN-OUT/FAN-IN) : FRET / TAXITOUR / CARVISITE
+===================================================================================
 """
 
 import asyncio
@@ -114,8 +114,9 @@ MODEL_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9._-]{2,64}$")
 AZURE_MAPS_KEY = os.getenv("AZURE_MAPS_SUBSCRIPTION_KEY")
 AZURE_MAPS_ROUTE_URL = "https://atlas.microsoft.com/route/directions/json"
 
-# Référentiel GPS des entrepôts et dépôts cibles (aligné avec le simulateur et l'IHM)
+# Référentiel GPS unifié : Entrepôts Fret + Stations TaxiTour + Escales CarVisite
 WAREHOUSE_COORDS: dict[str, tuple[float, float]] = {
+    # Fret / Logistique
     "WH-LIL": (50.6292, 3.0573),
     "WH-MRS": (43.2965, 5.3698),
     "WH-BDX": (44.8378, -0.5792),
@@ -141,6 +142,18 @@ WAREHOUSE_COORDS: dict[str, tuple[float, float]] = {
     "STANDARD_WH": (50.6292, 3.0573),
     "CONSTRUCTION": (44.8378, -0.5792),
     "WH-GEN": (50.6292, 3.0573),
+    # TaxiTour (Aéroports, Gares & Hubs urbains)
+    "HUB_CDG": (49.0097, 2.5479),
+    "HUB_ORLY": (48.7262, 2.3652),
+    "GARE_LYON": (48.8443, 2.3744),
+    "LA_DEFENSE": (48.8918, 2.2384),
+    # CarVisite (Monuments & Escales touristiques grandes villes de France)
+    "ESCALE_EIFFEL": (48.8584, 2.2945),
+    "ESCALE_LOUVRE": (48.8606, 2.3376),
+    "ESCALE_LYON": (45.7578, 4.8320),
+    "ESCALE_MARSEILLE": (43.2951, 5.3744),
+    "ESCALE_BORDEAUX": (44.8412, -0.5700),
+    "ESCALE_NICE": (43.6952, 7.2653),
 }
 
 CRITICAL_INCIDENT_KEYWORDS = {
@@ -158,6 +171,11 @@ CRITICAL_INCIDENT_KEYWORDS = {
     "vol",
     "urgence",
     "critique",
+    "vip",
+    "aéroport",
+    "aeroport",
+    "correspondance",
+    "monument",
 }
 
 
@@ -175,10 +193,29 @@ def normalize_model_name(candidate: str | None) -> str:
 
 
 # =============================================================================
-# CACHE GÉOSPATIAL COSMOS DB (TTL 30 MIN) & ROUTAGE AZURE MAPS (TRAFIC LIVE)
+# CACHE GÉOSPATIAL & PROFIL MÉTIER DYNAMIQUE COSMOS DB (HOT-RELOAD)
 # =============================================================================
 _MAPS_CACHE_CONTAINER = None
 ROUTE_CACHE_TTL_SECONDS = int(os.getenv("AZURE_MAPS_CACHE_TTL_SECONDS", "1800"))
+
+_DOMAIN_PROFILE_CACHE: dict[str, Any] = {
+    "expires_at": 0.0,
+    "data": {
+        "domain_key": "FRET",
+        "brand_name": "Tour de Contrôle",
+        "vehicle_singular": "Camion",
+        "vehicle_plural": "Camions",
+        "vehicle_prefix": "TRUCK",
+        "travel_mode": "truck",
+        "cargo_label": "Fret",
+        "hub_label": "Entrepôt / Quai",
+        "sla_matrix": {},
+        "llm_system_prompt": (
+            "Tu es le Superviseur IA d'une Tour de Contrôle Fret. "
+            "Rédige un compte-rendu d'arbitrage opérationnel de 2 à 3 phrases claires."
+        ),
+    },
+}
 
 
 def _get_maps_cache_container():
@@ -203,9 +240,50 @@ def _get_maps_cache_container():
     return _MAPS_CACHE_CONTAINER
 
 
-def _build_route_cache_id(origin: tuple[float, float], warehouse_id: str) -> str:
+def _read_domain_profile_cached_sync() -> dict[str, Any]:
+    """Lit DOMAIN_PROFILE depuis Cosmos DB avec un cache mémoire de 15 s (bascule à chaud)."""
+    now_ts = time.monotonic()
+    if now_ts < _DOMAIN_PROFILE_CACHE["expires_at"]:
+        return _DOMAIN_PROFILE_CACHE["data"]
+
+    container = _get_maps_cache_container()
+    if container is not None:
+        try:
+            doc = container.read_item(
+                item="DOMAIN_PROFILE", partition_key="DOMAIN_PROFILE"
+            )
+            if isinstance(doc, dict):
+                merged = {**_DOMAIN_PROFILE_CACHE["data"], **doc}
+                _DOMAIN_PROFILE_CACHE["data"] = merged
+                _DOMAIN_PROFILE_CACHE["expires_at"] = now_ts + 15.0
+                return merged
+        except Exception as err:  # noqa: BLE001
+            print(f"ℹ️ [DOMAIN PROFILE] Profil par défaut conservé : {err}")
+
+    _DOMAIN_PROFILE_CACHE["expires_at"] = now_ts + 15.0
+    return _DOMAIN_PROFILE_CACHE["data"]
+
+
+def _resolve_travel_mode(profile: dict[str, Any]) -> str:
+    """Détermine le mode Azure Maps (truck, car ou bus) selon le profil métier actif."""
+    explicit_mode = str(profile.get("travel_mode") or "").lower().strip()
+    if explicit_mode in {"truck", "car", "bus"}:
+        return explicit_mode
+
+    prefix = str(profile.get("vehicle_prefix") or "").upper().strip()
+    singular = str(profile.get("vehicle_singular") or "").lower().strip()
+    if prefix == "TAXI" or singular in {"voiture", "taxi"}:
+        return "car"
+    if prefix == "BUS" or singular in {"car", "bus", "autocar"}:
+        return "bus"
+    return "truck"
+
+
+def _build_route_cache_id(
+    origin: tuple[float, float], warehouse_id: str, travel_mode: str = "truck"
+) -> str:
     clean_wh = str(warehouse_id or "WH-GEN").upper().strip()
-    return f"ROUTE-CACHE_{round(origin[0], 2):.2f}_{round(origin[1], 2):.2f}_{clean_wh}"
+    return f"ROUTE-CACHE_{travel_mode.upper()}_{round(origin[0], 2):.2f}_{round(origin[1], 2):.2f}_{clean_wh}"
 
 
 def _read_cached_route_sync(cache_id: str) -> dict[str, Any] | None:
@@ -246,9 +324,11 @@ def _write_cached_route_sync(
 
 
 def _haversine_fallback(
-    origin: tuple[float, float], destination: tuple[float, float]
+    origin: tuple[float, float],
+    destination: tuple[float, float],
+    travel_mode: str = "truck",
 ) -> dict[str, Any]:
-    """Calcul géodésique de secours (vitesse moyenne poids lourd 72 km/h) si Azure Maps est absent."""
+    """Calcul géodésique de secours adapté au type de véhicule si Azure Maps est absent."""
     lat1, lon1 = map(math.radians, origin)
     lat2, lon2 = map(math.radians, destination)
     dlat = lat2 - lat1
@@ -258,9 +338,10 @@ def _haversine_fallback(
         + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
     )
     distance_km = round(6371.0 * 2 * math.asin(math.sqrt(a)) * 1.18, 1)
-    travel_min = max(15, round((distance_km / 72.0) * 60))
+    avg_speed_kmh = 48.0 if travel_mode == "car" else (55.0 if travel_mode == "bus" else 72.0)
+    travel_min = max(10, round((distance_km / avg_speed_kmh) * 60))
     return {
-        "source": "fallback-haversine",
+        "source": f"fallback-haversine-{travel_mode}",
         "distance_km": distance_km,
         "travel_time_minutes": travel_min,
         "traffic_delay_minutes": 0,
@@ -276,17 +357,18 @@ async def fetch_azure_maps_truck_route(
     origin_lat: float,
     origin_lng: float,
     warehouse_id: str,
+    travel_mode: str = "truck",
 ) -> dict[str, Any]:
     """
     Interroge d'abord le cache géospatial Cosmos DB (TTL 30 min), puis Azure Maps Route Directions
-    avec trafic temps réel et profil Poids Lourd (truck).
+    avec trafic temps réel adapté au mode de transport actif (truck, car ou bus).
     """
     clean_wh = str(warehouse_id).upper().strip()
     dest_lat, dest_lng = WAREHOUSE_COORDS.get(clean_wh, WAREHOUSE_COORDS["WH-GEN"])
     origin = (float(origin_lat), float(origin_lng))
     destination = (dest_lat, dest_lng)
 
-    cache_id = _build_route_cache_id(origin, clean_wh)
+    cache_id = _build_route_cache_id(origin, clean_wh, travel_mode)
     cached = await asyncio.to_thread(_read_cached_route_sync, cache_id)
     if cached and len(cached.get("route_points", [])) > 2:
         return {
@@ -299,17 +381,17 @@ async def fetch_azure_maps_truck_route(
         }
 
     if not AZURE_MAPS_KEY:
-        return _haversine_fallback(origin, destination)
+        return _haversine_fallback(origin, destination, travel_mode)
 
     params = {
         "api-version": "1.0",
         "subscription-key": AZURE_MAPS_KEY,
         "query": f"{origin[0]},{origin[1]}:{destination[0]},{destination[1]}",
         "traffic": "true",
-        "travelMode": "truck",
+        "travelMode": travel_mode,
         "routeType": "fastest",
         "computeTravelTimeFor": "all",
-        "vehicleCommercial": "true",
+        "vehicleCommercial": "true" if travel_mode in {"truck", "bus"} else "false",
     }
 
     try:
@@ -320,7 +402,7 @@ async def fetch_azure_maps_truck_route(
 
         routes = payload.get("routes") or []
         if not routes:
-            return _haversine_fallback(origin, destination)
+            return _haversine_fallback(origin, destination, travel_mode)
 
         best_route = routes[0]
         summary = best_route.get("summary", {})
@@ -343,7 +425,7 @@ async def fetch_azure_maps_truck_route(
                     route_points.append([float(lat), float(lng)])
 
         live_result = {
-            "source": "azure-maps-live",
+            "source": f"azure-maps-live-{travel_mode}",
             "distance_km": round(length_meters / 1000.0, 1),
             "travel_time_minutes": max(1, round(travel_sec / 60)),
             "traffic_delay_minutes": max(0, round(traffic_delay_sec / 60)),
@@ -358,7 +440,7 @@ async def fetch_azure_maps_truck_route(
         print(
             f"⚠️ [AZURE MAPS] Erreur API Route Directions ({exc}), bascule Haversine."
         )
-        return _haversine_fallback(origin, destination)
+        return _haversine_fallback(origin, destination, travel_mode)
 
 
 # =============================================================================
@@ -405,12 +487,6 @@ def _init_resilient_llms(
     timeout: float = 25.0,
     max_tokens: int | None = None,
 ) -> list[AzureChatOpenAI]:
-    """
-    Construit la liste ordonnée des clients LLM disponibles pour un déploiement donné :
-    1. Endpoint direct Microsoft Foundry AIServices / Azure OpenAI (prioritaire)
-    2. Passerelle APIM Zero-Trust (en second)
-    3. Authentification Entra ID Managed Identity (si aucune clé n'est fournie)
-    """
     api_version = os.getenv("AZURE_OPENAI_API_VERSION", "2024-12-01-preview")
     direct_ep = os.getenv("AZURE_OPENAI_ENDPOINT")
     direct_key = os.getenv("AZURE_OPENAI_API_KEY")
@@ -491,11 +567,7 @@ llm = llm_clients[0] if llm_clients else None
 
 
 async def validate_llm_deployment(candidate_model: str) -> dict[str, Any]:
-    """
-    Sas de validation Canary : vérifie qu'un déploiement LLM est joignable,
-    autorisé (Foundry / APIM / OIDC) et capable de produire le JSON attendu
-    par supervisor_node() avant validation globale dans SYSTEM_HEARTBEAT.
-    """
+    """Sas de validation Canary avant bascule de déploiement LLM."""
     model_name = (candidate_model or "").strip()
     if not MODEL_NAME_PATTERN.match(model_name):
         return {
@@ -538,7 +610,6 @@ async def validate_llm_deployment(candidate_model: str) -> dict[str, Any]:
                 last_error = f"{endpoint_label} : réponse vide ou JSON non conforme."
                 continue
 
-            # Pré-remplir le cache opérationnel pour bascule instantanée sans latence
             _DYNAMIC_CLIENT_CACHE[model_name] = _init_resilient_llms(model_name)
 
             return {
@@ -669,7 +740,6 @@ async def dispatcher_node(state: LogisticsState) -> dict[str, Any]:
             if not isinstance(rse_info, dict):
                 rse_info = {"raw": str(rse_info)}
 
-            # Détermination de la coupure obligatoire de 45 min (CE n° 561/2006)
             remaining_min = rse_info.get("remaining_driving_minutes")
             rse_break_min = int(rse_info.get("mandatory_break_minutes") or 0)
             if rse_break_min == 0 and (
@@ -696,7 +766,7 @@ async def dispatcher_node(state: LogisticsState) -> dict[str, Any]:
 
 
 # =============================================================================
-# 4. AGENT 3 : ROUTER (AZURE MAPS TRAFIC LIVE + CAPACITÉ DES QUAIS WMS KQL)
+# 4. AGENT 3 : ROUTER (AZURE MAPS TRAFIC LIVE + CAPACITÉ DES HUBS / QUAIS)
 # =============================================================================
 async def router_node(state: LogisticsState) -> dict[str, Any]:
     with _node_span("Node_3_Router_Dock_WMS") as span:
@@ -705,9 +775,13 @@ async def router_node(state: LogisticsState) -> dict[str, Any]:
         lng = float(state.get("longitude") or 2.3522)
         telemetry_delay = int(state.get("delay_minutes") or 0)
 
+        profile = await asyncio.to_thread(_read_domain_profile_cached_sync)
+        travel_mode = _resolve_travel_mode(profile)
+
         try:
-            # 1. Calcul d'itinéraire réel Poids Lourd via Azure Maps Route Directions
-            route_info = await fetch_azure_maps_truck_route(lat, lng, wh_id)
+            route_info = await fetch_azure_maps_truck_route(
+                lat, lng, wh_id, travel_mode=travel_mode
+            )
             effective_road_delay = max(
                 telemetry_delay, int(route_info["traffic_delay_minutes"])
             )
@@ -715,7 +789,6 @@ async def router_node(state: LogisticsState) -> dict[str, Any]:
                 minutes=int(route_info["no_traffic_minutes"]) + effective_road_delay
             )
 
-            # 2. Vérification de disponibilité des quais WMS dans Fabric Eventhouse (KQL)
             dock_info = await query_dock_availability_fabric(wh_id, road_eta_dt)
             if not isinstance(dock_info, dict):
                 dock_info = {"status": str(dock_info)}
@@ -723,6 +796,7 @@ async def router_node(state: LogisticsState) -> dict[str, Any]:
             dock_info.update(
                 {
                     "warehouse_id": wh_id,
+                    "travel_mode": travel_mode,
                     "route_source": route_info["source"],
                     "distance_km": route_info["distance_km"],
                     "no_traffic_minutes": route_info["no_traffic_minutes"],
@@ -735,6 +809,7 @@ async def router_node(state: LogisticsState) -> dict[str, Any]:
             if span is not None:
                 span.set_attribute("langgraph.node", "router")
                 span.set_attribute("logistics.warehouse_id", wh_id)
+                span.set_attribute("logistics.travel_mode", travel_mode)
                 span.set_attribute("logistics.route_source", route_info["source"])
                 span.set_attribute(
                     "logistics.distance_km", float(route_info["distance_km"])
@@ -756,7 +831,7 @@ async def router_node(state: LogisticsState) -> dict[str, Any]:
             }
         except Exception as err:
             _mark_span_error(
-                span, f"Erreur routage Azure Maps / Quais WMS : {err}", err
+                span, f"Erreur routage Azure Maps / Hubs : {err}", err
             )
             raise
 
@@ -804,12 +879,17 @@ async def supervisor_node(state: LogisticsState) -> dict[str, Any]:
         target_deployment = normalize_model_name(state.get("selected_model"))
         active_clients = get_clients_for_deployment(target_deployment)
 
-        # Si un modèle dynamique a été choisi mais n'a pas de client, repli sur la chaîne par défaut
         if not active_clients and target_deployment != DEPLOYMENT_NAME:
             target_deployment = DEPLOYMENT_NAME
             active_clients = llm_clients
 
-        # 1. FUSION FAN-IN DES RÉSULTATS RSE (NODE 2) + AZURE MAPS / WMS (NODE 3)
+        profile = await asyncio.to_thread(_read_domain_profile_cached_sync)
+        domain_key = str(profile.get("domain_key") or "FRET").upper()
+        vehicle_label = str(profile.get("vehicle_singular") or "Véhicule")
+        hub_label = str(profile.get("hub_label") or "Destination")
+        system_directive = str(profile.get("llm_system_prompt") or "").strip()
+
+        # 1. FUSION FAN-IN DES RÉSULTATS RSE (NODE 2) + AZURE MAPS / HUBS (NODE 3)
         rse_info = state.get("rse_status") or {}
         dock_info = state.get("dock_status") or {}
 
@@ -837,15 +917,42 @@ async def supervisor_node(state: LogisticsState) -> dict[str, Any]:
         dock_info["eta_hhmm"] = final_eta_hhmm
         dock_info["eta_breakdown"] = eta_breakdown
 
-        # 2. CALCUL DÉTERMINISTE DES RÈGLES SLA
-        sla_matrix = {
-            3: {"tol": 0, "min": 15.0, "fix": 500.0},
-            2: {"tol": 30, "min": 5.0, "fix": 150.0},
-            1: {"tol": 120, "min": 1.5, "fix": 50.0},
+        # 2. CALCUL DÉTERMINISTE DES RÈGLES SLA (ADAPTÉES AU DOMAINE ACTIF)
+        default_sla_by_domain = {
+            "TAXITOUR": {
+                3: {"tol": 0, "min": 5.0, "fix": 80.0},
+                2: {"tol": 10, "min": 2.5, "fix": 30.0},
+                1: {"tol": 15, "min": 1.0, "fix": 15.0},
+            },
+            "CARVISITE": {
+                3: {"tol": 5, "min": 8.0, "fix": 120.0},
+                2: {"tol": 15, "min": 4.0, "fix": 60.0},
+                1: {"tol": 30, "min": 2.0, "fix": 30.0},
+            },
+            "FRET": {
+                3: {"tol": 0, "min": 15.0, "fix": 500.0},
+                2: {"tol": 30, "min": 5.0, "fix": 150.0},
+                1: {"tol": 120, "min": 1.5, "fix": 50.0},
+            },
         }
-        hitl_threshold = 300.0
-        refusal_threshold = 120
-        overnight_fee = 250.0
+        sla_matrix = default_sla_by_domain.get(
+            domain_key, default_sla_by_domain["FRET"]
+        ).copy()
+
+        custom_sla = profile.get("sla_matrix")
+        if isinstance(custom_sla, dict):
+            for p_str, vals in custom_sla.items():
+                if str(p_str).isdigit() and isinstance(vals, dict):
+                    p_int = int(p_str)
+                    sla_matrix[p_int] = {
+                        "tol": int(vals.get("tolerance", sla_matrix.get(p_int, {}).get("tol", 30))),
+                        "min": float(vals.get("per_min", sla_matrix.get(p_int, {}).get("min", 5.0))),
+                        "fix": float(vals.get("fixed", sla_matrix.get(p_int, {}).get("fix", 150.0))),
+                    }
+
+        hitl_threshold = float(profile.get("hitl_threshold_eur") or 300.0)
+        refusal_threshold = 60 if domain_key == "TAXITOUR" else 120
+        extra_fee = 60.0 if domain_key == "TAXITOUR" else (120.0 if domain_key == "CARVISITE" else 250.0)
 
         rules = sla_matrix.get(priority, sla_matrix[1])
         calculated_cost = 0.0
@@ -856,7 +963,7 @@ async def supervisor_node(state: LogisticsState) -> dict[str, Any]:
             calculated_cost += (billable_delay * rules["min"]) + rules["fix"]
 
         if total_delay >= refusal_threshold:
-            calculated_cost += overnight_fee
+            calculated_cost += extra_fee
             is_refused = True
 
         has_critical_kw = _has_critical_keyword(f"{incident} {voice_msg}")
@@ -867,23 +974,27 @@ async def supervisor_node(state: LogisticsState) -> dict[str, Any]:
             or (has_critical_kw and priority >= 3)
         )
 
-        # 3. PROMPT LLM POUR L'ANALYSE QUALITATIVE ET LA SYNTHÈSE
-        prompt = f"""Tu es le Superviseur IA d'une Tour de Contrôle Fret.
-Ton rôle est de rédiger un compte-rendu d'arbitrage de 2 à 3 phrases claires.
+        # 3. PROMPT LLM DYNAMIQUE SELON LE DOMAINE ACTIF
+        role_intro = system_directive or (
+            f"Tu es le Superviseur IA de {profile.get('brand_name', 'Tour de Contrôle')}. "
+            "Rédige un compte-rendu d'arbitrage opérationnel de 2 à 3 phrases claires."
+        )
 
-CONTEXTE DE L'INCIDENT & ITINÉRAIRE :
-- Véhicule : {state["truck_id"]}
+        prompt = f"""{role_intro}
+
+CONTEXTE DE L'INCIDENT & ITINÉRAIRE ({domain_key}) :
+- {vehicle_label} : {state["truck_id"]} | {hub_label} : {state.get("warehouse_id", "--")}
 - Priorité : P{priority} | Retard cumulé : +{total_delay} min (dont {rse_break_min} min coupure RSE) | Motif : {incident}
 - Calcul d'itinéraire & ETA : {eta_breakdown}
 - Transcription Radio : "{voice_msg}"
 
 DÉCISION FINANCIÈRE (DÉJÀ CALCULÉE PAR LE MOTEUR DE RÈGLES) :
-- Pénalités calculées : {calculated_cost} €
-- Statut de Refus de Quai : {"OUI (Frais de découché appliqués)" if is_refused else "NON"}
+- Pénalités / Enjeu calculés : {calculated_cost} €
+- Dépassement seuil critique : {"OUI" if is_refused else "NON"}
 - L'escalade vers un opérateur humain (HITL) est : {"OBLIGATOIRE" if needs_hitl else "NON REQUISE"}.
 
 INSTRUCTION :
-Rédige uniquement le résumé d'arbitrage ("arbitration_summary") en mentionnant l'ETA projeté ({final_eta_hhmm}) et l'impact RSE/trafic. N'invente pas de chiffres.
+Rédige uniquement le résumé d'arbitrage ("arbitration_summary") adapté au métier ({domain_key}) en mentionnant l'ETA projeté ({final_eta_hhmm}) et l'impact trafic/RSE. N'invente pas de chiffres.
 Format de réponse JSON strict :
 {{
   "arbitration_summary": "Ton texte ici..."
@@ -902,6 +1013,7 @@ Format de réponse JSON strict :
                     llm_span.set_attribute("gen_ai.system", "az.ai.openai")
                     llm_span.set_attribute("gen_ai.operation.name", "chat")
                     llm_span.set_attribute("gen_ai.request.model", target_deployment)
+                    llm_span.set_attribute("logistics.domain", domain_key)
                     llm_span.set_attribute("gen_ai.prompt.0.role", "user")
                     llm_span.set_attribute("gen_ai.prompt.0.content", prompt[:2000])
 
@@ -947,8 +1059,8 @@ Format de réponse JSON strict :
                     f"❌ [SUPERVISOR FALLBACK] Tous les endpoints LLM ont échoué ({error_reason})."
                 )
                 summary_text = (
-                    f"[Secours local] Incident {incident} (+{total_delay} min, ETA {final_eta_hhmm}). "
-                    f"Pénalité SLA calculée : {calculated_cost}€. "
+                    f"[Secours local {domain_key}] Incident {incident} (+{total_delay} min, ETA {final_eta_hhmm}). "
+                    f"Impact SLA calculé : {calculated_cost}€. "
                     f"Validation superviseur HITL : {'Requise' if needs_hitl else 'Non requise'}."
                 )
                 used_model = "Moteur déterministe (Fallback)"
@@ -960,7 +1072,7 @@ Format de réponse JSON strict :
             fallback_triggered = True
             error_reason = "Aucun client LLM cloud configuré"
             summary_text = (
-                f"[Hors-ligne] Analyse locale (ETA {final_eta_hhmm}). Coût calculé : {calculated_cost}€."
+                f"[Hors-ligne {domain_key}] Analyse locale (ETA {final_eta_hhmm}). Coût calculé : {calculated_cost}€."
             )
             used_model = "Moteur Hors-Ligne"
             p_tokens, c_tokens, t_tokens = 0, 0, 0
@@ -970,6 +1082,7 @@ Format de réponse JSON strict :
 
         if span is not None:
             span.set_attribute("langgraph.node", "supervisor")
+            span.set_attribute("logistics.domain", domain_key)
             span.set_attribute("logistics.calculated_cost_eur", calculated_cost)
             span.set_attribute("logistics.projected_eta", final_eta_iso)
             span.set_attribute("logistics.eta_breakdown", eta_breakdown)
@@ -988,13 +1101,12 @@ Format de réponse JSON strict :
             else:
                 _mark_span_ok(span)
 
-        # Audit télémétrique dans Fabric Eventhouse
         await asyncio.to_thread(
             auditer_decision_agent,
             truck_id=state["truck_id"],
             driver_name=state["driver_token"],
             delay_minutes=total_delay,
-            incident_reason=f"[P{priority}] {incident} | {eta_breakdown}",
+            incident_reason=f"[{domain_key}|P{priority}] {incident} | {eta_breakdown}",
             prompt_tokens=p_tokens,
             completion_tokens=c_tokens,
             decision_agent=decision,

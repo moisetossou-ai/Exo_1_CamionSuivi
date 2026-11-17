@@ -128,6 +128,23 @@ class ModelUpdateRequest(BaseModel):
     model_name: str = Field(..., min_length=2, max_length=64)
 
 
+class DomainProfileRequest(BaseModel):
+    domain_key: str = "FRET"
+    brand_name: str = "Tour de Contrôle"
+    vehicle_singular: str = "Camion"
+    vehicle_plural: str = "Camions"
+    vehicle_prefix: str = "TRUCK"
+    vehicle_icon: str = "fa-truck"
+    travel_mode: str = "truck"
+    cargo_label: str = "Fret"
+    hub_label: str = "Entrepôt / Quai"
+    driver_label: str = "Conducteur"
+    cargo_types: list[str] = Field(default_factory=list)
+    depots: list[dict[str, Any]] = Field(default_factory=list)
+    sla_matrix: dict[str, Any] = Field(default_factory=dict)
+    llm_system_prompt: str = ""
+
+
 def _require_admin_user(
     user: dict[str, Any] = Depends(verify_azure_token),  # noqa: B008
 ) -> dict[str, Any]:
@@ -138,7 +155,7 @@ def _require_admin_user(
     if not any(r in {"Admin.All", "Fleet.Admin.All"} for r in roles):
         raise HTTPException(
             status_code=403,
-            detail="Privilèges Administrateur (Admin.All) requis pour modifier le modèle IA.",
+            detail="Privilèges Administrateur (Admin.All) requis pour modifier la configuration.",
         )
     return user
 
@@ -179,6 +196,37 @@ def _upsert_system_heartbeat_sync(patch: dict[str, Any]) -> dict[str, Any]:
     if container is not None:
         container.upsert_item(merged)
     return merged
+
+
+def _read_domain_profile_sync() -> dict[str, Any]:
+    """Lit le profil métier actif (FRET, TAXITOUR, CARVISITE) depuis Cosmos DB."""
+    container = _get_cosmos_container()
+    if container is not None:
+        try:
+            doc = container.read_item(
+                item="DOMAIN_PROFILE", partition_key="DOMAIN_PROFILE"
+            )
+            if isinstance(doc, dict):
+                return doc
+        except Exception as err:  # noqa: BLE001
+            logger.debug(f"DOMAIN_PROFILE absent ou illisible : {err}")
+    return {
+        "id": "DOMAIN_PROFILE",
+        "domain_key": "FRET",
+        "brand_name": "Tour de Contrôle",
+        "vehicle_singular": "Camion",
+        "vehicle_plural": "Camions",
+        "vehicle_prefix": "TRUCK",
+        "vehicle_icon": "fa-truck",
+        "travel_mode": "truck",
+        "cargo_label": "Fret",
+        "hub_label": "Entrepôt / Quai",
+        "driver_label": "Conducteur",
+        "llm_system_prompt": (
+            "Tu es le Superviseur IA d'une Tour de Contrôle Fret. "
+            "Analyse le retard, le trafic Azure Maps, la conformité RSE et les pénalités SLA."
+        ),
+    }
 
 
 # -----------------------------------------------------------------------------
@@ -240,10 +288,12 @@ def _emit_bootstrap_telemetry_burst() -> int:
     if not conn_str or not hub_name:
         return 0
 
+    domain = _read_domain_profile_sync()
+    prefix = str(domain.get("vehicle_prefix") or "TRUCK").upper()
     now_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
     samples = [
         {
-            "TruckId": "TRUCK-02",
+            "TruckId": f"{prefix}-02",
             "DriverToken": "DRV-902",
             "CurrentAxis": "A7 - Lyon-Marseille",
             "WarehouseId": "WH-MRS",
@@ -261,7 +311,7 @@ def _emit_bootstrap_telemetry_burst() -> int:
             "Timestamp": now_str,
         },
         {
-            "TruckId": "TRUCK-01",
+            "TruckId": f"{prefix}-01",
             "DriverToken": "DRV-901",
             "CurrentAxis": "A1 - Paris-Lille",
             "WarehouseId": "WH-LIL",
@@ -346,6 +396,39 @@ def get_public_config():
     )
 
 
+@router.get("/api/settings/domain")
+async def get_domain_profile():
+    profile = await asyncio.to_thread(_read_domain_profile_sync)
+    return JSONResponse(profile)
+
+
+@router.post("/api/settings/domain")
+async def update_domain_profile(
+    req: DomainProfileRequest,
+    user: dict[str, Any] = Depends(_require_admin_user),  # noqa: B008
+):
+    payload = req.model_dump()
+    payload["id"] = "DOMAIN_PROFILE"
+    payload["truck_id"] = "DOMAIN_PROFILE"
+    payload["updated_at"] = datetime.now(UTC).isoformat()
+    payload["updated_by"] = (
+        user.get("preferred_username")
+        or user.get("email")
+        or user.get("name")
+        or "admin"
+    )
+
+    container = _get_cosmos_container()
+    if container is not None:
+        await asyncio.to_thread(container.upsert_item, payload)
+
+    await manager.broadcast({"type": "DOMAIN_PROFILE_UPDATED", "profile": payload})
+    logger.info(
+        f"✅ Profil métier basculé à chaud : {payload['brand_name']} ({payload['vehicle_prefix']})"
+    )
+    return JSONResponse({"status": "updated", "profile": payload})
+
+
 @router.get("/api/state")
 async def get_persisted_state():
     hb = await asyncio.to_thread(_read_system_heartbeat_sync)
@@ -368,6 +451,7 @@ async def get_persisted_state():
                 "(c.requires_human = true OR c.requires_hitl = true) "
                 "AND NOT STARTSWITH(c.id, 'HIST-') "
                 "AND NOT STARTSWITH(c.id, 'ROUTE-CACHE_') "
+                "AND c.id != 'DOMAIN_PROFILE' "
                 "AND (NOT IS_DEFINED(c.type) OR (NOT STARTSWITH(c.type, 'HISTORY') AND c.type != 'ROUTE_CACHE'))"
             )
             items = await asyncio.to_thread(
@@ -515,7 +599,9 @@ async def get_usage_history_endpoint():
 
             for doc in raw_items:
                 t_id = str(doc.get("truck_id") or doc.get("id") or "")
-                if not t_id or t_id.startswith(("SYSTEM", "RBAC", "ROUTE-CACHE_")):
+                if not t_id or t_id.startswith(
+                    ("SYSTEM", "RBAC", "ROUTE-CACHE_", "DOMAIN_PROFILE")
+                ):
                     continue
 
                 iso_ts = str(
@@ -638,7 +724,7 @@ async def resolve_hitl_endpoint(req: HitlResolutionRequest):
         or dossier.get("cargo_type")
         or existing_truck.get("cargo_type")
         or existing_truck.get("cargo")
-        or "Fret standard"
+        or "Mission standard"
     )
     incident_reason = (
         req.incident_reason
@@ -646,7 +732,7 @@ async def resolve_hitl_endpoint(req: HitlResolutionRequest):
         or dossier.get("incident")
         or existing_truck.get("incident_reason")
         or existing_truck.get("incident")
-        or "Incident logistique critique"
+        or "Incident critique"
     )
     driver_voice = (
         req.driver_voice_transcript

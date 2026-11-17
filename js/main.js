@@ -1,4 +1,4 @@
-// js/main.js
+﻿// js/main.js
 import { state } from './state.js';
 import { showNotification, parseEventDate, formatDisplayDateTime, formatRoleLabel, speakText } from './utils.js';
 import {
@@ -12,6 +12,7 @@ import {
 } from './map.js';
 import { initAuth, handleAuthAction, loadRbacUsersFromApi, assignRole, revokeRole, applyRoleRestrictions, updateUserUI, getAuthToken } from './auth.js';
 import { initRules } from './rules.js';
+import { initDomainController } from './domain.js';
 
 // ==========================================
 // 1. SÉCURITÉ DE L'INTERFACE (RENDU CONDITIONNEL)
@@ -388,6 +389,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   loadCompanyBranding();
   initRules();
   initArchitectureFlowView();
+  initDomainController();
 
   if (document.getElementById('fleet-map')) initMap();
 
@@ -1930,6 +1932,8 @@ function renderFleetFiltered(trucks) {
     syncFleetCounters(); return;
   }
 
+  const vehicleIcon = (state.domainProfile && state.domainProfile.vehicle_icon) || 'fa-truck';
+
   container.innerHTML = active.map(t => {
     const isCritical = t.status === "critical"; const isP3 = Number(t.priority) === 3;
     const cardStyle = isCritical ? "bg-amber-100/90 border-amber-500 ring-2 ring-amber-400 shadow-md" : (isP3 ? "bg-indigo-50/40 border-indigo-200 shadow-sm" : "bg-white border-slate-200 shadow-sm");
@@ -1939,7 +1943,7 @@ function renderFleetFiltered(trucks) {
     return `<div data-action="focus-map" data-id="${t.id}" class="p-3 rounded-xl border ${cardStyle} cursor-pointer hover:border-cyan-400 transition-all flex flex-col justify-between gap-1.5 relative overflow-hidden min-h-[125px] shrink-0" title="Plaque: ${t.license_plate || '-'}">
       ${isCritical ? '<div class="absolute top-0 right-0 w-28 h-1.5 bg-gradient-to-l from-amber-500 to-amber-300 animate-pulse"></div>' : ''}
       <div class="flex items-center justify-between">
-        <span class="font-bold text-xs flex items-center gap-1.5 ${isCritical ? 'text-amber-950 font-extrabold' : 'text-slate-900'}"><i class="fa-solid fa-truck"></i> ${t.id}</span>
+        <span class="font-bold text-xs flex items-center gap-1.5 ${isCritical ? 'text-amber-950 font-extrabold' : 'text-slate-900'}"><i class="fa-solid ${vehicleIcon}"></i> ${t.id}</span>
         <div class="flex items-center gap-1">${isCritical ? '<span class="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-600 text-white animate-pulse">ACTION</span>' : ''}${getPriorityBadge(t.priority)}</div>
       </div>
       <div class="text-[11px] text-slate-600 truncate"><span class="font-mono text-slate-500 font-bold border border-slate-200 bg-slate-100 rounded px-1">${t.license_plate || 'XX-000-XX'}</span> &bull; <span class="font-mono text-cyan-700 font-bold">${t.driver_token}</span> &bull; ${t.axis}</div>
@@ -2546,9 +2550,10 @@ function applyUsageFilters() {
     if (icon) icon.className = state.sortParams.usage.col === c ? `fa-solid fa-sort-${state.sortParams.usage.desc ? 'down' : 'up'} ml-1 text-cyan-600` : `fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400`;
   });
 
-  if (filteredUsage.length > 0 && filteredUsage[0].model_name) {
+  const activeModel = state.activeLlmModel || (filteredUsage[0] && filteredUsage[0].model_name);
+  if (activeModel) {
     const modelEl = document.getElementById('usage-active-model');
-    if (modelEl) modelEl.innerText = filteredUsage[0].model_name;
+    if (modelEl) modelEl.innerText = activeModel;
   }
 
   // Découpage par page (50, 100, 250 ou Tout afficher)

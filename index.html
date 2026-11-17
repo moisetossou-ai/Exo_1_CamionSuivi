@@ -1111,8 +1111,78 @@
           </div>
         </div>
 
-<!-- SOUS-ONGLET A : MATRICE SLA & DÉPÔTS -->
+        <!-- SOUS-ONGLET A : MATRICE SLA & DÉPÔTS -->
         <div id="rules-subview-sla" class="space-y-6">
+
+          <!-- SÉLECTEUR DE PROFIL MÉTIER À CHAUD (FRET / TAXITOUR / CARVISITE) -->
+          <div class="p-5 rounded-2xl bg-white border border-cyan-200 shadow-sm space-y-4">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-cyan-50 border border-cyan-200 flex items-center justify-center text-cyan-700 shrink-0">
+                  <i class="fa-solid fa-wand-magic-sparkles"></i>
+                </div>
+                <div>
+                  <h3 class="font-bold text-slate-900 text-sm">Profil Métier &amp; Terminologie à Chaud (Hot-Reload)</h3>
+                  <p class="text-[11px] text-slate-500">Basculez instantanément le vocabulaire, les icônes GPS, les destinations et le prompt de l'Agent IA.</p>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <button type="button" id="btn-preset-domain-fret" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 font-bold transition cursor-pointer flex items-center gap-1.5">
+                  <i class="fa-solid fa-truck text-cyan-700"></i> Mode Fret (Camions)
+                </button>
+                <button type="button" id="btn-preset-domain-taxitour" class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold transition cursor-pointer flex items-center gap-1.5">
+                  <i class="fa-solid fa-taxi text-amber-600"></i> Mode TaxiTour (Voitures)
+                </button>
+                <button type="button" id="btn-preset-domain-carvisite" class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-300 font-bold transition cursor-pointer flex items-center gap-1.5">
+                  <i class="fa-solid fa-bus text-indigo-600"></i> Mode CarVisite (Tours Villes)
+                </button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Nom de l'application :</label>
+                <input type="text" id="domain-brand-name" value="Tour de Contrôle" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-slate-800 outline-none focus:border-cyan-500" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Véhicule (Singulier / Pluriel) :</label>
+                <div class="flex gap-1.5">
+                  <input type="text" id="domain-vehicle-singular" value="Camion" class="w-1/2 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 font-semibold text-slate-800 outline-none focus:border-cyan-500" />
+                  <input type="text" id="domain-vehicle-plural" value="Camions" class="w-1/2 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 font-semibold text-slate-800 outline-none focus:border-cyan-500" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Préfixe ID &amp; Icône :</label>
+                <div class="flex gap-1.5">
+                  <input type="text" id="domain-vehicle-prefix" value="TRUCK" class="w-1/2 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 font-mono font-bold uppercase text-slate-800 outline-none focus:border-cyan-500" />
+                  <select id="domain-vehicle-icon" class="w-1/2 bg-slate-50 border border-slate-200 rounded-xl px-2 py-2 font-bold text-slate-700 outline-none focus:border-cyan-500 cursor-pointer">
+                    <option value="fa-truck">Camion</option>
+                    <option value="fa-taxi">Taxi / Voiture</option>
+                    <option value="fa-bus">Car / Bus</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Libellé Mission &amp; Escales :</label>
+                <div class="flex gap-1.5">
+                  <input type="text" id="domain-cargo-label" value="Fret" class="w-1/2 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-slate-800 outline-none focus:border-cyan-500" />
+                  <input type="text" id="domain-hub-label" value="Entrepôt / Quai" class="w-1/2 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-slate-800 outline-none focus:border-cyan-500" />
+                </div>
+              </div>
+              <div class="flex items-end">
+                <button type="button" id="btn-apply-domain-profile" class="w-full py-2 px-4 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs transition shadow-sm cursor-pointer flex items-center justify-center gap-1.5">
+                  <i class="fa-solid fa-bolt"></i> Appliquer à chaud
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">Directives Système de l'Agent IA (LangGraph System Prompt) :</label>
+              <textarea id="domain-llm-prompt" rows="2" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 font-mono text-[11px] text-slate-700 outline-none focus:border-cyan-500">Tu es le Superviseur IA d'une Tour de Contrôle Fret. Analyse le retard, le trafic Azure Maps, la conformité RSE et les pénalités SLA.</textarea>
+            </div>
+          </div>
+
           <div class="p-0 rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
             <div class="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center gap-3">
               <div class="w-8 h-8 rounded-lg bg-indigo-100 flex items-center justify-center text-indigo-700"><i class="fa-solid fa-file-contract"></i></div>
@@ -1401,6 +1471,7 @@
             </div>
           </div>
         </div>
+
         <!-- SOUS-ONGLET B : ARCHITECTURE & FLUX TEMPS RÉEL ANIMÉS -->
         <div id="rules-subview-arch" class="space-y-5 hidden">
 
@@ -2045,7 +2116,8 @@ Règles strictes :
     </div>
   </div>
   <script type="module" src="./js/main.js"></script>
-<!-- Contrôleur optimisé Zone 1 (Tri, Filtres Flotte) & Zone 2 (Clic Journal -> Carte Camion) -->
+
+  <!-- Contrôleur optimisé Zone 1 (Tri, Filtres Flotte) & Zone 2 (Clic Journal -> Carte Camion) -->
   <script>
     document.addEventListener("DOMContentLoaded", () => {
       const fleetGrid = document.getElementById("fleet-grid");
@@ -2096,7 +2168,7 @@ Règles strictes :
         if (!el) return null;
         if (el.dataset && el.dataset.truckId) return el.dataset.truckId.trim().toUpperCase();
         const text = el.textContent || "";
-        const match = text.match(/\b(TRUCK-[A-Z0-9_-]+|MON-CAMION|TEST[^\s\]]*)\b/i);
+        const match = text.match(/\b((?:TRUCK|TAXI|BUS)-[A-Z0-9_-]+|MON-CAMION|TEST[^\s\]]*)\b/i);
         return match ? match[1].toUpperCase() : null;
       };
 
