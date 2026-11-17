@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
@@ -1128,13 +1128,13 @@
               </div>
 
               <div class="flex flex-wrap items-center gap-2 text-xs">
-                <button type="button" id="btn-preset-domain-fret" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 font-bold transition cursor-pointer flex items-center gap-1.5">
+                <button type="button" data-no-domain-replace="true" id="btn-preset-domain-fret" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 font-bold transition cursor-pointer flex items-center gap-1.5">
                   <i class="fa-solid fa-truck text-cyan-700"></i> Mode Fret (Camions)
                 </button>
-                <button type="button" id="btn-preset-domain-taxitour" class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold transition cursor-pointer flex items-center gap-1.5">
+                <button type="button" data-no-domain-replace="true" id="btn-preset-domain-taxitour" class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold transition cursor-pointer flex items-center gap-1.5">
                   <i class="fa-solid fa-taxi text-amber-600"></i> Mode TaxiTour (Voitures)
                 </button>
-                <button type="button" id="btn-preset-domain-carvisite" class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-300 font-bold transition cursor-pointer flex items-center gap-1.5">
+                <button type="button" data-no-domain-replace="true" id="btn-preset-domain-carvisite" class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-300 font-bold transition cursor-pointer flex items-center gap-1.5">
                   <i class="fa-solid fa-bus text-indigo-600"></i> Mode CarVisite (Tours Villes)
                 </button>
               </div>
@@ -1204,7 +1204,7 @@
                   <tr class="hover:bg-slate-50 transition-colors">
                     <td class="px-6 py-4">
                       <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-indigo-50 text-indigo-700 font-bold border border-indigo-200 text-xs"><i class="fa-solid fa-truck-medical"></i> P3 - Sensible</span>
-                      <div class="text-[10px] text-slate-400 font-normal mt-1.5 ml-1">Ex: Flux tendu, Médical, Aéronautique</div>
+                      <div id="rule-desc-p3" class="text-[10px] text-slate-400 font-normal mt-1.5 ml-1">Ex: Flux tendu, Médical, Aéronautique</div>
                     </td>
                     <td class="px-6 py-4">
                       <div class="relative w-28"><input type="number" id="rule-tol-p3" value="0" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">min</span></div>
@@ -1220,7 +1220,7 @@
                   <tr class="hover:bg-slate-50 transition-colors">
                     <td class="px-6 py-4">
                       <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-50 text-amber-700 font-bold border border-amber-200 text-xs"><i class="fa-solid fa-truck-fast"></i> P2 - Prioritaire</span>
-                      <div class="text-[10px] text-slate-400 font-normal mt-1.5 ml-1">Ex: Périssable, Retail, Grande Distri.</div>
+                      <div id="rule-desc-p2" class="text-[10px] text-slate-400 font-normal mt-1.5 ml-1">Ex: Périssable, Retail, Grande Distri.</div>
                     </td>
                     <td class="px-6 py-4">
                       <div class="relative w-28"><input type="number" id="rule-tol-p2" value="30" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">min</span></div>
@@ -1236,7 +1236,7 @@
                   <tr class="hover:bg-slate-50 transition-colors">
                     <td class="px-6 py-4">
                       <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-100 text-slate-700 font-bold border border-slate-200 text-xs"><i class="fa-solid fa-truck"></i> P1 - Standard</span>
-                      <div class="text-[10px] text-slate-400 font-normal mt-1.5 ml-1">Ex: Matériaux, Messagerie classique</div>
+                      <div id="rule-desc-p1" class="text-[10px] text-slate-400 font-normal mt-1.5 ml-1">Ex: Matériaux, Messagerie classique</div>
                     </td>
                     <td class="px-6 py-4">
                       <div class="relative w-28"><input type="number" id="rule-tol-p1" value="120" class="w-full border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-sm outline-none focus:border-indigo-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-3 top-2 text-slate-400 font-bold text-xs">min</span></div>
@@ -1252,6 +1252,9 @@
               </table>
             </div>
           </div>
+
+          <!-- EXPLICATION MÉTIER & EXEMPLE CHIFFRÉ DYNAMIQUE (FRET / TAXITOUR / CARVISITE) -->
+          <div id="domain-sla-explanation-card" class="p-6 rounded-2xl bg-white border border-indigo-200 shadow-sm space-y-4"></div>
 
           <!-- RÉFÉRENTIEL DES DÉPÔTS (DESTINATIONS) -->
           <div class="p-0 rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
@@ -2115,6 +2118,68 @@ Règles strictes :
       </div>
     </div>
   </div>
+  
+  <!-- MODALE MODERNE DE BASCULE METIER & PURGE SELECTIVE -->
+  <div id="modal-domain-switch" class="fixed inset-0 z-[9999] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden animate-in fade-in zoom-in duration-150">
+      <!-- En-tête -->
+      <div class="p-5 bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div id="modal-domain-icon-box" class="w-10 h-10 rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 flex items-center justify-center text-lg shrink-0">
+            <i id="modal-domain-icon" class="fa-solid fa-bus"></i>
+          </div>
+          <div>
+            <span class="text-[10px] font-mono uppercase tracking-wider text-cyan-300 font-bold">Changement de Profil Métier</span>
+            <h3 id="modal-domain-title" class="text-base font-black tracking-tight">CarVisite — Circuits France</h3>
+          </div>
+        </div>
+        <button type="button" id="btn-domain-modal-close" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white flex items-center justify-center transition cursor-pointer" title="Fermer">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- Corps & Compteurs de données existantes -->
+      <div class="p-6 space-y-4 text-xs">
+        <p class="text-slate-600 leading-relaxed">
+          Des données opérationnelles d'un précédent métier sont actuellement présentes dans <strong class="text-slate-800">Cosmos DB</strong> et dans les tableaux de supervision. Souhaitez-vous repartir sur une base vierge ?
+        </p>
+
+        <div class="grid grid-cols-3 gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 font-mono text-center">
+          <div>
+            <span id="modal-domain-count-fleet" class="block text-base font-black text-slate-900">0</span>
+            <span class="text-[10px] text-slate-500">Véhicules</span>
+          </div>
+          <div class="border-x border-slate-200">
+            <span id="modal-domain-count-hitl" class="block text-base font-black text-rose-600">0</span>
+            <span class="text-[10px] text-slate-500">Dossiers HITL</span>
+          </div>
+          <div>
+            <span id="modal-domain-count-hist" class="block text-base font-black text-indigo-700">0</span>
+            <span class="text-[10px] text-slate-500">Historiques &amp; Logs</span>
+          </div>
+        </div>
+
+        <div class="p-3 rounded-xl bg-amber-50/80 border border-amber-200 text-amber-900 text-[11px] flex items-start gap-2.5">
+          <i class="fa-solid fa-shield-halved text-amber-600 mt-0.5 shrink-0"></i>
+          <span>Les habilitations utilisateurs (<strong>RBAC Entra ID</strong>) et le modèle IA actif sont systématiquement préservés.</span>
+        </div>
+      </div>
+
+      <!-- Boutons d'action -->
+      <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5 text-xs">
+        <button type="button" id="btn-domain-modal-cancel" class="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 font-semibold transition cursor-pointer">
+          Annuler
+        </button>
+        <button type="button" id="btn-domain-modal-keep" class="px-4 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold transition cursor-pointer flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-layer-group"></i> Conserver l'historique
+        </button>
+        <button type="button" id="btn-domain-modal-purge" class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold transition shadow-sm cursor-pointer flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-broom"></i> Purger &amp; repartir à zéro
+        </button>
+      </div>
+    </div>
+  </div>
+  
   <script type="module" src="./js/main.js"></script>
 
   <!-- Contrôleur optimisé Zone 1 (Tri, Filtres Flotte) & Zone 2 (Clic Journal -> Carte Camion) -->

@@ -12,7 +12,7 @@ import {
 } from './map.js';
 import { initAuth, handleAuthAction, loadRbacUsersFromApi, assignRole, revokeRole, applyRoleRestrictions, updateUserUI, getAuthToken } from './auth.js';
 import { initRules } from './rules.js';
-import { initDomainController } from './domain.js';
+import { initDomainController, saveDomainProfileToApi, readCurrentSlaMatrixFromUI, DOMAIN_PRESETS } from './domain.js';
 
 // ==========================================
 // 1. SÉCURITÉ DE L'INTERFACE (RENDU CONDITIONNEL)
@@ -934,11 +934,12 @@ function setupEventListeners() {
 
   document.getElementById('btn-validate-llm-model')?.addEventListener('click', handleValidateAndActivateModel);
 
-  document.getElementById('btn-save-rules')?.addEventListener('click', () => {
-    showNotification("Déploiement de la matrice SLA en cours...", "info");
-    setTimeout(() => {
-        showNotification("Moteur de règles et SLA déployés avec succès.", "success");
-    }, 1200);
+  document.getElementById('btn-save-rules')?.addEventListener('click', async () => {
+    const activeProfile = {
+      ...(state.domainProfile || DOMAIN_PRESETS.FRET),
+      sla_matrix: readCurrentSlaMatrixFromUI()
+    };
+    await saveDomainProfileToApi(activeProfile, false);
   });
 
   document.addEventListener('change', (e) => {
@@ -3137,13 +3138,14 @@ function exportArbitrationPDF(id) {
   const resolutionDisplay = formatDisplayDateTime(item.timestamp || item.resolved_at);
   const etaFullDisplay = formatDisplayDateTime(computeEstimatedArrivalIso(item, rawAlertTs, syn.delay));
 
-  // Décomposition SLA selon la priorité
-  const slaMatrix = {
-    3: { tol: 0, rate: 15.0, fix: 500.0 },
-    2: { tol: 30, rate: 5.0, fix: 150.0 },
-    1: { tol: 120, rate: 1.5, fix: 50.0 }
+  // Décomposition SLA selon le métier actif (FRET / TAXITOUR / CARVISITE)
+  const activeSla = (state.domainProfile && state.domainProfile.sla_matrix) || DOMAIN_PRESETS.FRET.sla_matrix;
+  const rawPrioCfg = activeSla[String(syn.prio)] || activeSla["1"] || { tolerance: 120, per_min: 1.5, fixed: 50.0 };
+  const slaCfg = {
+    tol: Number(rawPrioCfg.tolerance ?? 0),
+    rate: Number(rawPrioCfg.per_min ?? 1.5),
+    fix: Number(rawPrioCfg.fixed ?? 50.0)
   };
-  const slaCfg = slaMatrix[syn.prio] || slaMatrix[1];
   const billableMin = Math.max(0, syn.delay - slaCfg.tol);
   const computedMinutePenalty = Math.round(billableMin * slaCfg.rate);
   const displayAmount = syn.isApprove ? syn.cost : (syn.cost > 0 ? syn.cost : 120);
@@ -3516,8 +3518,24 @@ function initArchitectureFlowView() {
     card.addEventListener('click', () => {
       document.querySelectorAll('[data-ma-node]').forEach(c => c.classList.remove('arch-node-active'));
       card.classList.add('arch-node-active');
-      const info = MULTI_AGENT_NODE_DETAILS[card.dataset.maNode];
+      let info = MULTI_AGENT_NODE_DETAILS[card.dataset.maNode];
       if (!info) return;
+      if (card.dataset.maNode === 'agent_finops' && state.domainProfile && state.domainProfile.sla_matrix) {
+        const m = state.domainProfile.sla_matrix;
+        const p3 = m["3"] || { tolerance: 0, per_min: 15, fixed: 500 };
+        const p2 = m["2"] || { tolerance: 30, per_min: 5, fixed: 150 };
+        const p1 = m["1"] || { tolerance: 120, per_min: 1.5, fixed: 50 };
+        info = {
+          ...info,
+          title: `Nœud 4 : Arbitre Financier SLA (${state.domainProfile.brand_name || 'Actif'})`,
+          params: [
+            { label: "Seuil HITL", value: "300.00 € (Cosmos DB)" },
+            { label: "P3 Sensible", value: `${p3.tolerance} min franchise | ${p3.per_min} €/m + ${p3.fixed} €` },
+            { label: "P2 Prioritaire", value: `${p2.tolerance} min franchise | ${p2.per_min} €/m + ${p2.fixed} €` },
+            { label: "P1 Standard", value: `${p1.tolerance} min franchise | ${p1.per_min} €/m + ${p1.fixed} €` }
+          ]
+        };
+      }
 
       const tEl = document.getElementById('ma-insp-title');
       const fEl = document.getElementById('ma-insp-file');

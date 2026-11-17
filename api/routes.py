@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import asyncio
 import io
@@ -149,10 +149,22 @@ class DomainProfileRequest(BaseModel):
 def _require_admin_user(
     user: dict[str, Any] = Depends(verify_azure_token),  # noqa: B008
 ) -> dict[str, Any]:
-    """Vérifie que l'utilisateur authentifié possède le rôle Admin.All (ou Fleet.Admin.All)."""
-    roles = user.get("roles") or user.get("app_roles") or []
-    if isinstance(roles, str):
-        roles = [roles]
+    """Vérifie Admin.All dans le JWT Entra ID ou dans la matrice RBAC Cosmos DB."""
+    raw_roles = user.get("roles") or user.get("app_roles") or []
+    roles = [raw_roles] if isinstance(raw_roles, str) else list(raw_roles)
+
+    email = str(
+        user.get("preferred_username") or user.get("email") or user.get("upn") or ""
+    ).strip().lower()
+
+    if email:
+        try:
+            for item in get_all_rbac_assignments():
+                if str(item.get("identifier") or "").strip().lower() == email:
+                    roles.extend(item.get("roles") or [])
+        except Exception as err:  # noqa: BLE001
+            logger.debug(f"Lecture RBAC Cosmos ignorée : {err}")
+
     if not any(r in {"Admin.All", "Fleet.Admin.All"} for r in roles):
         raise HTTPException(
             status_code=403,
