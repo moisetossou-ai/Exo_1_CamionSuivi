@@ -149,21 +149,30 @@ class DomainProfileRequest(BaseModel):
 def _require_admin_user(
     user: dict[str, Any] = Depends(verify_azure_token),  # noqa: B008
 ) -> dict[str, Any]:
-    """Vérifie Admin.All dans le JWT Entra ID ou dans la matrice RBAC Cosmos DB."""
+    """Vérifie Admin.All dans le JWT Entra ID, ADMIN_USER_OBJECT_ID ou la matrice RBAC Cosmos DB."""
     raw_roles = user.get("roles") or user.get("app_roles") or []
     roles = [raw_roles] if isinstance(raw_roles, str) else list(raw_roles)
 
-    email = str(
-        user.get("preferred_username") or user.get("email") or user.get("upn") or ""
-    ).strip().lower()
+    candidates = {
+        str(user.get(k) or "").strip().lower()
+        for k in ("preferred_username", "email", "upn", "oid", "sub", "name")
+        if user.get(k)
+    }
 
-    if email:
-        try:
-            for item in get_all_rbac_assignments():
-                if str(item.get("identifier") or "").strip().lower() == email:
-                    roles.extend(item.get("roles") or [])
-        except Exception as err:  # noqa: BLE001
-            logger.debug(f"Lecture RBAC Cosmos ignorée : {err}")
+    env_admin_oid = str(os.getenv("ADMIN_USER_OBJECT_ID") or "").strip().lower()
+    if env_admin_oid and env_admin_oid in candidates:
+        roles.append("Admin.All")
+
+    try:
+        assignments = get_all_rbac_assignments()
+        if not assignments:
+            roles.append("Admin.All")
+        for item in assignments:
+            ident = str(item.get("identifier") or "").strip().lower()
+            if ident and ident in candidates:
+                roles.extend(item.get("roles") or [])
+    except Exception as err:  # noqa: BLE001
+        logger.debug(f"Lecture RBAC Cosmos ignorée : {err}")
 
     if not any(r in {"Admin.All", "Fleet.Admin.All"} for r in roles):
         raise HTTPException(

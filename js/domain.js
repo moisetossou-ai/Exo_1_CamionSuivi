@@ -334,6 +334,71 @@ function resetLocalOperationalState() {
   document.dispatchEvent(new CustomEvent('domainDataPurged'));
 }
 
+function updateActiveDomainIndicators(domainKey, preset) {
+  const key = String(domainKey || "FRET").toUpperCase();
+  const icon = (preset && preset.vehicle_icon) || "fa-truck";
+
+  const themes = {
+    FRET: {
+      shortLabel: "FRET",
+      fullLabel: "MÉTIER : FRET (CAMIONS)",
+      badgeClass: "bg-cyan-50 text-cyan-800 border-cyan-200",
+      topClass: "bg-cyan-50 border-cyan-200 text-cyan-900",
+      activeBtnId: "btn-preset-domain-fret",
+      activeBtnClass: "px-3 py-1.5 rounded-xl bg-cyan-600 text-white border-2 border-cyan-700 font-extrabold shadow-md ring-2 ring-cyan-200 transition cursor-pointer flex items-center gap-1.5"
+    },
+    TAXITOUR: {
+      shortLabel: "TAXITOUR",
+      fullLabel: "MÉTIER : TAXITOUR (VOITURES)",
+      badgeClass: "bg-amber-50 text-amber-800 border-amber-300",
+      topClass: "bg-amber-50 border-amber-300 text-amber-950",
+      activeBtnId: "btn-preset-domain-taxitour",
+      activeBtnClass: "px-3 py-1.5 rounded-xl bg-amber-500 text-white border-2 border-amber-600 font-extrabold shadow-md ring-2 ring-amber-200 transition cursor-pointer flex items-center gap-1.5"
+    },
+    CARVISITE: {
+      shortLabel: "CARVISITE",
+      fullLabel: "MÉTIER : CARVISITE (CARS)",
+      badgeClass: "bg-indigo-50 text-indigo-800 border-indigo-300",
+      topClass: "bg-indigo-50 border-indigo-300 text-indigo-950",
+      activeBtnId: "btn-preset-domain-carvisite",
+      activeBtnClass: "px-3 py-1.5 rounded-xl bg-indigo-600 text-white border-2 border-indigo-700 font-extrabold shadow-md ring-2 ring-indigo-200 transition cursor-pointer flex items-center gap-1.5"
+    }
+  };
+
+  const cfg = themes[key] || themes.FRET;
+
+  const sideBadge = document.getElementById("sidebar-active-domain-badge");
+  if (sideBadge) {
+    sideBadge.innerText = cfg.shortLabel;
+    sideBadge.className = `inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${cfg.badgeClass}`;
+  }
+
+  const topBadge = document.getElementById("topbar-active-domain-badge");
+  const topIcon = document.getElementById("topbar-active-domain-icon");
+  const topLabel = document.getElementById("topbar-active-domain-label");
+  if (topBadge) topBadge.className = `inline-flex items-center gap-2 px-3 py-1 rounded-xl border font-mono font-bold text-[11px] shrink-0 ${cfg.topClass}`;
+  if (topIcon) topIcon.className = `fa-solid ${icon}`;
+  if (topLabel) topLabel.innerText = cfg.fullLabel;
+
+  const buttonsMeta = [
+    { id: "btn-preset-domain-fret", icon: "fa-truck", iconColor: "text-cyan-700", label: "Mode Fret (Camions)", inactive: "px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold transition cursor-pointer flex items-center gap-1.5 opacity-75 hover:opacity-100" },
+    { id: "btn-preset-domain-taxitour", icon: "fa-taxi", iconColor: "text-amber-600", label: "Mode TaxiTour (Voitures)", inactive: "px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold transition cursor-pointer flex items-center gap-1.5 opacity-75 hover:opacity-100" },
+    { id: "btn-preset-domain-carvisite", icon: "fa-bus", iconColor: "text-indigo-600", label: "Mode CarVisite (Tours Villes)", inactive: "px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-300 font-bold transition cursor-pointer flex items-center gap-1.5 opacity-75 hover:opacity-100" }
+  ];
+
+  buttonsMeta.forEach((b) => {
+    const btn = document.getElementById(b.id);
+    if (!btn) return;
+    if (b.id === cfg.activeBtnId) {
+      btn.className = cfg.activeBtnClass;
+      btn.innerHTML = `<i class="fa-solid ${b.icon}"></i> <span>${b.label}</span> <span class="ml-1 px-1.5 py-0.2 rounded bg-white/25 text-[10px]">✓ Actif</span>`;
+    } else {
+      btn.className = b.inactive;
+      btn.innerHTML = `<i class="fa-solid ${b.icon} ${b.iconColor}"></i> <span>${b.label}</span>`;
+    }
+  });
+}
+
 export function applyDomainProfileToUI(profile) {
   if (!profile) return;
   const domainKey = String(profile.domain_key || "FRET").toUpperCase();
@@ -401,6 +466,7 @@ export function applyDomainProfileToUI(profile) {
   });
 
   renderDomainSlaExplanation(enrichedProfile);
+  updateActiveDomainIndicators(domainKey, enrichedProfile);
 
   // 3. Mise à jour des icônes véhicules dans le DOM
   document.querySelectorAll('i.fa-truck, i.fa-taxi, i.fa-bus').forEach((el) => {

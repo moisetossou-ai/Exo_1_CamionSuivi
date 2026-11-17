@@ -70,7 +70,7 @@
             <span id="connection-status-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
               <span id="badge-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping"></span><span id="badge-text">Fabric Live</span>
             </span>
-            <span class="text-[10px] text-slate-400 font-mono">P0-P3</span>
+            <span id="sidebar-active-domain-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-cyan-50 text-cyan-800 border border-cyan-200">FRET</span>
           </div>
         </div>
       </div>
@@ -116,6 +116,12 @@
           <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span><span class="text-slate-500">Résolus auto :</span><span id="auto-resolved-count" class="font-bold text-emerald-600 mono">0</span></div>
           <div id="kpi-hitl-btn" class="flex items-center gap-2 cursor-pointer"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span><span class="text-slate-500">HITL en attente :</span><span id="human-arbitrage-count" class="font-bold text-rose-600 mono">0</span></div>
           <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-indigo-500"></span><span class="text-slate-500">Tokens consommés :</span><span id="kpi-total-tokens" class="font-bold text-indigo-700 mono">0</span></div>
+        </div>
+
+        <!-- Badge Métier Actif Permanent -->
+        <div id="topbar-active-domain-badge" class="inline-flex items-center gap-2 px-3 py-1 rounded-xl bg-cyan-50 border border-cyan-200 text-cyan-900 font-mono font-bold text-[11px] shrink-0">
+          <i id="topbar-active-domain-icon" class="fa-solid fa-truck text-cyan-600"></i>
+          <span id="topbar-active-domain-label">MÉTIER : FRET</span>
         </div>
 
         <!-- Vumètre & Débit Eventstream Temps Réel -->
@@ -2231,10 +2237,27 @@ Règles strictes :
 
       const extractTruckId = (el) => {
         if (!el) return null;
+        if (el.dataset && el.dataset.id) return el.dataset.id.trim().toUpperCase();
         if (el.dataset && el.dataset.truckId) return el.dataset.truckId.trim().toUpperCase();
         const text = el.textContent || "";
-        const match = text.match(/\b((?:TRUCK|TAXI|BUS)-[A-Z0-9_-]+|MON-CAMION|TEST[^\s\]]*)\b/i);
-        return match ? match[1].toUpperCase() : null;
+
+        // 1. Correspondance directe avec les véhicules présents dans la grille de flotte
+        const knownIds = Array.from(fleetGrid.querySelectorAll("[data-id]"))
+          .map((c) => (c.dataset.id || "").trim())
+          .filter(Boolean);
+        for (const kid of knownIds) {
+          const escaped = kid.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          if (new RegExp(`\\b${escaped}\\b`, "i").test(text)) {
+            return kid.toUpperCase();
+          }
+        }
+
+        // 2. Motif générique (TRUCK-01, TAXI-01, BUS-01, Taxii-SIM-01, MON-CAR, etc.)
+        const match = text.match(/\b([A-Z]{2,12}-[A-Z0-9_-]{1,20})\b/i);
+        if (match && !/^(P[0-3]|DRV-|HIST-|EVT-|RBAC-|SYSTEM-|DOMAIN-)/i.test(match[1])) {
+          return match[1].toUpperCase();
+        }
+        return null;
       };
 
       // Lecture pure via textContent (aucun reflow synchrone innerText)
@@ -2433,8 +2456,9 @@ Règles strictes :
         if (!truckId) return null;
         const target = truckId.toUpperCase();
         return (
-          Array.from(fleetGrid.children).find((card) => extractTruckId(card) === target) ||
-          null
+          Array.from(fleetGrid.children).find(
+            (card) => (card.dataset?.id || extractTruckId(card) || "").toUpperCase() === target
+          ) || null
         );
       };
 
