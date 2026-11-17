@@ -7,7 +7,7 @@
 | 1.0.x   | :white_check_mark: |
 | < 1.0   | :x:                |
 
-## Signalement d'une vulnérabilité
+## Signalement d'une vulnérabilité 
 
 La sécurité de notre chaîne de traitement logistique et la confidentialité des données (RGPD / EU AI Act) sont prioritaires.
 
