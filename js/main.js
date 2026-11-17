@@ -1312,10 +1312,15 @@ async function fetchFleetData() {
 }
 
 function processIncomingCosmosEvent(data) {
-  if (!data || !data.truck_id || data.truck_id === "undefined" || String(data.truck_id).startsWith("RBAC") || String(data.truck_id).startsWith("SYSTEM") || String(data.id || "").startsWith("HIST-")) {
+  if (!data || !data.truck_id || data.truck_id === "undefined" || String(data.truck_id).startsWith("RBAC") || String(data.truck_id).startsWith("SYSTEM") || String(data.truck_id).startsWith("DOMAIN") || String(data.truck_id).startsWith("ROUTE-CACHE") || String(data.id || "").startsWith("HIST-")) {
     return;
   }
 
+  const activeDomainKey = String((state.domainProfile && state.domainProfile.domain_key) || "").toUpperCase();
+  const idUpper = String(data.truck_id).toUpperCase();
+  if (activeDomainKey === "CARVISITE" && idUpper.startsWith("TRUCK-")) return;
+  if (activeDomainKey === "TAXITOUR" && idUpper.startsWith("TRUCK-")) return;
+  if (activeDomainKey === "FRET" && (idUpper.startsWith("BUS-") || idUpper.startsWith("TAXI-"))) return;
   const existingTruck = state.FLEET_MAP[data.truck_id];
   const incomingTimestamp = data.timestamp || data._ts || null;
   const incomingLat = data.latitude !== undefined ? Number(data.latitude).toFixed(4) : "";
@@ -3730,3 +3735,4 @@ function initArchitectureFlowView() {
     ], "SCÉNARIO URGENCE P3 + HITL");
   });
 }
+window.selectTruck = (id) => { const key = Object.keys(state.FLEET_MAP || {}).find(k => k.toUpperCase() === String(id || '').toUpperCase()) || id; focusTruckOnMap(key); };

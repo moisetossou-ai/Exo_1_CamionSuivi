@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from agent_graph import DEPLOYMENT_NAME, normalize_model_name, validate_llm_deployment
 from core.security import verify_azure_token
+from domain_fleets import generate_initial_30_vehicles
 from fabric_kql_service import auditer_decision_agent
 from services.amqp_listener import run_multi_agent_arbitration
 from state_store import (
@@ -328,176 +329,88 @@ manager = ConnectionManager()
 # Helpers de relance du pipeline Cloud (Event Hubs + Azure Container Apps)
 # -----------------------------------------------------------------------------
 def _emit_bootstrap_telemetry_burst(domain_key: str | None = None) -> int:
-    """Injecte une salve initiale adaptée au domaine actif (FRET, TAXITOUR ou CARVISITE)."""
+    """Peuple immédiatement les 30 véhicules du domaine dans Cosmos DB et Event Hubs."""
+    profile = _read_domain_profile_sync()
+    if not domain_key:
+        domain_key = str(profile.get("domain_key") or "FRET").upper()
+    prefix_override = str(profile.get("vehicle_prefix") or "").strip() or None
+
+    vehicles = generate_initial_30_vehicles(domain_key, prefix_override)
+    now_iso = datetime.now(UTC).isoformat()
+    now_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
+
+    container = _get_cosmos_container()
+    if container is not None:
+        for v in vehicles:
+            try:
+                container.upsert_item(
+                    {
+                        "id": v["vehicle_id"],
+                        "truck_id": v["vehicle_id"],
+                        "driver_token": v["driver_token"],
+                        "axis": v["axis"],
+                        "warehouse_id": v["warehouse_id"],
+                        "priority": v["priority"],
+                        "cargo": v["cargo"],
+                        "cargo_type": v["cargo"],
+                        "domain_key": domain_key,
+                        "latitude": v["latitude"],
+                        "longitude": v["longitude"],
+                        "route_points": v["route_points"],
+                        "progress_pct": round(v["progress"] * 100, 1),
+                        "delay": 0,
+                        "delay_minutes": 0,
+                        "cost": 0.0,
+                        "cost_eur": 0.0,
+                        "requires_human": False,
+                        "requires_hitl": False,
+                        "status": "NOMINAL",
+                        "incident_reason": "RAS",
+                        "timestamp": now_iso,
+                        "last_signal_at": now_iso,
+                    }
+                )
+            except Exception as err:  # noqa: BLE001
+                logger.debug(f"Seed Cosmos ignoré pour {v['vehicle_id']} : {err}")
+
     conn_str = os.getenv("FABRIC_EVENTSTREAM_CONNECTION_STRING") or os.getenv(
         "FABRIC_CONSUMER_CONNECTION_STRING"
     )
     hub_name = os.getenv("FABRIC_EVENTSTREAM_NAME") or os.getenv(
         "FABRIC_CONSUMER_EVENTHUB_NAME"
     )
-    if not conn_str or not hub_name:
-        return 0
+    if conn_str and hub_name:
+        try:
+            producer = EventHubProducerClient.from_connection_string(
+                conn_str=conn_str, eventhub_name=hub_name
+            )
+            with producer:
+                batch = producer.create_batch()
+                for v in vehicles[:6]:
+                    evt = {
+                        "TruckId": v["vehicle_id"],
+                        "DriverToken": v["driver_token"],
+                        "CurrentAxis": v["axis"],
+                        "WarehouseId": v["warehouse_id"],
+                        "Priority": v["priority"],
+                        "CargoType": v["cargo"],
+                        "DomainKey": domain_key,
+                        "Latitude": v["latitude"],
+                        "Longitude": v["longitude"],
+                        "RoutePoints": v["route_points"],
+                        "ProgressPct": round(v["progress"] * 100, 1),
+                        "DelayMinutes": 0,
+                        "IncidentReason": "RAS",
+                        "InitialEta": "18:00",
+                        "DelayedEta": "18:00",
+                        "Timestamp": now_str,
+                    }
+                    batch.add(EventData(json.dumps(evt, ensure_ascii=False)))
+                producer.send_batch(batch)
+        except Exception as err:  # noqa: BLE001
+            logger.debug(f"Envoi Event Hubs bootstrap ignoré : {err}")
 
-    if not domain_key:
-        profile = _read_domain_profile_sync()
-        domain_key = str(profile.get("domain_key") or "FRET").upper()
-
-    now_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
-
-    if domain_key == "TAXITOUR":
-        samples = [
-            {
-                "TruckId": "TAXI-01",
-                "DriverToken": "DRV-901",
-                "CurrentAxis": "A1 - Paris Opéra -> Roissy-CDG T2E",
-                "WarehouseId": "HUB_CDG",
-                "Priority": 3,
-                "CargoType": "Transfert VIP Aéroport",
-                "DomainKey": "TAXITOUR",
-                "Latitude": 48.9245,
-                "Longitude": 2.3880,
-                "ProgressPct": 42.0,
-                "DelayMinutes": 0,
-                "IncidentReason": "RAS",
-                "DriverVoiceTranscript": "Progression fluide en voie réservée taxi vers le Terminal 2E.",
-                "WarehouseTextNote": "Accueil pancarte VIP confirmé porte 10.",
-                "InitialEta": "18:00",
-                "DelayedEta": "18:00",
-                "Timestamp": now_str,
-            },
-            {
-                "TruckId": "TAXI-02",
-                "DriverToken": "DRV-902",
-                "CurrentAxis": "Boulevard Diderot -> Gare de Lyon",
-                "WarehouseId": "GARE_LYON",
-                "Priority": 2,
-                "CargoType": "Navette Gare TGV",
-                "DomainKey": "TAXITOUR",
-                "Latitude": 48.8532,
-                "Longitude": 2.3690,
-                "ProgressPct": 55.0,
-                "DelayMinutes": 0,
-                "IncidentReason": "RAS",
-                "DriverVoiceTranscript": "Approche nominale par le boulevard Diderot.",
-                "WarehouseTextNote": "Dépose-minute Hall 1 disponible.",
-                "InitialEta": "18:00",
-                "DelayedEta": "18:00",
-                "Timestamp": now_str,
-            },
-        ]
-    elif domain_key == "CARVISITE":
-        samples = [
-            {
-                "TruckId": "BUS-01",
-                "DriverToken": "DRV-901",
-                "CurrentAxis": "Paris Rive Droite (Opéra -> Louvre -> Concorde -> Tour Eiffel)",
-                "WarehouseId": "ESCALE_EIFFEL",
-                "Priority": 3,
-                "CargoType": "Paris Grand Tour (Eiffel - Louvre - Montmartre)",
-                "DomainKey": "CARVISITE",
-                "Latitude": 48.8656,
-                "Longitude": 2.3212,
-                "ProgressPct": 48.0,
-                "DelayMinutes": 0,
-                "IncidentReason": "RAS",
-                "DriverVoiceTranscript": "Passage Place de la Concorde vers les Champs-Élysées et le Trocadéro.",
-                "WarehouseTextNote": "Créneau dépose autocar Quai Branly confirmé.",
-                "InitialEta": "18:00",
-                "DelayedEta": "18:00",
-                "Timestamp": now_str,
-            },
-            {
-                "TruckId": "BUS-03",
-                "DriverToken": "DRV-903",
-                "CurrentAxis": "Lyon Presqu'île (Bellecour -> Hôtel de Ville -> Confluences)",
-                "WarehouseId": "ESCALE_LYON",
-                "Priority": 2,
-                "CargoType": "Lyon Patrimoine (Bellecour - Fourvière - Confluence)",
-                "DomainKey": "CARVISITE",
-                "Latitude": 45.7578,
-                "Longitude": 4.8320,
-                "ProgressPct": 35.0,
-                "DelayMinutes": 0,
-                "IncidentReason": "RAS",
-                "DriverVoiceTranscript": "Départ Place Bellecour, groupe complet à bord.",
-                "WarehouseTextNote": "Aire autocar Musée des Confluences réservée.",
-                "InitialEta": "18:00",
-                "DelayedEta": "18:00",
-                "Timestamp": now_str,
-            },
-            {
-                "TruckId": "BUS-04",
-                "DriverToken": "DRV-904",
-                "CurrentAxis": "Marseille Littoral (Vieux-Port -> Corniche -> Mucem)",
-                "WarehouseId": "ESCALE_MARSEILLE",
-                "Priority": 2,
-                "CargoType": "Marseille Littoral (Vieux-Port - Notre-Dame - Mucem)",
-                "DomainKey": "CARVISITE",
-                "Latitude": 43.2951,
-                "Longitude": 5.3744,
-                "ProgressPct": 40.0,
-                "DelayMinutes": 0,
-                "IncidentReason": "RAS",
-                "DriverVoiceTranscript": "Circuit panoramique Corniche Kennedy fluide.",
-                "WarehouseTextNote": "Escale J4 Mucem prête.",
-                "InitialEta": "18:00",
-                "DelayedEta": "18:00",
-                "Timestamp": now_str,
-            },
-        ]
-    else:
-        samples = [
-            {
-                "TruckId": "TRUCK-02",
-                "DriverToken": "DRV-902",
-                "CurrentAxis": "A7 - Lyon-Marseille",
-                "WarehouseId": "WH-MRS",
-                "Priority": 1,
-                "CargoType": "Marchandise Générale (Palette)",
-                "DomainKey": "FRET",
-                "Latitude": 44.93,
-                "Longitude": 4.89,
-                "ProgressPct": 42.0,
-                "DelayMinutes": 0,
-                "IncidentReason": "RAS",
-                "DriverVoiceTranscript": "Trafic fluide sur l'axe A7, vitesse nominale.",
-                "WarehouseTextNote": "Quai disponible à l'heure prévue.",
-                "InitialEta": "18:00",
-                "DelayedEta": "18:00",
-                "Timestamp": now_str,
-            },
-            {
-                "TruckId": "TRUCK-01",
-                "DriverToken": "DRV-901",
-                "CurrentAxis": "A1 - Paris-Lille",
-                "WarehouseId": "WH-LIL",
-                "Priority": 3,
-                "CargoType": "Vaccins & Produits Frais (Frigo)",
-                "DomainKey": "FRET",
-                "Latitude": 49.42,
-                "Longitude": 2.81,
-                "ProgressPct": 38.5,
-                "DelayMinutes": 65,
-                "IncidentReason": "Alerte température groupe frigorifique (+7°C)",
-                "DriverVoiceTranscript": (
-                    "Voyant alarme frigo orange sur l'A1, température remontée à +7 degrés sur lot vaccins."
-                ),
-                "WarehouseTextNote": "Priorité absolue : déchargement d'urgence requis dès l'arrivée.",
-                "InitialEta": "18:00",
-                "DelayedEta": "19:05",
-                "Timestamp": now_str,
-            },
-        ]
-
-    producer = EventHubProducerClient.from_connection_string(
-        conn_str=conn_str, eventhub_name=hub_name
-    )
-    with producer:
-        batch = producer.create_batch()
-        for item in samples:
-            batch.add(EventData(json.dumps(item, ensure_ascii=False)))
-        producer.send_batch(batch)
-    return len(samples)
+    return len(vehicles)
 
 
 async def _restart_azure_container_app(
@@ -569,7 +482,6 @@ async def update_domain_profile(
     domain_key = str(payload.get("domain_key") or "FRET").upper().strip()
     payload["domain_key"] = domain_key
     payload["id"] = "DOMAIN_PROFILE"
-    payload["truck_id"] = "DOMAIN_PROFILE"
     payload["updated_at"] = datetime.now(UTC).isoformat()
 
     deleted_count = 0
