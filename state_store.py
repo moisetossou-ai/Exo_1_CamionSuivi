@@ -8,7 +8,7 @@ la scalabilité horizontale (ACA) et la conservation des états (AMQP, HITL, RBA
 """
 
 import os
-from datetime import timezone, datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from azure.cosmos import CosmosClient, PartitionKey
@@ -66,7 +66,7 @@ def init_state_store():
     )
 
     if not count_result or count_result[0] == 0:
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
 
         # Base 100% Vierge : groupe administrateur par défaut uniquement
         default_seeds = [
@@ -102,7 +102,7 @@ def save_partition_checkpoint(
     partition_id: str, sequence_number: int, offset: str = ""
 ):
     container = get_container()
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_iso = datetime.now(UTC).isoformat()
     doc = {
         "id": f"amqp_{partition_id}",
         "type": "amqp_checkpoint",
@@ -119,7 +119,7 @@ def save_partition_checkpoint(
 # -----------------------------------------------------------------------------
 def save_hitl_dossier(event_id: str, truck_id: str, payload: dict[str, Any]):
     container = get_container()
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_iso = datetime.now(UTC).isoformat()
     enriched_payload = {
         **payload,
         "last_signal_at": payload.get("last_signal_at") or now_iso,
@@ -169,7 +169,7 @@ def resolve_hitl_dossier(event_id: str, choice: str) -> dict[str, Any] | None:
     doc_id = f"hitl_{event_id}"
     try:
         item = container.read_item(item=doc_id, partition_key=doc_id)
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
         item["status"] = "RESOLVED"
         item["operator_choice"] = choice
         item["resolved_at"] = now_iso
@@ -276,7 +276,7 @@ def save_rbac_assignment(identifier: str, entity_type: str, roles: list[str]):
         "identifier": clean_id,
         "entity_type": entity_type.strip().upper(),
         "roles": roles,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "updated_at": datetime.now(UTC).isoformat(),
     }
     container.upsert_item(doc)
 

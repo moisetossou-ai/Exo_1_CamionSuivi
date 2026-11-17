@@ -7,7 +7,7 @@ import logging
 import os
 import uuid
 import wave
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from typing import Any
 from urllib.parse import unquote
 
@@ -240,7 +240,7 @@ def _emit_bootstrap_telemetry_burst() -> int:
     if not conn_str or not hub_name:
         return 0
 
-    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    now_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
     samples = [
         {
             "TruckId": "TRUCK-02",
@@ -429,7 +429,7 @@ async def update_and_validate_llm_model(
             },
         )
 
-    validated_at = datetime.now(timezone.utc).isoformat()
+    validated_at = datetime.now(UTC).isoformat()
     updated_by = (
         user.get("preferred_username")
         or user.get("email")
@@ -548,8 +548,8 @@ async def get_usage_history_endpoint():
                         "completion_tokens": c_tok,
                         "total_tokens": t_tok,
                         "requires_hitl": req_hitl,
-                        "iso_time": iso_ts or datetime.now(timezone.utc).isoformat(),
-                        "timestamp": iso_ts or datetime.now(timezone.utc).isoformat(),
+                        "iso_time": iso_ts or datetime.now(UTC).isoformat(),
+                        "timestamp": iso_ts or datetime.now(UTC).isoformat(),
                     }
                 )
 
@@ -602,7 +602,7 @@ async def resolve_hitl_endpoint(req: HitlResolutionRequest):
             status_code=400,
         )
 
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_iso = datetime.now(UTC).isoformat()
     stored_dossier = await asyncio.to_thread(
         resolve_hitl_dossier, req.event_id, req.choice
     )
@@ -814,7 +814,7 @@ async def resolve_hitl_endpoint(req: HitlResolutionRequest):
 @router.post("/api/system/restart-pipeline")
 async def restart_full_pipeline():
     actions_report: list[str] = []
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_iso = datetime.now(UTC).isoformat()
 
     # 1. Réactivation de la gouvernance IA dans Cosmos DB
     container = _get_cosmos_container()
@@ -907,8 +907,8 @@ async def simulate_custom_truck_endpoint(
     data["WarehouseTextNote"] = data["warehouse_text_note"]
     data["is_simulation"] = True
 
-    now_str = datetime.now(timezone.utc).isoformat()
-    event_id = f"EVT-{req.truck_id}-{int(datetime.now(timezone.utc).timestamp())}"
+    now_str = datetime.now(UTC).isoformat()
+    event_id = f"EVT-{req.truck_id}-{int(datetime.now(UTC).timestamp())}"
     hb_state = await asyncio.to_thread(_read_system_heartbeat_sync)
     default_model = normalize_model_name(
         str(hb_state.get("llm_model") or DEPLOYMENT_NAME)

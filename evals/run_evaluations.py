@@ -12,7 +12,7 @@ import asyncio
 import json
 import os
 import sys
-from datetime import timezone, datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -277,7 +277,7 @@ async def run_benchmark_tests(use_mock: bool, passes: int) -> float:
                 "test_id": test_id,
                 "description": test["description"],
                 "status": "PASSED" if test_success else "FAILED",
-                "evaluated_at": datetime.now(timezone.utc).isoformat(),
+                "evaluated_at": datetime.now(UTC).isoformat(),
                 "metrics": {
                     "hitl_expected": test["expected"]["requires_hitl"],
                     "hitl_actual": actual_hitl,
@@ -292,7 +292,7 @@ async def run_benchmark_tests(use_mock: bool, passes: int) -> float:
 
     report_file = REPORTS_DIR / "llm_evaluation_report.json"
     report_data = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "execution_mode": "mock" if use_mock else "cloud_azure_resilient",
         "model": os.getenv("AZURE_OPENAI_DEPLOYMENT_NAME", "gpt-5-mini"),
         "total_tests": len(TEST_BENCHMARKS),

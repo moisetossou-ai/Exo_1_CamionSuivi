@@ -43,15 +43,15 @@
         </div>
         <div>
           <span class="font-bold text-lg tracking-tight bg-gradient-to-r from-white via-slate-100 to-slate-400 bg-clip-text text-transparent">Camion Suivi — Tour de Contrôle</span>
-          <span class="ml-2 text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20">Foundry GA 2025-06-01</span>
+          <span class="ml-2 text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20">100 % Cloud-Native</span>
         </div>
       </div>
       <div class="flex items-center gap-4 text-xs font-medium text-slate-400">
-        <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span> OIDC Zero-Trust</span>
+        <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span> Entra ID Zero-Trust</span>
         <span class="hidden sm:inline-block">•</span>
         <span class="hidden sm:inline-block">LangGraph Fan-Out / Fan-In</span>
         <span class="hidden sm:inline-block">•</span>
-        <span class="hidden sm:inline-block">Azure Maps + Cosmos DB + KQL</span>
+        <span class="hidden sm:inline-block">Azure Maps + Cosmos DB + Foundry</span>
       </div>
     </div>
   </header>
@@ -63,7 +63,7 @@
     <div class="text-center max-w-3xl mx-auto mb-10">
       <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/90 border border-slate-800 text-xs font-medium text-slate-300 mb-4 shadow-inner">
         <i data-lucide="sparkles" class="w-3.5 h-3.5 text-blue-400"></i>
-        Assistant d'Installation Guidé & Pré-configurateur RBAC Microsoft Foundry + Azure Maps
+        Déploiement Automatisé Zero-Config — Microsoft Foundry, Azure Maps, Cosmos DB & Container Apps
       </div>
       <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-white mb-4">
         Déployez votre <span class="bg-gradient-to-r from-blue-400 via-indigo-300 to-teal-300 bg-clip-text text-transparent">Tour de Contrôle IA</span> sans effort
@@ -76,7 +76,7 @@
       </div>
 
       <p class="text-slate-400 text-base sm:text-lg leading-relaxed">
-        Ce portail adapte automatiquement les commandes à votre environnement Azure et GitHub pour déployer Microsoft Foundry, Azure Maps (routage poids lourd temps réel), Cosmos DB et les workers FinOps (flotte 30 camions).
+        Aucune installation locale requise : le script provisionne automatiquement l'application Entra ID (MSAL SPA), compile l'image Docker dans le Cloud (ACR), déploie Cosmos DB Serverless, Azure Maps Gen2 et Microsoft Foundry.
       </p>
     </div>
 
@@ -88,7 +88,7 @@
       </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div>
-          <label class="block text-xs text-slate-400 mb-1">Votre dépôt GitHub (Fork ou Principal)</label>
+          <label class="block text-xs text-slate-400 mb-1">Dépôt GitHub (Principal ou Fork)</label>
           <input id="input-repo" type="text" value="moisetossou-beep/Exo_1_CamionSuivi" oninput="updateDynamicCommands()" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-blue-500">
         </div>
         <div>
@@ -109,27 +109,27 @@
     <!-- 3-Card Guided Journey -->
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-12">
 
-      <!-- Card 1: Cloud Shell / PowerShell Bootstrap (Recommended) -->
+      <!-- Card 1: Déploiement Clé en Main Zero-Config (Recommandé) -->
       <div class="bg-slate-900/70 border border-slate-800 hover:border-blue-500/40 rounded-2xl p-6 transition flex flex-col justify-between shadow-xl relative overflow-hidden group">
         <div>
           <div class="flex items-center justify-between mb-4">
-            <span class="px-2.5 py-1 rounded-md text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">Étape 1 • Recommandé</span>
-            <i data-lucide="terminal" class="w-6 h-6 text-blue-400"></i>
+            <span class="px-2.5 py-1 rounded-md text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">Étape 1 • Zero-Config</span>
+            <i data-lucide="rocket" class="w-6 h-6 text-blue-400"></i>
           </div>
-          <h3 class="text-xl font-bold text-white mb-2">Bootstrap OIDC & RBAC Foundry</h3>
+          <h3 class="text-xl font-bold text-white mb-2">Déploiement Complet en 1 Commande</h3>
           <p class="text-sm text-slate-400 mb-4">
-            Configure l'identité OIDC GitHub Actions, attribue automatiquement le rôle <strong>Utilisateur Foundry</strong> à votre compte et lance le pipeline CI/CD sans secret expirant.
+            Clone le dépôt et exécute <code>deploy.ps1</code> : tout est construit et configuré directement sur Azure sans aucune saisie manuelle.
           </p>
           <ul class="text-xs text-slate-300 space-y-1.5 mb-5">
-            <li class="flex items-center gap-2"><i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i> Crée le SPN avec <code>User Access Administrator</code></li>
-            <li class="flex items-center gap-2"><i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i> Enregistre votre <code>ADMIN_USER_OBJECT_ID</code></li>
-            <li class="flex items-center gap-2"><i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i> Provisionne Foundry, Azure Maps & Workers FinOps</li>
+            <li class="flex items-center gap-2"><i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i> Crée l'App Entra ID SPA & configure les Redirect URIs</li>
+            <li class="flex items-center gap-2"><i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i> Déploie AI Foundry (<code>gpt-5-mini</code>) & build Docker ACR</li>
+            <li class="flex items-center gap-2"><i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i> Provisionne Cosmos DB, Azure Maps & Container Apps</li>
           </ul>
         </div>
         <div>
-          <label class="block text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wider">Commande unique (Cloud Shell / PowerShell) :</label>
+          <label class="block text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wider">Commande unique (PowerShell / Cloud Shell) :</label>
           <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-xs text-slate-300 flex items-center justify-between gap-2 break-all">
-            <span id="cmd-cloudshell">git clone https://github.com/moisetossou-beep/Exo_1_CamionSuivi.git; cd Exo_1_CamionSuivi/deploy; pwsh ./setup_cicd.ps1 -Location "swedencentral"</span>
+            <span id="cmd-cloudshell">git clone https://github.com/moisetossou-beep/Exo_1_CamionSuivi.git; cd Exo_1_CamionSuivi; pwsh ./deploy.ps1 -Location "swedencentral"</span>
             <button onclick="copyToClipboard('cmd-cloudshell')" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition shrink-0" title="Copier">
               <i data-lucide="copy" class="w-4 h-4"></i>
             </button>
@@ -140,28 +140,27 @@
         </div>
       </div>
 
-      <!-- Card 2: Déblocage Express RBAC Foundry & Azure Maps -->
+      <!-- Card 2: Mode CI/CD GitHub Actions (Optionnel) -->
       <div class="bg-slate-900/70 border border-slate-800 hover:border-indigo-500/40 rounded-2xl p-6 transition flex flex-col justify-between shadow-xl relative overflow-hidden group">
         <div>
           <div class="flex items-center justify-between mb-4">
-            <span class="px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">Étape 2 • Droits IA & Cartographie</span>
-            <i data-lucide="key-round" class="w-6 h-6 text-indigo-400"></i>
+            <span class="px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">Option • GitOps OIDC</span>
+            <i data-lucide="git-branch" class="w-6 h-6 text-indigo-400"></i>
           </div>
-          <h3 class="text-xl font-bold text-white mb-2">Foundry & Routage Azure Maps</h3>
+          <h3 class="text-xl font-bold text-white mb-2">Pipeline CI/CD GitHub Actions</h3>
           <p class="text-sm text-slate-400 mb-4">
-            Si vous avez lancé le workflow sans le script d'onboarding, déverrouillez les droits Foundry et vérifiez la clé <code>AZURE_MAPS_SUBSCRIPTION_KEY</code> (repli Haversine automatique si absente) :
+            Si vous souhaitez automatiser les redéploiements à chaque <code>git push</code> sur votre fork sans secret expirant :
           </p>
           <div class="p-3 bg-slate-950/90 border border-indigo-500/20 rounded-xl text-xs text-slate-300 space-y-2 mb-4">
-            <div class="font-semibold text-indigo-300">Option A — En 2 clics dans le navigateur :</div>
-            <p class="text-slate-400">1. Cliquez sur <strong>« M'attribuer le rôle Utilisateur Foundry »</strong> puis sur <strong>« Résoudre »</strong> dans le bandeau.</p>
-            <p class="text-slate-400">2. Vérifiez que le fournisseur <code>Microsoft.Maps</code> est enregistré sur l'abonnement.</p>
+            <div class="font-semibold text-indigo-300">Configuration OIDC automatisée :</div>
+            <p class="text-slate-400">Crée le Service Principal fédéré, attribue le rôle <strong>Utilisateur Foundry</strong> et injecte les variables GitHub.</p>
           </div>
         </div>
         <div>
-          <label class="block text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wider">Option B — Commande PowerShell d'auto-réparation :</label>
+          <label class="block text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wider">Commande Bootstrap CI/CD :</label>
           <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-xs text-slate-300 flex items-center justify-between gap-2 break-all">
-            <span id="cmd-foundry-rbac">$S=(az account show --query id -o tsv).Trim(); $U=(az ad signed-in-user show --query id -o tsv).Trim(); az provider register --namespace Microsoft.Maps; az role assignment create --assignee-object-id $U --assignee-principal-type User --role "53ca6127-db72-4b80-b1b0-d745d6d5456d" --scope "/subscriptions/$S"</span>
-            <button onclick="copyToClipboard('cmd-foundry-rbac')" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition shrink-0" title="Copier">
+            <span id="cmd-cicd">cd Exo_1_CamionSuivi/deploy; pwsh ./setup_cicd.ps1 -GitHubRepo "moisetossou-beep/Exo_1_CamionSuivi" -Location "swedencentral"</span>
+            <button onclick="copyToClipboard('cmd-cicd')" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition shrink-0" title="Copier">
               <i data-lucide="copy" class="w-4 h-4"></i>
             </button>
           </div>
@@ -171,20 +170,20 @@
         </div>
       </div>
 
-      <!-- Card 3: Grand Compte & DSI Help -->
+      <!-- Card 3: Grand Compte & Remise à Zéro -->
       <div class="bg-slate-900/70 border border-slate-800 hover:border-teal-500/40 rounded-2xl p-6 transition flex flex-col justify-between shadow-xl relative overflow-hidden group">
         <div>
           <div class="flex items-center justify-between mb-4">
-            <span class="px-2.5 py-1 rounded-md text-xs font-semibold bg-teal-500/10 text-teal-400 border border-teal-500/20">Étape 3 • Entreprise & DSI</span>
+            <span class="px-2.5 py-1 rounded-md text-xs font-semibold bg-teal-500/10 text-teal-400 border border-teal-500/20">Étape 3 • Entreprise & Reset</span>
             <i data-lucide="shield-alert" class="w-6 h-6 text-teal-400"></i>
           </div>
           <h3 class="text-xl font-bold text-white mb-2">Délégation DSI & Remise à Zéro</h3>
           <p class="text-sm text-slate-400 mb-4">
-            Votre compte entreprise est restreint ? Générez le ticket DSI pré-rempli ou utilisez la commande de remise à zéro complète (Clean Slate) pour tester le pipeline à blanc.
+            Besoin des droits auprès de votre DSI ou envie de purger intégralement l'environnement (RG + Entra ID + corbeille OpenAI) pour repartir d'une base vierge ?
           </p>
-          <label class="block text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wider">Commande Clean Slate (Purge totale RG + Soft-Delete) :</label>
+          <label class="block text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wider">Commande Clean Slate (Purge totale) :</label>
           <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-xs text-slate-300 flex items-center justify-between gap-2 break-all mb-4">
-            <span id="cmd-reset">$APP=(az ad app list --display-name "TourDeControle-Web-Prod" --query "[0].appId" -o tsv); if($APP){az ad app delete --id $APP}; az group delete -n rg-tourcontrole-prod --yes</span>
+            <span id="cmd-reset">az ad app list --query "[?starts_with(displayName,'TourDeControle')].appId" -o tsv | ForEach-Object { az ad app delete --id $_ }; az group delete -n rg-tourcontrole-prod --yes</span>
             <button onclick="copyToClipboard('cmd-reset')" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition shrink-0" title="Copier">
               <i data-lucide="copy" class="w-4 h-4"></i>
             </button>
@@ -199,15 +198,15 @@
 
     </div>
 
-    <!-- Interactive Checklist of User Actions -->
+    <!-- Interactive Checklist -->
     <div class="bg-slate-900/60 border border-slate-800 rounded-3xl p-6 sm:p-8 backdrop-blur mb-12 shadow-2xl">
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 pb-6 border-b border-slate-800">
         <div>
           <h2 class="text-xl font-bold text-white flex items-center gap-2.5">
             <i data-lucide="list-checks" class="w-5 h-5 text-blue-400"></i>
-            Check-list interactive de validation (Ce que fait le script vs Ce que vous vérifiez)
+            Check-list interactive de validation Zero-Config
           </h2>
-          <p class="text-sm text-slate-400 mt-1">Cochez les étapes au fur et à mesure ou lancez le simulateur de pré-vol.</p>
+          <p class="text-sm text-slate-400 mt-1">Simulez les 4 contrôles exécutés automatiquement par <code>deploy.ps1</code>.</p>
         </div>
         <button id="btn-run-check" onclick="runPreflightCheck()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm flex items-center gap-2 shadow-lg shadow-blue-600/30 transition shrink-0">
           <i data-lucide="play" class="w-4 h-4"></i> Simuler le contrôle Pré-Vol
@@ -220,8 +219,8 @@
             <i data-lucide="circle-dashed" class="w-4 h-4 text-slate-400"></i>
           </div>
           <div>
-            <div class="text-sm font-semibold text-slate-200">1. Fédération OIDC</div>
-            <div class="status-desc text-xs text-slate-400 mt-0.5">Variables <code>AZURE_CLIENT_ID</code>, <code>TENANT_ID</code>, <code>SUBSCRIPTION_ID</code></div>
+            <div class="text-sm font-semibold text-slate-200">1. App Entra ID SPA</div>
+            <div class="status-desc text-xs text-slate-400 mt-0.5">Création automatique & injection des Redirect URIs HTTPS</div>
           </div>
         </div>
 
@@ -230,8 +229,8 @@
             <i data-lucide="circle-dashed" class="w-4 h-4 text-slate-400"></i>
           </div>
           <div>
-            <div class="text-sm font-semibold text-slate-200">2. Droits RBAC Foundry</div>
-            <div class="status-desc text-xs text-slate-400 mt-0.5">Rôle <code>User Access Admin</code> + GUID <code>53ca6127...</code> (Utilisateur Foundry)</div>
+            <div class="text-sm font-semibold text-slate-200">2. Build Cloud ACR</div>
+            <div class="status-desc text-xs text-slate-400 mt-0.5">Compilation Docker FastAPI sur Azure sans Docker local</div>
           </div>
         </div>
 
@@ -241,7 +240,7 @@
           </div>
           <div>
             <div class="text-sm font-semibold text-slate-200">3. Foundry & Azure Maps</div>
-            <div class="status-desc text-xs text-slate-400 mt-0.5">Compte GA <code>2025-06-01</code> + API Route Directions Poids Lourd (<code>Microsoft.Maps</code>)</div>
+            <div class="status-desc text-xs text-slate-400 mt-0.5">Modèle <code>gpt-5-mini</code> + API Route Directions Gen2</div>
           </div>
         </div>
 
@@ -250,8 +249,8 @@
             <i data-lucide="circle-dashed" class="w-4 h-4 text-slate-400"></i>
           </div>
           <div>
-            <div class="text-sm font-semibold text-slate-200">4. Tracing & FinOps 30 Camions</div>
-            <div class="status-desc text-xs text-slate-400 mt-0.5">Spans OTel parallèles, Edge Gating 0-Token & Cooldown 15 min</div>
+            <div class="text-sm font-semibold text-slate-200">4. Cosmos DB Serverless</div>
+            <div class="status-desc text-xs text-slate-400 mt-0.5">Partitionnement <code>/id</code> & secret OpenAI lié Zero-Trust</div>
           </div>
         </div>
       </div>
@@ -281,27 +280,25 @@
         </div>
         <div>
           <h3 class="text-lg font-bold text-white">Modèle de demande pour votre DSI / Équipe Cloud</h3>
-          <p class="text-xs text-slate-400">Inclut les droits Microsoft Foundry (GA 2025-06-01), Azure Maps, Container Apps, Cosmos DB et Eventstream</p>
+          <p class="text-xs text-slate-400">Droits nécessaires pour exécuter deploy.ps1 sur une souscription restreinte</p>
         </div>
       </div>
 
       <div class="relative mb-6">
-        <textarea id="dsi-text" readonly rows="19" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs text-slate-300 focus:outline-none focus:ring-1 focus:ring-teal-500 select-all leading-relaxed">Bonjour l'équipe Cloud & Infrastructure,
+        <textarea id="dsi-text" readonly rows="16" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs text-slate-300 focus:outline-none focus:ring-1 focus:ring-teal-500 select-all leading-relaxed">Bonjour l'équipe Cloud & Infrastructure,
 
-Dans le cadre du déploiement automatisé (GitOps OIDC) de la solution "Camion Suivi — Tour de Contrôle" (Azure Container Apps + Cosmos DB Serverless + Microsoft Foundry AIServices + Azure Maps + Event Hubs/KQL), merci de configurer les éléments suivants :
+Dans le cadre du déploiement de la solution "Camion Suivi — Tour de Contrôle" (Azure Container Apps + Cosmos DB Serverless + Azure AI Foundry + Azure Maps Gen2 + ACR), merci de m'accorder les droits suivants :
 
-1. Groupe de ressources cible : "rg-tourcontrole-prod" (Région recommandée : swedencentral)
-2. Droits RBAC pour le Service Principal GitHub Actions (OIDC) :
-   - "Contributor" (Contributeur)
-   - "User Access Administrator" (Administrateur de l'accès utilisateur) afin que le pipeline puisse attribuer automatiquement le rôle "Azure AI User" (GUID: 53ca6127-db72-4b80-b1b0-d745d6d5456d) à l'identité managée du projet Microsoft Foundry ("proj-tourcontrole-prod").
-3. Droits RBAC pour mon compte utilisateur :
-   - "Azure AI User" / "Utilisateur Foundry" (53ca6127-db72-4b80-b1b0-d745d6d5456d)
-   - "Azure AI Administrator" (b78c5d69-af96-48a3-bf8d-a8b4d589de94)
-4. Enregistrement des Resource Providers sur la souscription :
-   - Microsoft.ContainerRegistry, Microsoft.App, Microsoft.DocumentDB, Microsoft.OperationalInsights, Microsoft.Insights, Microsoft.CognitiveServices, Microsoft.ApiManagement, Microsoft.EventHub, Microsoft.Kusto, Microsoft.Maps.
-
-5. Microsoft Entra ID (App Registration "TourDeControle-Web-Prod") :
-   - Application ID URI : api://[CLIENT_ID] avec le scope "access_as_user" activé.
+1. Groupe de ressources cible : "rg-tourcontrole-prod" (Région : swedencentral)
+2. Rôle RBAC sur ce groupe de ressources : "Contributor" (Contributeur)
+3. Enregistrement des Resource Providers sur la souscription :
+   - Microsoft.ContainerRegistry
+   - Microsoft.App
+   - Microsoft.DocumentDB
+   - Microsoft.OperationalInsights
+   - Microsoft.CognitiveServices
+   - Microsoft.Maps
+4. Microsoft Entra ID : autorisation de créer une App Registration SPA (ou création d'une application "TourDeControle-SPA" avec redirection vers l'URL Container Apps).
 
 Merci d'avance pour votre accompagnement.</textarea>
         <button onclick="copyToClipboard('dsi-text')" class="absolute top-3 right-3 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-medium text-xs flex items-center gap-1.5 transition">
@@ -339,7 +336,10 @@ Merci d'avance pour votre accompagnement.</textarea>
 
       const subParam = sub ? ` -SubscriptionId "${sub}"` : '';
       document.getElementById('cmd-cloudshell').innerText =
-        `git clone https://github.com/${repo}.git; cd ${repoName}/deploy; pwsh ./setup_cicd.ps1 -GitHubRepo "${repo}" -Location "${loc}"${subParam}`;
+        `git clone https://github.com/${repo}.git; cd ${repoName}; pwsh ./deploy.ps1 -Location "${loc}"${subParam}`;
+
+      document.getElementById('cmd-cicd').innerText =
+        `cd ${repoName}/deploy; pwsh ./setup_cicd.ps1 -GitHubRepo "${repo}" -Location "${loc}"${subParam}`;
 
       document.getElementById('link-gh-actions').href = `https://github.com/${repo}/actions`;
       document.getElementById('img-gh-badge').src = `https://github.com/${repo}/actions/workflows/deploy.yml/badge.svg`;
@@ -381,23 +381,23 @@ Merci d'avance pour votre accompagnement.</textarea>
       const steps = [
         {
           id: 'check-auth',
-          log: '[OK] Fédération OIDC GitHub Actions validée (AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, ADMIN_USER_OBJECT_ID).',
-          delay: 700
+          log: '[OK] Application Entra ID SPA créée automatiquement et Redirect URI HTTPS injecté via Microsoft Graph.',
+          delay: 650
         },
         {
           id: 'check-rbac',
-          log: '[OK] Rôle User Access Administrator actif. GUID 53ca6127-db72-4b80-b1b0-d745d6d5456d (Utilisateur Foundry) attribué à votre compte et à l\'identité managée du projet.',
-          delay: 900
+          log: '[OK] Image Docker FastAPI compilée dans le Cloud sur Azure Container Registry (az acr build).',
+          delay: 800
         },
         {
           id: 'check-providers',
-          log: '[OK] Compte Foundry GA 2025-06-01 (*.services.ai.azure.com) et fournisseur Microsoft.Maps (Route Directions Poids Lourd) validés.',
-          delay: 900
+          log: '[OK] Azure AI Foundry (gpt-5-mini) et Azure Maps Gen2 (Microsoft.Maps) provisionnés et testés.',
+          delay: 800
         },
         {
           id: 'check-ai',
-          log: '[OK] Graphe parallèle LangGraph (RSE KQL + Azure Maps -> Supervisor), calibrage FinOps 30 camions et Tracing OpenTelemetry connectés.',
-          delay: 900
+          log: '[OK] Cosmos DB Serverless (/id) et Container Apps connectés en Zero-Trust.',
+          delay: 800
         }
       ];
 
@@ -421,7 +421,7 @@ Merci d'avance pour votre accompagnement.</textarea>
 
       const finalLine = document.createElement('div');
       finalLine.className = 'pt-2 text-emerald-400 font-bold';
-      finalLine.innerText = '✔ Tout est aligné : exécutez la commande de la Carte 1 dans Azure Cloud Shell pour configurer et lancer votre déploiement !';
+      finalLine.innerText = '✔ Tout est aligné : lancez simplement pwsh ./deploy.ps1 pour déployer votre environnement !';
       terminalLogs.appendChild(finalLine);
 
       btn.disabled = false;

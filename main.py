@@ -5,7 +5,7 @@ import os
 import sys
 import uuid
 from contextlib import asynccontextmanager
-from datetime import timezone, datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from azure.cosmos import CosmosClient, PartitionKey, exceptions
@@ -182,7 +182,7 @@ def get_fleet_state():
             {
                 "id": "SYSTEM_HEARTBEAT",
                 "truck_id": "SYSTEM_HEARTBEAT",
-                "last_seen_epoch": datetime.now(timezone.utc).timestamp(),
+                "last_seen_epoch": datetime.now(UTC).timestamp(),
                 "ai_enabled": ai_status,
                 "allowed_priorities": allowed,
             }
@@ -216,7 +216,7 @@ def resolve_truck_in_cosmos(payload: HitlResolvePayload):
         if not doc:
             return {"status": "not_found"}
 
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
         original_delay = int(doc.get("delay_minutes") or doc.get("delay") or 0)
         original_cost = float(doc.get("cost_eur") or doc.get("cost") or 0.0)
         original_prio = int(doc.get("priority") or 1)
@@ -291,7 +291,7 @@ def log_usage_cosmos(payload: UsageLogPayload):
         doc["type"] = "HISTORY_USAGE"
         doc["ttl"] = 7776000  # 90 Jours
         if not doc.get("iso_time"):
-            doc["iso_time"] = datetime.now(timezone.utc).isoformat()
+            doc["iso_time"] = datetime.now(UTC).isoformat()
         container.upsert_item(doc)
         return {"status": "ok"}
     except Exception as e:  # noqa: BLE001
@@ -315,7 +315,7 @@ def toggle_ai_analysis(payload: AiTogglePayload):
             {
                 "id": "SYSTEM_HEARTBEAT",
                 "truck_id": "SYSTEM_HEARTBEAT",
-                "last_seen_epoch": datetime.now(timezone.utc).timestamp(),
+                "last_seen_epoch": datetime.now(UTC).timestamp(),
                 "ai_enabled": payload.enabled,
                 "allowed_priorities": allowed,
             }
