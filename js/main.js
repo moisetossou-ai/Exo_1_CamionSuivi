@@ -1042,6 +1042,7 @@ function setupEventListeners() {
     const idx = actionTarget.dataset.idx;
 
     if (action === 'focus-map') {
+        state.selectedFleetTruckId = id;
         focusTruckOnMap(id);
     }
     else if (action === 'focus-hitl') {
@@ -2039,11 +2040,13 @@ function renderFleetFiltered(trucks) {
 
   container.innerHTML = active.map(t => {
     const isCritical = t.status === "critical"; const isP3 = Number(t.priority) === 3;
+    const isSelected = state.selectedFleetTruckId && String(state.selectedFleetTruckId).toUpperCase() === String(t.id).toUpperCase();
     const cardStyle = isCritical ? "bg-amber-100/90 border-amber-500 ring-2 ring-amber-400 shadow-md" : (isP3 ? "bg-indigo-50/40 border-indigo-200 shadow-sm" : "bg-white border-slate-200 shadow-sm");
+    const selectedClass = isSelected ? "fleet-card-active" : "";
     const cargoHtml = t.cargo ? `<div class="text-[10px] text-indigo-900 truncate italic"><i class="fa-solid fa-box-open mr-1"></i>${t.cargo}</div>` : '';
     const criticalDot = isCritical ? "bg-amber-600 animate-ping" : (isP3 ? "bg-indigo-500" : "bg-emerald-500");
 
-    return `<div data-action="focus-map" data-id="${t.id}" class="p-3 rounded-xl border ${cardStyle} cursor-pointer hover:border-cyan-400 transition-all flex flex-col justify-between gap-1.5 relative overflow-hidden min-h-[125px] shrink-0" title="Plaque: ${t.license_plate || '-'}">
+    return `<div data-action="focus-map" data-id="${t.id}" class="p-3 rounded-xl border ${cardStyle} ${selectedClass} cursor-pointer hover:border-cyan-400 transition-all flex flex-col justify-between gap-1.5 relative overflow-hidden min-h-[125px] shrink-0" title="Plaque: ${t.license_plate || '-'}">
       ${isCritical ? '<div class="absolute top-0 right-0 w-28 h-1.5 bg-gradient-to-l from-amber-500 to-amber-300 animate-pulse"></div>' : ''}
       <div class="flex items-center justify-between">
         <span class="font-bold text-xs flex items-center gap-1.5 ${isCritical ? 'text-amber-950 font-extrabold' : 'text-slate-900'}"><i class="fa-solid ${vehicleIcon}"></i> ${t.id}</span>
@@ -3237,16 +3240,16 @@ function addLog(type, msg, customTime = null) {
 
   let vehicleBadgeHtml = '';
   if (detectedId && !/^(P[0-3]|DRV-|HIST-|EVT-|RBAC-|SYSTEM-|DOMAIN-)/.test(detectedId)) {
-    let badgeStyle = 'bg-cyan-100 text-cyan-950 border-cyan-400';
+    let badgeStyle = 'bg-cyan-100 text-cyan-950 border-cyan-500';
     let badgeIcon = 'fa-truck';
     if (detectedId.startsWith('TAXI')) {
-      badgeStyle = 'bg-amber-100 text-amber-950 border-amber-400';
+      badgeStyle = 'bg-amber-100 text-amber-950 border-amber-500';
       badgeIcon = 'fa-taxi';
     } else if (detectedId.startsWith('BUS')) {
-      badgeStyle = 'bg-indigo-100 text-indigo-950 border-indigo-400';
+      badgeStyle = 'bg-indigo-100 text-indigo-950 border-indigo-500';
       badgeIcon = 'fa-bus';
     }
-    vehicleBadgeHtml = `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border-2 font-mono font-black text-xs tracking-wide shadow-xs ${badgeStyle}"><i class="fa-solid ${badgeIcon}"></i>${detectedId}</span>`;
+    vehicleBadgeHtml = `<span class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-lg border-2 font-mono font-black text-sm tracking-wide shadow-xs ${badgeStyle}"><i class="fa-solid ${badgeIcon}"></i>${detectedId}</span>`;
   }
 
   // Extraction du badge d'état entre crochets [ESCALADE HITL], [ARBITRAGE VALIDER], etc.
@@ -3265,21 +3268,21 @@ function addLog(type, msg, customTime = null) {
     const isAlert = isHitl || /ALERTE|CRITIQUE|ÉCHOUÉ/i.test(tagLabel);
     const isOk = isAuto || /VALID|RÉSOLU|APPROUV|RELANCE/i.test(tagLabel);
     const tagClass = isAlert
-      ? 'bg-rose-100 text-rose-800 border-rose-300'
+      ? 'bg-rose-100 text-rose-900 border-rose-400'
       : isOk
-        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-        : 'bg-slate-200 text-slate-800 border-slate-300';
-    statusBadgeHtml = `<span class="px-2.5 py-0.5 rounded-md border font-mono font-bold text-[11px] ${tagClass}">${tagLabel}</span>`;
+        ? 'bg-emerald-100 text-emerald-900 border-emerald-400'
+        : 'bg-slate-200 text-slate-900 border-slate-400';
+    statusBadgeHtml = `<span class="px-2.5 py-1 rounded-md border font-mono font-extrabold text-xs ${tagClass}">${tagLabel}</span>`;
   }
 
-  // Mettre en gras et plus grand la référence véhicule dans le corps du texte également
+  // Mettre en gras et en police agrandie (14px) la référence véhicule dans le descriptif
   if (detectedId) {
     const escapedId = detectedId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    bodyText = bodyText.replace(new RegExp(`\\b${escapedId}\\b`, 'gi'), `<strong class="font-mono font-black text-xs text-slate-950 bg-slate-100 px-1 rounded">${detectedId}</strong>`);
+    bodyText = bodyText.replace(new RegExp(`\\b${escapedId}\\b`, 'gi'), `<strong class="font-mono font-black text-sm text-cyan-950 bg-cyan-50 border border-cyan-200 px-1.5 py-0.5 rounded">${detectedId}</strong>`);
   }
 
   const logDiv = document.createElement('div');
-  logDiv.className = "p-3.5 rounded-xl bg-white border border-slate-200 shadow-xs space-y-2 hover:border-cyan-400 transition-all cursor-pointer";
+  logDiv.className = "p-4 rounded-xl bg-white border border-slate-200 shadow-xs space-y-2.5 hover:border-cyan-400 transition-all cursor-pointer";
   logDiv.dataset.logCategory = logCategory;
   logDiv.dataset.searchNorm = `${rawText} ${timeDisplay}`
     .normalize('NFD')
@@ -3290,17 +3293,17 @@ function addLog(type, msg, customTime = null) {
   logDiv.innerHTML = `
     <div class="flex justify-between items-center gap-2 flex-wrap">
       <div class="flex items-center gap-2 flex-wrap">
-        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-300 font-mono font-black text-xs text-slate-950">
-          <i class="fa-regular fa-clock text-slate-700"></i>${timeDisplay}
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-100 border border-slate-300 font-mono font-extrabold text-sm text-slate-950">
+          <i class="fa-regular fa-calendar-check text-cyan-700"></i>${timeDisplay}
         </span>
         ${vehicleBadgeHtml}
         ${statusBadgeHtml}
       </div>
-      <button data-action="speak-text" data-text="${safeMsg}" class="text-slate-500 hover:text-cyan-700 bg-slate-50 hover:bg-cyan-50 border border-slate-200 rounded-lg cursor-pointer p-1.5 transition shrink-0" title="Écouter">
-        <i class="fa-solid fa-volume-high text-xs pointer-events-none"></i>
+      <button data-action="speak-text" data-text="${safeMsg}" class="text-slate-500 hover:text-cyan-700 bg-slate-50 hover:bg-cyan-50 border border-slate-200 rounded-lg cursor-pointer p-2 transition shrink-0" title="Écouter">
+        <i class="fa-solid fa-volume-high text-sm pointer-events-none"></i>
       </button>
     </div>
-    <div class="text-slate-800 leading-relaxed text-xs">${bodyText}</div>
+    <div class="text-slate-900 font-medium leading-relaxed text-sm">${bodyText}</div>
   `;
   el.prepend(logDiv);
   applyLogsFilter();
