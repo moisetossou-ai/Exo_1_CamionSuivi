@@ -2045,8 +2045,7 @@ Règles strictes :
     </div>
   </div>
   <script type="module" src="./js/main.js"></script>
-
-  <!-- Contrôleur complet Zone 1 (Tri, Filtres & Recherche État de la Flotte) & Zone 2 (Clic Journal -> Carte Camion + GPS) -->
+<!-- Contrôleur optimisé Zone 1 (Tri, Filtres Flotte) & Zone 2 (Clic Journal -> Carte Camion) -->
   <script>
     document.addEventListener("DOMContentLoaded", () => {
       const fleetGrid = document.getElementById("fleet-grid");
@@ -2054,7 +2053,6 @@ Règles strictes :
       const activeEventCard = document.getElementById("active-event-card");
       const fleetVisibleCount = document.getElementById("fleet-visible-count");
 
-      // Contrôles dédiés Zone 1 (État de la Flotte)
       const zoneSearchInput = document.getElementById("fleet-zone-search");
       const zoneSortSelect = document.getElementById("fleet-zone-sort");
       const zoneSortDirBtn = document.getElementById("fleet-zone-sort-dir");
@@ -2064,17 +2062,27 @@ Règles strictes :
       const zoneCargoSelect = document.getElementById("fleet-zone-cargo");
       const btnResetFleetZone = document.getElementById("btn-reset-fleet-zone");
 
-      // Contrôles globaux du bandeau supérieur
       const dashLimitFilter = document.getElementById("dash-limit-filter");
       const dashCargoFilter = document.getElementById("dash-cargo-filter");
       const dashSearchInput = document.getElementById("dash-search-input");
       const btnResetDashFilters = document.getElementById("btn-reset-dash-filters");
+
+      // Filet de sécurité : avertir immédiatement si MSAL CDN est bloqué par le navigateur
+      const authBtn = document.getElementById("auth-action-btn");
+      if (authBtn) {
+        authBtn.addEventListener("click", () => {
+          if (typeof window.msal === "undefined") {
+            alert("La bibliothèque Microsoft Entra ID (msal-browser) a été bloquée par le navigateur ou le réseau. Vérifiez le bouclier anti-pistage sur cdn.jsdelivr.net.");
+          }
+        });
+      }
 
       if (!fleetGrid || !logsContainer) return;
 
       const signalOrderMap = new Map();
       let sequenceCounter = 0;
       let isUpdatingGrid = false;
+      let rafScheduled = false;
 
       const normalize = (str) =>
         (str || "")
@@ -2092,35 +2100,25 @@ Règles strictes :
         return match ? match[1].toUpperCase() : null;
       };
 
+      // Lecture pure via textContent (aucun reflow synchrone innerText)
       const parseCardMetadata = (card) => {
         const text = (card.textContent || "").replace(/\s+/g, " ").trim();
         const id = extractTruckId(card) || "";
 
-        // Priorité (P3 / P2 / P1)
         let priority = 1;
         if (/\bP3\b/i.test(text)) priority = 3;
         else if (/\bP2\b/i.test(text)) priority = 2;
 
-        // Retard (+35m, +10m, Nominal => 0)
         const delayMatch = text.match(/\+(\d+)\s*m\b/i);
         const delay = delayMatch ? parseInt(delayMatch[1], 10) : 0;
 
-        // Axe (ex: A7 - Valence-Avignon)
-        const axisMatch = text.match(/\b(A\d{1,3}\s*-\s*[^•\n]+?)(?=\s+(?:Organes|Produits|Composants|Pneus|Sérums|Marchandise|Matériel|Vaccins|Colis|Pièces|Conteneur|Matériaux|En transit|Nominal|\+\d+m)|$)/i);
+        const axisMatch = text.match(
+          /\b(A\d{1,3}\s*-\s*[^•\n]+?)(?=\s+(?:Organes|Produits|Composants|Pneus|Sérums|Marchandise|Matériel|Vaccins|Colis|Pièces|Conteneur|Matériaux|En transit|Nominal|\+\d+m)|$)/i
+        );
         const axis = axisMatch ? axisMatch[1].trim() : "";
 
-        // Cargaison (extraite depuis la ligne italique/icône boîte de la carte)
         const italicEl = card.querySelector(".italic, [class*='italic']");
-        let cargo = italicEl ? italicEl.textContent.trim() : "";
-        if (!cargo) {
-          const lines = (card.innerText || "")
-            .split("\n")
-            .map((l) => l.trim())
-            .filter(Boolean);
-          if (lines.length >= 3) {
-            cargo = lines[2];
-          }
-        }
+        const cargo = italicEl ? (italicEl.textContent || "").trim() : "";
 
         return {
           id,
@@ -2144,7 +2142,6 @@ Règles strictes :
 
         const currentZoneVal = zoneCargoSelect.value;
         const sortedCargos = Array.from(cargos).sort((a, b) => a.localeCompare(b, "fr"));
-
         const existingOptions = Array.from(zoneCargoSelect.options)
           .slice(1)
           .map((o) => o.value);
@@ -2192,7 +2189,6 @@ Règles strictes :
           const zoneCargoFilter = zoneCargoSelect ? zoneCargoSelect.value : "ALL";
           const zoneQuery = normalize(zoneSearchInput ? zoneSearchInput.value : "");
 
-          // Filtres globaux du haut (également pris en compte)
           const topCargoFilter = dashCargoFilter ? dashCargoFilter.value : "ALL";
           const topQuery = normalize(dashSearchInput ? dashSearchInput.value : "");
           const topLimit = dashLimitFilter ? dashLimitFilter.value : "ALL";
@@ -2204,7 +2200,6 @@ Règles strictes :
             return { card, idx, rank, ...meta };
           });
 
-          // 1. Tri des cartes
           enriched.sort((a, b) => {
             let cmp = 0;
             if (sortBy === "recent") {
@@ -2220,26 +2215,23 @@ Règles strictes :
               cmp = a.axis.localeCompare(b.axis, "fr", { numeric: true });
               return sortDir === "asc" ? cmp : -cmp;
             }
-
             if (cmp !== 0) return cmp * dirFactor;
             return a.idx - b.idx;
           });
 
-          // Réordonner dans le DOM
-          enriched.forEach(({ card }) => {
-            fleetGrid.appendChild(card);
+          // Réordonner uniquement si l'ordre DOM a réellement changé
+          enriched.forEach(({ card }, targetIdx) => {
+            if (fleetGrid.children[targetIdx] !== card) {
+              fleetGrid.appendChild(card);
+            }
           });
 
-          // 2. Filtrage combiné (Zone Flotte + Barre supérieure)
           let visibleCount = 0;
           const maxVisible = topLimit !== "ALL" ? parseInt(topLimit, 10) : Infinity;
 
           enriched.forEach((item) => {
             let matches = true;
-
-            if (prioFilter !== "ALL" && String(item.priority) !== prioFilter) {
-              matches = false;
-            }
+            if (prioFilter !== "ALL" && String(item.priority) !== prioFilter) matches = false;
             if (matches && statusFilter !== "ALL") {
               if (statusFilter === "DELAYED" && item.delay <= 0) matches = false;
               if (statusFilter === "CRITICAL" && item.delay <= 30) matches = false;
@@ -2251,15 +2243,9 @@ Règles strictes :
             if (matches && topCargoFilter !== "ALL") {
               if (!item.fullTextNorm.includes(normalize(topCargoFilter))) matches = false;
             }
-            if (matches && zoneQuery && !item.fullTextNorm.includes(zoneQuery)) {
-              matches = false;
-            }
-            if (matches && topQuery && !item.fullTextNorm.includes(topQuery)) {
-              matches = false;
-            }
-            if (matches && visibleCount >= maxVisible) {
-              matches = false;
-            }
+            if (matches && zoneQuery && !item.fullTextNorm.includes(zoneQuery)) matches = false;
+            if (matches && topQuery && !item.fullTextNorm.includes(topQuery)) matches = false;
+            if (matches && visibleCount >= maxVisible) matches = false;
 
             if (matches) {
               item.card.classList.remove("hidden");
@@ -2271,7 +2257,6 @@ Règles strictes :
             }
           });
 
-          // Message si aucun véhicule ne correspond aux filtres
           let emptyBanner = fleetGrid.querySelector("#fleet-empty-filter-msg");
           if (visibleCount === 0) {
             if (!emptyBanner) {
@@ -2298,6 +2283,15 @@ Règles strictes :
         }
       };
 
+      const scheduleFleetUpdate = () => {
+        if (rafScheduled) return;
+        rafScheduled = true;
+        requestAnimationFrame(() => {
+          rafScheduled = false;
+          applyFleetSortAndFilters();
+        });
+      };
+
       const findFleetCard = (truckId) => {
         if (!truckId) return null;
         const target = truckId.toUpperCase();
@@ -2322,8 +2316,7 @@ Règles strictes :
       };
 
       const bindLogEntries = () => {
-        const entries = Array.from(logsContainer.children);
-        entries.forEach((entry) => {
+        Array.from(logsContainer.children).forEach((entry) => {
           const truckId = extractTruckId(entry);
           if (!truckId) return;
           entry.dataset.truckId = truckId;
@@ -2348,13 +2341,8 @@ Règles strictes :
         });
       };
 
-      // Écouteurs sur les contrôles dédiés de la zone ÉTAT DE LA FLOTTE
-      if (zoneSearchInput) {
-        zoneSearchInput.addEventListener("input", applyFleetSortAndFilters);
-      }
-      if (zoneSortSelect) {
-        zoneSortSelect.addEventListener("change", applyFleetSortAndFilters);
-      }
+      if (zoneSearchInput) zoneSearchInput.addEventListener("input", scheduleFleetUpdate);
+      if (zoneSortSelect) zoneSortSelect.addEventListener("change", scheduleFleetUpdate);
       if (zoneSortDirBtn) {
         zoneSortDirBtn.addEventListener("click", () => {
           const nextDir = zoneSortDirBtn.dataset.dir === "desc" ? "asc" : "desc";
@@ -2365,18 +2353,12 @@ Règles strictes :
                 ? "fa-solid fa-arrow-down-wide-short"
                 : "fa-solid fa-arrow-up-short-wide";
           }
-          applyFleetSortAndFilters();
+          scheduleFleetUpdate();
         });
       }
-      if (zonePrioritySelect) {
-        zonePrioritySelect.addEventListener("change", applyFleetSortAndFilters);
-      }
-      if (zoneStatusSelect) {
-        zoneStatusSelect.addEventListener("change", applyFleetSortAndFilters);
-      }
-      if (zoneCargoSelect) {
-        zoneCargoSelect.addEventListener("change", applyFleetSortAndFilters);
-      }
+      if (zonePrioritySelect) zonePrioritySelect.addEventListener("change", scheduleFleetUpdate);
+      if (zoneStatusSelect) zoneStatusSelect.addEventListener("change", scheduleFleetUpdate);
+      if (zoneCargoSelect) zoneCargoSelect.addEventListener("change", scheduleFleetUpdate);
       if (btnResetFleetZone) {
         btnResetFleetZone.addEventListener("click", () => {
           if (zoneSearchInput) zoneSearchInput.value = "";
@@ -2386,40 +2368,32 @@ Règles strictes :
           if (zonePrioritySelect) zonePrioritySelect.value = "ALL";
           if (zoneStatusSelect) zoneStatusSelect.value = "ALL";
           if (zoneCargoSelect) zoneCargoSelect.value = "ALL";
-          applyFleetSortAndFilters();
+          scheduleFleetUpdate();
         });
       }
 
-      // Écouteurs sur les filtres du bandeau supérieur (pour que les deux restent synchronisés)
-      if (dashLimitFilter) {
-        dashLimitFilter.addEventListener("change", applyFleetSortAndFilters);
-      }
+      if (dashLimitFilter) dashLimitFilter.addEventListener("change", scheduleFleetUpdate);
       if (dashCargoFilter) {
         dashCargoFilter.addEventListener("change", () => {
           if (zoneCargoSelect && dashCargoFilter.value === "ALL") {
             zoneCargoSelect.value = "ALL";
           }
-          applyFleetSortAndFilters();
+          scheduleFleetUpdate();
         });
       }
-      if (dashSearchInput) {
-        dashSearchInput.addEventListener("input", applyFleetSortAndFilters);
-      }
+      if (dashSearchInput) dashSearchInput.addEventListener("input", scheduleFleetUpdate);
       if (btnResetDashFilters) {
         btnResetDashFilters.addEventListener("click", () => {
-          setTimeout(applyFleetSortAndFilters, 0);
+          setTimeout(scheduleFleetUpdate, 0);
         });
       }
 
-      // Observers temps réel
       const logsObserver = new MutationObserver(() => {
         const firstEntry = logsContainer.firstElementChild;
         const latestId = extractTruckId(firstEntry);
-        if (latestId) {
-          markLatestSignal(latestId);
-        }
+        if (latestId) markLatestSignal(latestId);
         bindLogEntries();
-        applyFleetSortAndFilters();
+        scheduleFleetUpdate();
       });
       logsObserver.observe(logsContainer, { childList: true });
 
@@ -2428,15 +2402,15 @@ Règles strictes :
           const latestId = extractTruckId(activeEventCard);
           if (latestId) {
             markLatestSignal(latestId);
-            applyFleetSortAndFilters();
+            scheduleFleetUpdate();
           }
         });
-        signalObserver.observe(activeEventCard, { childList: true, subtree: true });
+        signalObserver.observe(activeEventCard, { childList: true });
       }
 
       const fleetObserver = new MutationObserver(() => {
         if (!isUpdatingGrid) {
-          applyFleetSortAndFilters();
+          scheduleFleetUpdate();
         }
       });
       fleetObserver.observe(fleetGrid, { childList: true });

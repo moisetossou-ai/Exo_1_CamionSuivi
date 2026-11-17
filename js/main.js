@@ -383,25 +383,29 @@ document.addEventListener('truckFocused', (e) => {
 
 window.addEventListener('DOMContentLoaded', async () => {
   updateMenuVisibility(false);
-  
+
   setupEventListeners();
   loadCompanyBranding();
   initRules();
   initArchitectureFlowView();
-  
-  if (document.getElementById('fleet-map')) initMap();
-  
-  populateCargoFilterDropdown();
-  connectWebSocket();
-  initSpeechRecognition();
 
+  if (document.getElementById('fleet-map')) initMap();
+
+  populateCargoFilterDropdown();
+  initSpeechRecognition();
   initThroughputMonitor();
 
-  try {
-    const res = await fetch('/api/state');
-    if (res.ok) {
+  // 1. Initialiser Entra ID (MSAL) immédiatement pour rendre le bouton "Connexion" instantané
+  await initAuth();
+
+  // 2. Lancer la synchronisation Cosmos DB et le chargement des données en parallèle (non-bloquant)
+  connectWebSocket();
+
+  Promise.allSettled([
+    fetch('/api/state').then(async (res) => {
+      if (!res.ok) return;
       const stateData = await res.json();
-      if (stateData.pending_arbitrations && Array.isArray(stateData.pending_arbitrations)) {
+      if (Array.isArray(stateData.pending_arbitrations)) {
         state.pendingArbitrations = stateData.pending_arbitrations;
       }
       const remoteModel = stateData.llm_model || (stateData.governance && stateData.governance.llm_model);
@@ -413,23 +417,18 @@ window.addEventListener('DOMContentLoaded', async () => {
           endpoint_used: stateData.llm_endpoint_verified || (stateData.governance && stateData.governance.llm_endpoint_verified)
         });
       }
-    }
-  } catch (e) {}
-
-  try {
-    const res = await fetch('/api/hitl/history');
-    if (res.ok) {
-        const histData = await res.json();
-        if (Array.isArray(histData)) state.resolvedHistory = histData;
-    }
-  } catch (e) {}
-
-  rebuildFleetFromHistory();
-  
-  await loadRbacUsersFromApi();
-  await loadUsageHistory();
-  syncGlobalKpiCounters();
-  await initAuth();
+    }),
+    fetch('/api/hitl/history').then(async (res) => {
+      if (!res.ok) return;
+      const histData = await res.json();
+      if (Array.isArray(histData)) state.resolvedHistory = histData;
+    }),
+    loadRbacUsersFromApi(),
+    loadUsageHistory()
+  ]).then(() => {
+    rebuildFleetFromHistory();
+    syncGlobalKpiCounters();
+  });
 });
 
 // ==========================================
