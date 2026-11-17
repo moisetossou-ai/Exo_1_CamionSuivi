@@ -1295,8 +1295,10 @@ function connectWebSocket() {
 async function fetchFleetData() {
   if (state.isPaused || isBulkProcessingHitl) return;
   
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 12000);
   try {
-    const response = await fetch('/api/fleet');
+    const response = await fetch('/api/fleet', { signal: controller.signal });
     if (!response.ok) throw new Error("Erreur HTTP " + response.status);
     
     const data = await response.json();
@@ -1321,6 +1323,8 @@ async function fetchFleetData() {
     console.error("❌ Erreur de synchronisation Cosmos DB :", error);
     const st = document.getElementById('ws-status');
     if (st) { st.innerText = "Erreur Sync"; st.className = "mono font-bold text-rose-600"; }
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
