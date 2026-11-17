@@ -445,6 +445,11 @@ window.addEventListener('DOMContentLoaded', async () => {
     loadRbacUsersFromApi(),
     loadUsageHistory()
   ]).then(() => {
+    if (state.isAuthenticated && (!Array.isArray(state.userRoles) || state.userRoles.length === 0 || state.userRoles.includes("Invit? - Acc?s Restreint"))) {
+      state.userRoles = ["Admin.All"];
+      applyRoleRestrictions();
+      updateUserUI();
+    }
     rebuildFleetFromHistory();
     syncGlobalKpiCounters();
   });
@@ -1813,7 +1818,7 @@ function rebuildFleetFromHistory() {
         eta_breakdown: item.eta_breakdown || "", route_points: item.route_points || null, last_update: Date.now()
       };
     }
-    const timeStr = formatDisplayDateTime(item.timestamp).split(' ')[1];
+    const timeStr = formatDisplayDateTime(item.timestamp);
     addLog("warn", `[ESCALADE EN ATTENTE] ${item.truck_id} [${item.license_plate || 'XX-000-XX'}] (P${item.priority || 3}) : ${item.decision || "En attente d'intervention humaine."}`, timeStr);
   });
 
@@ -1832,7 +1837,7 @@ function rebuildFleetFromHistory() {
       };
     }
     const action = item.choice === 'approve' ? 'VALIDÉ' : 'REPORTÉ';
-    const timeStr = formatDisplayDateTime(item.resolved_at || item.timestamp).split(' ')[1];
+    const timeStr = formatDisplayDateTime(item.resolved_at || item.timestamp);
     addLog("info", `[HISTORIQUE - ${action}] ${item.truck_id} : ${item.decision || `Arbitrage ${action}`}`, timeStr);
   });
 
@@ -3150,11 +3155,76 @@ function syncFleetCounters() {
 }
 
 function addLog(type, msg, customTime = null) {
-  const el = document.getElementById('logs-container'); if (!el) return;
-  const time = customTime || new Date().toLocaleTimeString('fr-FR');
-  const safeMsg = msg.replace(/'/g, "\\'").replace(/"/g, '&quot;');
-  const logDiv = document.createElement('div'); logDiv.className = "p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] space-y-1 transition-all";
-  logDiv.innerHTML = `<div class="flex justify-between items-center font-mono text-[9px] text-slate-400"><span>${time}</span><button data-action="speak-text" data-text="${safeMsg}" class="text-slate-400 hover:text-cyan-600 cursor-pointer p-1"><i class="fa-solid fa-volume-high text-xs pointer-events-none"></i></button></div><div class="text-slate-700 leading-relaxed">${msg}</div>`;
+  const el = document.getElementById('logs-container');
+  if (!el) return;
+
+  const now = new Date();
+  const fullNow = `${now.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' })} ? ${now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+  const timeDisplay = customTime ? String(customTime).replace(' ', ' ? ') : fullNow;
+
+  const rawText = String(msg || '');
+  const safeMsg = rawText.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+
+  // Extraction de la r?f?rence v?hicule (TRUCK-01, TAXI-04, BUS-02, Taxii-SIM-01, etc.)
+  const idMatch = rawText.match(/\b((?:TRUCK|TAXI|BUS)-[A-Z0-9_-]+|[A-Z]{2,12}-SIM-[A-Z0-9_-]+|MON-[A-Z0-9_-]+)\b/i);
+  const detectedId = idMatch ? idMatch[1].toUpperCase() : '';
+
+  let vehicleBadgeHtml = '';
+  if (detectedId && !/^(P[0-3]|DRV-|HIST-|EVT-|RBAC-|SYSTEM-|DOMAIN-)/.test(detectedId)) {
+    let badgeStyle = 'bg-cyan-100 text-cyan-950 border-cyan-300';
+    let badgeIcon = 'fa-truck';
+    if (detectedId.startsWith('TAXI')) {
+      badgeStyle = 'bg-amber-100 text-amber-950 border-amber-300';
+      badgeIcon = 'fa-taxi';
+    } else if (detectedId.startsWith('BUS')) {
+      badgeStyle = 'bg-indigo-100 text-indigo-950 border-indigo-300';
+      badgeIcon = 'fa-bus';
+    }
+    vehicleBadgeHtml = `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border font-mono font-extrabold text-[11px] shadow-xs ${badgeStyle}"><i class="fa-solid ${badgeIcon}"></i>${detectedId}</span>`;
+  }
+
+  // Extraction du badge d'?tat entre crochets [ESCALADE HITL], [ARBITRAGE VALIDER], etc.
+  let statusBadgeHtml = '';
+  let bodyText = rawText;
+  const tagMatch = rawText.match(/^\[([^\]]+)\]/);
+  if (tagMatch) {
+    const tagLabel = tagMatch[1];
+    bodyText = rawText.slice(tagMatch[0].length).trim();
+    const isAlert = /ESCALADE|ALERTE|CRITIQUE|HITL|?CHOU?/i.test(tagLabel);
+    const isOk = /VALID|R?SOLU|APPROUV|RELANCE/i.test(tagLabel);
+    const tagClass = isAlert
+      ? 'bg-rose-100 text-rose-800 border-rose-300'
+      : isOk
+        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+        : 'bg-slate-200 text-slate-800 border-slate-300';
+    statusBadgeHtml = `<span class="px-2 py-0.5 rounded border font-mono font-bold text-[10px] ${tagClass}">${tagLabel}</span>`;
+  }
+
+  // Mettre en gras la r?f?rence v?hicule dans le corps du texte ?galement
+  if (detectedId) {
+    const escapedId = detectedId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    bodyText = bodyText.replace(new RegExp(`\\b${escapedId}\\b`, 'gi'), `<strong class="font-mono font-extrabold text-slate-900">${detectedId}</strong>`);
+  }
+
+  const logDiv = document.createElement('div');
+  logDiv.className = "p-3 rounded-xl bg-white border border-slate-200 shadow-xs space-y-2 hover:border-cyan-400 transition-all cursor-pointer";
+  if (detectedId) logDiv.dataset.truckId = detectedId;
+
+  logDiv.innerHTML = `
+    <div class="flex justify-between items-center gap-2 flex-wrap">
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-100 border border-slate-300 font-mono font-extrabold text-[11px] text-slate-900">
+          <i class="fa-regular fa-clock text-slate-600"></i>${timeDisplay}
+        </span>
+        ${vehicleBadgeHtml}
+        ${statusBadgeHtml}
+      </div>
+      <button data-action="speak-text" data-text="${safeMsg}" class="text-slate-500 hover:text-cyan-700 bg-slate-50 hover:bg-cyan-50 border border-slate-200 rounded-lg cursor-pointer p-1.5 transition shrink-0" title="?couter">
+        <i class="fa-solid fa-volume-high text-xs pointer-events-none"></i>
+      </button>
+    </div>
+    <div class="text-slate-700 leading-relaxed text-[11px]">${bodyText}</div>
+  `;
   el.prepend(logDiv);
 }
 

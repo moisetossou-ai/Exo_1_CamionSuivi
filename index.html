@@ -2201,7 +2201,7 @@ Règles strictes :
     </div>
   </div>
   
-  <script type="module" src="./js/main.js"></script>
+  <script type="module" src="./js/main.js?v=20261117c"></script>
 
   <!-- Contrôleur optimisé Zone 1 (Tri, Filtres Flotte) & Zone 2 (Clic Journal -> Carte Camion) -->
   <script>
@@ -2486,10 +2486,16 @@ Règles strictes :
           targetCard.classList.remove("hidden");
           targetCard.style.display = "";
           targetCard.classList.add("fleet-card-active");
-          targetCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
         }
         return targetCard;
       };
+
+      fleetGrid.addEventListener("click", (e) => {
+        const clickedCard = e.target.closest("[data-id]");
+        if (clickedCard) {
+          highlightFleetCard(clickedCard.dataset.id);
+        }
+      });
 
       const bindLogEntries = () => {
         Array.from(logsContainer.children).forEach((entry) => {
@@ -2575,6 +2581,10 @@ Règles strictes :
 
       if (activeEventCard) {
         const signalObserver = new MutationObserver(() => {
+          const badgeEl = document.getElementById("current-badge");
+          const isManualSelection = badgeEl && /s?lection manuelle/i.test(badgeEl.textContent || "");
+          if (isManualSelection) return;
+
           const latestId = extractTruckId(activeEventCard);
           if (latestId) {
             markLatestSignal(latestId);
