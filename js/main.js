@@ -10,7 +10,7 @@ import {
   showFullscreenTruckCard, closeFullscreenCard,
   setHighlightFullscreenTruck, setHighlightDashTruck, setHighlightHitlTruck
 } from './map.js';
-import { initAuth, handleAuthAction, loadRbacUsersFromApi, assignRole, revokeRole, applyRoleRestrictions, updateUserUI, getAuthToken } from './auth.js';
+import { initAuth, handleAuthAction, loadRbacUsersFromApi, assignRole, revokeRole, applyRoleRestrictions, updateUserUI, getAuthToken } from './auth.js?v=20261117v6';
 import { initRules } from './rules.js';
 import { initDomainController, saveDomainProfileToApi, readCurrentSlaMatrixFromUI, DOMAIN_PRESETS } from './domain.js';
 
@@ -711,7 +711,32 @@ function setupEventListeners() {
   document.getElementById('btn-view-fleet')?.addEventListener('click', () => setRightColumnView('fleet'));
   document.getElementById('btn-view-split')?.addEventListener('click', () => setRightColumnView('split'));
   document.getElementById('btn-view-logs')?.addEventListener('click', () => setRightColumnView('logs'));
-  document.getElementById('btn-clear-logs')?.addEventListener('click', () => { document.getElementById('logs-container').innerHTML = ''; });
+  document.getElementById('btn-clear-logs')?.addEventListener('click', () => {
+    const logsEl = document.getElementById('logs-container');
+    if (logsEl) logsEl.innerHTML = '';
+    applyLogsFilter();
+  });
+
+  document.querySelectorAll('.log-filter-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.logsFilter = state.logsFilter || { category: 'ALL', search: '' };
+      state.logsFilter.category = btn.dataset.logFilter || 'ALL';
+      applyLogsFilter();
+    });
+  });
+
+  document.getElementById('logs-search-input')?.addEventListener('input', (e) => {
+    state.logsFilter = state.logsFilter || { category: 'ALL', search: '' };
+    state.logsFilter.search = e.target.value || '';
+    applyLogsFilter();
+  });
+
+  document.getElementById('btn-reset-logs-filter')?.addEventListener('click', () => {
+    state.logsFilter = { category: 'ALL', search: '' };
+    const searchEl = document.getElementById('logs-search-input');
+    if (searchEl) searchEl.value = '';
+    applyLogsFilter();
+  });
   
   document.getElementById('dash-limit-filter')?.addEventListener('change', applyDashboardFilters);
   document.getElementById('dash-cargo-filter')?.addEventListener('change', applyDashboardFilters);
@@ -1890,6 +1915,7 @@ function rebuildFleetFromHistory() {
   });
   
   renderFleet(); renderFleetManagerTable(); renderArbitrageQueue(); applyFilters();
+  applyLogsFilter();
   syncGlobalKpiCounters();
 }
 
@@ -3226,12 +3252,18 @@ function addLog(type, msg, customTime = null) {
   // Extraction du badge d'état entre crochets [ESCALADE HITL], [ARBITRAGE VALIDER], etc.
   let statusBadgeHtml = '';
   let bodyText = rawText;
+  let logCategory = 'OTHER';
   const tagMatch = rawText.match(/^\[([^\]]+)\]/);
   if (tagMatch) {
     const tagLabel = tagMatch[1];
     bodyText = rawText.slice(tagMatch[0].length).trim();
-    const isAlert = /ESCALADE|ALERTE|CRITIQUE|HITL|ÉCHOUÉ/i.test(tagLabel);
-    const isOk = /VALID|RÉSOLU|APPROUV|RELANCE/i.test(tagLabel);
+    const isHitl = /ESCALADE|HITL|EN ATTENTE/i.test(tagLabel);
+    const isAuto = /RÉSOLU AUTO|AUTO_RESOLVED/i.test(tagLabel);
+    if (isHitl) logCategory = 'HITL';
+    else if (isAuto) logCategory = 'AUTO';
+
+    const isAlert = isHitl || /ALERTE|CRITIQUE|ÉCHOUÉ/i.test(tagLabel);
+    const isOk = isAuto || /VALID|RÉSOLU|APPROUV|RELANCE/i.test(tagLabel);
     const tagClass = isAlert
       ? 'bg-rose-100 text-rose-800 border-rose-300'
       : isOk
@@ -3248,6 +3280,11 @@ function addLog(type, msg, customTime = null) {
 
   const logDiv = document.createElement('div');
   logDiv.className = "p-3.5 rounded-xl bg-white border border-slate-200 shadow-xs space-y-2 hover:border-cyan-400 transition-all cursor-pointer";
+  logDiv.dataset.logCategory = logCategory;
+  logDiv.dataset.searchNorm = `${rawText} ${timeDisplay}`
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
   if (detectedId) logDiv.dataset.truckId = detectedId;
 
   logDiv.innerHTML = `
@@ -3266,6 +3303,88 @@ function addLog(type, msg, customTime = null) {
     <div class="text-slate-800 leading-relaxed text-xs">${bodyText}</div>
   `;
   el.prepend(logDiv);
+  applyLogsFilter();
+}
+
+function applyLogsFilter() {
+  const el = document.getElementById('logs-container');
+  if (!el) return;
+
+  state.logsFilter = state.logsFilter || { category: 'ALL', search: '' };
+  const activeCat = state.logsFilter.category || 'ALL';
+  const queryNorm = String(state.logsFilter.search || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
+  // Mettre à jour l'apparence des boutons de filtre rapide
+  document.querySelectorAll('.log-filter-btn').forEach(btn => {
+    const cat = btn.dataset.logFilter;
+    const isActive = cat === activeCat;
+    if (cat === 'ALL') {
+      btn.className = isActive
+        ? "log-filter-btn px-2.5 py-1 rounded-lg bg-cyan-600 text-white font-bold transition cursor-pointer flex items-center gap-1 shadow-xs"
+        : "log-filter-btn px-2.5 py-1 rounded-lg bg-white hover:bg-cyan-50 text-slate-700 hover:text-cyan-800 border border-slate-200 font-bold transition cursor-pointer flex items-center gap-1";
+    } else if (cat === 'HITL') {
+      btn.className = isActive
+        ? "log-filter-btn px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold transition cursor-pointer flex items-center gap-1 shadow-xs"
+        : "log-filter-btn px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 text-slate-700 hover:text-rose-800 border border-slate-200 font-bold transition cursor-pointer flex items-center gap-1";
+    } else if (cat === 'AUTO') {
+      btn.className = isActive
+        ? "log-filter-btn px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold transition cursor-pointer flex items-center gap-1 shadow-xs"
+        : "log-filter-btn px-2.5 py-1 rounded-lg bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-200 font-bold transition cursor-pointer flex items-center gap-1";
+    }
+  });
+
+  const entries = Array.from(el.children).filter(node => node.id !== 'logs-empty-filter-msg');
+  let totalCount = entries.length;
+  let hitlCount = 0;
+  let autoCount = 0;
+  let visibleCount = 0;
+
+  entries.forEach(entry => {
+    const cat = entry.dataset.logCategory || 'OTHER';
+    if (cat === 'HITL') hitlCount += 1;
+    if (cat === 'AUTO') autoCount += 1;
+
+    const searchHaystack = entry.dataset.searchNorm || (entry.textContent || '').toLowerCase();
+    const matchCat = activeCat === 'ALL' || cat === activeCat;
+    const matchSearch = !queryNorm || searchHaystack.includes(queryNorm);
+
+    if (matchCat && matchSearch) {
+      entry.classList.remove('hidden');
+      visibleCount += 1;
+    } else {
+      entry.classList.add('hidden');
+    }
+  });
+
+  const elAll = document.getElementById('logs-count-all');
+  if (elAll) elAll.innerText = String(totalCount);
+  const elHitl = document.getElementById('logs-count-hitl');
+  if (elHitl) elHitl.innerText = String(hitlCount);
+  const elAuto = document.getElementById('logs-count-auto');
+  if (elAuto) elAuto.innerText = String(autoCount);
+
+  const visibleBadge = document.getElementById('logs-visible-count');
+  if (visibleBadge) {
+    visibleBadge.innerText = visibleCount === totalCount ? String(totalCount) : `${visibleCount} / ${totalCount}`;
+  }
+
+  let emptyMsg = el.querySelector('#logs-empty-filter-msg');
+  if (totalCount > 0 && visibleCount === 0) {
+    if (!emptyMsg) {
+      emptyMsg = document.createElement('div');
+      emptyMsg.id = 'logs-empty-filter-msg';
+      emptyMsg.className = "p-4 rounded-xl bg-slate-50 border border-slate-200 text-center text-slate-500 italic text-xs";
+      emptyMsg.textContent = "Aucune entrée du journal ne correspond aux filtres actifs.";
+      el.appendChild(emptyMsg);
+    }
+    emptyMsg.classList.remove('hidden');
+  } else if (emptyMsg) {
+    emptyMsg.classList.add('hidden');
+  }
 }
 
 // === FONCTION D'EXPORT PDF ===

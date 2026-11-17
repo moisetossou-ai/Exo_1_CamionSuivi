@@ -282,13 +282,43 @@
             </div>
           </section>
 
-          <section id="section-logs" class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2 flex flex-col flex-1 min-h-0 transition-all duration-300">
-            <div class="flex items-center justify-between border-b border-slate-100 pb-2 shrink-0">
+          <section id="section-logs" class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2.5 flex flex-col flex-1 min-h-0 transition-all duration-300">
+            <div class="flex items-center justify-between shrink-0">
               <h3 class="text-xs font-bold text-slate-700 uppercase flex items-center gap-2">
-                <i class="fa-solid fa-terminal text-cyan-600"></i> Journal d'Activité
+                <i class="fa-solid fa-terminal text-cyan-600"></i> Journal d'Activité (<span id="logs-visible-count">0</span>)
               </h3>
-              <button id="btn-clear-logs" type="button" class="text-[10px] text-slate-400 hover:text-slate-600 cursor-pointer">Effacer</button>
+              <button id="btn-clear-logs" type="button" class="text-[10px] text-slate-400 hover:text-rose-600 font-semibold cursor-pointer transition">Effacer</button>
             </div>
+
+            <!-- BARRE DE FILTRE RAPIDE DU JOURNAL D'ACTIVITÉ -->
+            <div id="logs-filter-bar" class="p-2 rounded-xl bg-slate-50 border border-slate-200/90 space-y-1.5 shrink-0 text-[11px]">
+              <div class="flex items-center gap-1 flex-wrap">
+                <button type="button" data-log-filter="ALL" class="log-filter-btn px-2.5 py-1 rounded-lg bg-cyan-600 text-white font-bold transition cursor-pointer flex items-center gap-1 shadow-xs">
+                  <span>Tous</span>
+                  <span id="logs-count-all" class="font-mono text-[10px] px-1 rounded bg-white/20">0</span>
+                </button>
+                <button type="button" data-log-filter="HITL" class="log-filter-btn px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 text-slate-700 hover:text-rose-800 border border-slate-200 font-bold transition cursor-pointer flex items-center gap-1">
+                  <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                  <span>Escalades HITL</span>
+                  <span id="logs-count-hitl" class="font-mono text-[10px] px-1 rounded bg-rose-50 text-rose-700">0</span>
+                </button>
+                <button type="button" data-log-filter="AUTO" class="log-filter-btn px-2.5 py-1 rounded-lg bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-200 font-bold transition cursor-pointer flex items-center gap-1">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                  <span>Résolus Auto</span>
+                  <span id="logs-count-auto" class="font-mono text-[10px] px-1 rounded bg-emerald-50 text-emerald-700">0</span>
+                </button>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <div class="relative flex-1 min-w-0">
+                  <i class="fa-solid fa-magnifying-glass text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px]"></i>
+                  <input type="text" id="logs-search-input" placeholder="Filtrer véhicule (TRUCK-01, TAXI, BUS...)" class="w-full bg-white border border-slate-200 rounded-lg pl-7 pr-2 py-1 font-mono text-[11px] text-slate-800 outline-none focus:border-cyan-500" />
+                </div>
+                <button type="button" id="btn-reset-logs-filter" title="Réinitialiser les filtres du journal" class="px-2 py-1 rounded-lg bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 border border-slate-200 flex items-center justify-center cursor-pointer transition shrink-0">
+                  <i class="fa-solid fa-rotate-left text-[10px]"></i>
+                </button>
+              </div>
+            </div>
+
             <div id="logs-container" class="space-y-2 overflow-y-auto flex-1 pr-1 custom-scroll text-xs min-h-0"></div>
           </section>
         </div>
@@ -2201,7 +2231,7 @@ Règles strictes :
     </div>
   </div>
   
-  <script type="module" src="./js/main.js?v=20261117v5"></script>
+  <script type="module" src="./js/main.js?v=20261117v7"></script>
 
   <!-- Contrôleur optimisé Zone 1 (Tri, Filtres Flotte) & Zone 2 (Clic Journal -> Carte Camion) -->
   <script>
@@ -2571,7 +2601,9 @@ Règles strictes :
       }
 
       const logsObserver = new MutationObserver(() => {
-        const firstEntry = logsContainer.firstElementChild;
+        const firstEntry = Array.from(logsContainer.children).find(
+          (el) => el.id !== "logs-empty-filter-msg"
+        );
         const latestId = extractTruckId(firstEntry);
         if (latestId) markLatestSignal(latestId);
         bindLogEntries();
