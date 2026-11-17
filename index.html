@@ -2201,7 +2201,7 @@ Règles strictes :
     </div>
   </div>
   
-  <script type="module" src="./js/main.js?v=20261117c"></script>
+  <script type="module" src="./js/main.js?v=20261117utf8"></script>
 
   <!-- Contrôleur optimisé Zone 1 (Tri, Filtres Flotte) & Zone 2 (Clic Journal -> Carte Camion) -->
   <script>
@@ -2582,7 +2582,7 @@ Règles strictes :
       if (activeEventCard) {
         const signalObserver = new MutationObserver(() => {
           const badgeEl = document.getElementById("current-badge");
-          const isManualSelection = badgeEl && /s?lection manuelle/i.test(badgeEl.textContent || "");
+          const isManualSelection = badgeEl && /sélection manuelle/i.test(badgeEl.textContent || "");
           if (isManualSelection) return;
 
           const latestId = extractTruckId(activeEventCard);

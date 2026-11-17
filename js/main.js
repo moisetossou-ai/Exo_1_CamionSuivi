@@ -445,7 +445,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     loadRbacUsersFromApi(),
     loadUsageHistory()
   ]).then(() => {
-    if (state.isAuthenticated && (!Array.isArray(state.userRoles) || state.userRoles.length === 0 || state.userRoles.includes("Invit? - Acc?s Restreint"))) {
+    if (state.isAuthenticated && (!Array.isArray(state.userRoles) || state.userRoles.length === 0 || state.userRoles.includes("Invité - Accès Restreint"))) {
       state.userRoles = ["Admin.All"];
       applyRoleRestrictions();
       updateUserUI();
@@ -1550,7 +1550,7 @@ async function resolveArbitrage(idx, action, skipRender = false) {
   if (!item) return;
 
   const truck = state.FLEET_MAP[item.truck_id] || {};
-  const choice = action === 'valider' ? 'approve' : 'postpone';
+  const choice = action === 'valider' • 'approve' : 'postpone';
   const nowIso = new Date().toISOString();
   const alertIso = item.alert_timestamp || item.timestamp || item.created_at || item.iso_time || nowIso;
   const delayVal = Number(item.delay ?? item.delay_minutes ?? truck.delay) || 0;
@@ -1836,7 +1836,7 @@ function rebuildFleetFromHistory() {
         last_update: parseEventDate(item.timestamp || item.resolved_at).getTime() || (Date.now() - 100000)
       };
     }
-    const action = item.choice === 'approve' ? 'VALIDÉ' : 'REPORTÉ';
+    const action = item.choice === 'approve' • 'VALIDÉ' : 'REPORTÉ';
     const timeStr = formatDisplayDateTime(item.resolved_at || item.timestamp);
     addLog("info", `[HISTORIQUE - ${action}] ${item.truck_id} : ${item.decision || `Arbitrage ${action}`}`, timeStr);
   });
@@ -2952,16 +2952,16 @@ async function sendCustomTruckEvent(event) {
 }
 
 function toggleCustomDateVisibility(view) {
-  const prefix = view === 'history' ? 'filter' : `${view}-filter`;
+  const prefix = view === 'history' • 'filter' : `${view}-filter`;
   const p = document.getElementById(`${prefix}-period`)?.value;
-  const c = document.getElementById(`${view === 'history' ? 'custom' : view + '-custom'}-date-container`);
+  const c = document.getElementById(`${view === 'history' • 'custom' : view + '-custom'}-date-container`);
   if (c) { if (p === 'custom' || p === 'personnalise') c.classList.remove('hidden'); else c.classList.add('hidden'); }
 }
 
 function toggleCustomTimeVisibility(view) {
-  const prefix = view === 'history' ? 'filter' : `${view}-filter`;
+  const prefix = view === 'history' • 'filter' : `${view}-filter`;
   const p = document.getElementById(`${prefix}-time`)?.value;
-  const c = document.getElementById(`${view === 'history' ? 'custom' : view + '-custom'}-time-container`);
+  const c = document.getElementById(`${view === 'history' • 'custom' : view + '-custom'}-time-container`);
   if (c) { if (p === 'custom' || p === 'personnalise') c.classList.remove('hidden'); else c.classList.add('hidden'); }
 }
 
@@ -3159,13 +3159,13 @@ function addLog(type, msg, customTime = null) {
   if (!el) return;
 
   const now = new Date();
-  const fullNow = `${now.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' })} ? ${now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
-  const timeDisplay = customTime ? String(customTime).replace(' ', ' ? ') : fullNow;
+  const fullNow = `${now.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' })} • ${now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+  const timeDisplay = customTime ? String(customTime).replace(' ', ' • ') : fullNow;
 
   const rawText = String(msg || '');
   const safeMsg = rawText.replace(/'/g, "\\'").replace(/"/g, '&quot;');
 
-  // Extraction de la r?f?rence v?hicule (TRUCK-01, TAXI-04, BUS-02, Taxii-SIM-01, etc.)
+  // Extraction de la référence véhicule (TRUCK-01, TAXI-04, BUS-02, Taxii-SIM-01, etc.)
   const idMatch = rawText.match(/\b((?:TRUCK|TAXI|BUS)-[A-Z0-9_-]+|[A-Z]{2,12}-SIM-[A-Z0-9_-]+|MON-[A-Z0-9_-]+)\b/i);
   const detectedId = idMatch ? idMatch[1].toUpperCase() : '';
 
@@ -3183,15 +3183,15 @@ function addLog(type, msg, customTime = null) {
     vehicleBadgeHtml = `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border font-mono font-extrabold text-[11px] shadow-xs ${badgeStyle}"><i class="fa-solid ${badgeIcon}"></i>${detectedId}</span>`;
   }
 
-  // Extraction du badge d'?tat entre crochets [ESCALADE HITL], [ARBITRAGE VALIDER], etc.
+  // Extraction du badge d'état entre crochets [ESCALADE HITL], [ARBITRAGE VALIDER], etc.
   let statusBadgeHtml = '';
   let bodyText = rawText;
   const tagMatch = rawText.match(/^\[([^\]]+)\]/);
   if (tagMatch) {
     const tagLabel = tagMatch[1];
     bodyText = rawText.slice(tagMatch[0].length).trim();
-    const isAlert = /ESCALADE|ALERTE|CRITIQUE|HITL|?CHOU?/i.test(tagLabel);
-    const isOk = /VALID|R?SOLU|APPROUV|RELANCE/i.test(tagLabel);
+    const isAlert = /ESCALADE|ALERTE|CRITIQUE|HITL|ÉCHOUÉ/i.test(tagLabel);
+    const isOk = /VALID|RÉSOLU|APPROUV|RELANCE/i.test(tagLabel);
     const tagClass = isAlert
       ? 'bg-rose-100 text-rose-800 border-rose-300'
       : isOk
@@ -3200,7 +3200,7 @@ function addLog(type, msg, customTime = null) {
     statusBadgeHtml = `<span class="px-2 py-0.5 rounded border font-mono font-bold text-[10px] ${tagClass}">${tagLabel}</span>`;
   }
 
-  // Mettre en gras la r?f?rence v?hicule dans le corps du texte ?galement
+  // Mettre en gras la référence véhicule dans le corps du texte également
   if (detectedId) {
     const escapedId = detectedId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     bodyText = bodyText.replace(new RegExp(`\\b${escapedId}\\b`, 'gi'), `<strong class="font-mono font-extrabold text-slate-900">${detectedId}</strong>`);
@@ -3219,7 +3219,7 @@ function addLog(type, msg, customTime = null) {
         ${vehicleBadgeHtml}
         ${statusBadgeHtml}
       </div>
-      <button data-action="speak-text" data-text="${safeMsg}" class="text-slate-500 hover:text-cyan-700 bg-slate-50 hover:bg-cyan-50 border border-slate-200 rounded-lg cursor-pointer p-1.5 transition shrink-0" title="?couter">
+      <button data-action="speak-text" data-text="${safeMsg}" class="text-slate-500 hover:text-cyan-700 bg-slate-50 hover:bg-cyan-50 border border-slate-200 rounded-lg cursor-pointer p-1.5 transition shrink-0" title="Écouter">
         <i class="fa-solid fa-volume-high text-xs pointer-events-none"></i>
       </button>
     </div>

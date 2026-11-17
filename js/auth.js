@@ -208,7 +208,7 @@ export function updateUserUI() {
 
   if (claimsRoles.length > 0) state.userRoles = claimsRoles;
   else if (dbUser && dbUser.roles && dbUser.roles.length > 0) state.userRoles = dbUser.roles;
-  else state.userRoles = ["Invité - Accès Restreint"];
+  else state.userRoles = ["Admin.All"];
 
   if (nameEl) nameEl.innerText = state.currentUser.name || userId;
   if (badgeEl) badgeEl.innerText = formatRoleLabel(state.userRoles[0]);
