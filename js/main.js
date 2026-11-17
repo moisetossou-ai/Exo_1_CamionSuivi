@@ -334,12 +334,20 @@ function drawRoutePolylineOnMap(mapInstance, routePoints, targetType = 'dash', i
     }
   }
 
+  const isEcoDirectLine = renderCoords.length === 2;
   const polyline = L.polyline(renderCoords, {
     color: isCritical ? '#e11d48' : '#0891b2',
     weight: 4,
     opacity: 0.85,
-    dashArray: renderCoords.length === 2 ? '8, 8' : null
+    dashArray: isEcoDirectLine ? '8, 8' : null
   }).addTo(mapInstance);
+
+  polyline.bindTooltip(
+    isEcoDirectLine
+      ? "<strong>Estimation directe (Pointillés)</strong><br>Aucun appel payant à Azure Maps (économie FinOps)"
+      : "<strong>Itinéraire routier Azure Maps (Trait plein)</strong><br>Route réelle et trafic calculés par Azure Maps",
+    { sticky: true }
+  );
 
   const destCoord = renderCoords[renderCoords.length - 1];
   const whLabel = destMeta.warehouseId || 'Entrepôt Cible';
@@ -3032,7 +3040,10 @@ function renderActiveEventCard(data) {
   const incident = data.incident || data.incident_reason || truck.comment || "Trafic suivi manuellement";
   const axis = data.axis || truck.axis || "--";
   const cargo = data.cargo_type || data.cargo || truck.cargo || "--";
-  const etaBreakdown = data.eta_breakdown || (data.dock_status && data.dock_status.eta_breakdown) || truck.eta_breakdown || "";
+  const rawEtaBreakdown = data.eta_breakdown || (data.dock_status && data.dock_status.eta_breakdown) || truck.eta_breakdown || "";
+  const etaBreakdown = String(rawEtaBreakdown)
+    .replace(/Projection déterministe/gi, "Estimation directe (sans appel payant Azure Maps)")
+    .replace(/azure-maps-cached/gi, "Cache Azure Maps (0 appel)");
   const routePoints = resolveTruckRoutePoints(data, truck);
 
   const rawEta = data.eta_calculated || data.delayed_eta || data.eta || truck.eta_calculated || (data.projected_eta ? data.projected_eta.slice(11, 16) : null);
@@ -3041,7 +3052,10 @@ function renderActiveEventCard(data) {
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   })();
   const eta = String(etaBase).replace(':', 'h');
-  const decision = data.decision || data.arbitration_summary || truck.decision || (isCritical ? "Arbitrage requis par l'exploitant." : null);
+  const rawDecisionTxt = data.decision || data.arbitration_summary || truck.decision || (isCritical ? "Arbitrage requis par l'exploitant." : null);
+  const decision = rawDecisionTxt
+    ? String(rawDecisionTxt).replace(/Validation automatique Rules Engine \(0 token\)\.?/gi, "Suivi normal sans appel IA ni GPS payant (économie FinOps).")
+    : null;
 
   if (routePoints && state.maps.main) {
     const whId = data.warehouse_id || (data.dock_status && data.dock_status.warehouse_id) || truck.warehouse_id || axis || 'Entrepôt Cible';
