@@ -1907,12 +1907,22 @@ function setRightColumnView(mode) {
 
 function renderFleet() { applyDashboardFilters(); }
 
+function isVehicleMatchingActiveDomain(vehicleId) {
+  const key = String((state.domainProfile && state.domainProfile.domain_key) || "").toUpperCase();
+  const idUp = String(vehicleId || "").toUpperCase();
+  if (!key || !idUp) return true;
+  if (key === "CARVISITE") return !idUp.startsWith("TRUCK-") && !idUp.startsWith("TAXI-");
+  if (key === "TAXITOUR") return !idUp.startsWith("TRUCK-") && !idUp.startsWith("BUS-");
+  if (key === "FRET") return !idUp.startsWith("BUS-") && !idUp.startsWith("TAXI-");
+  return true;
+}
+
 function applyDashboardFilters() {
   const cargo = document.getElementById('dash-cargo-filter')?.value || "ALL";
   const search = (document.getElementById('dash-search-input')?.value || "").toLowerCase().trim();
   const limitVal = document.getElementById('dash-limit-filter')?.value || "ALL";
 
-  let allTrucks = Object.values(state.FLEET_MAP).filter(t => t.status !== "maintenance");
+  let allTrucks = Object.values(state.FLEET_MAP).filter(t => t.status !== "maintenance" && isVehicleMatchingActiveDomain(t.id));
   allTrucks.sort((a, b) => (b.last_update || 0) - (a.last_update || 0));
 
   let allowedIds = new Set();
@@ -1977,7 +1987,7 @@ function applyFsFilters() {
   const search = (document.getElementById('fs-name-search')?.value || "").toLowerCase().trim();
   const limitVal = document.getElementById('fs-limit-filter')?.value || "ALL";
 
-  let allTrucks = Object.values(state.FLEET_MAP).filter(t => t.status !== "maintenance");
+  let allTrucks = Object.values(state.FLEET_MAP).filter(t => t.status !== "maintenance" && isVehicleMatchingActiveDomain(t.id));
   allTrucks.sort((a, b) => (b.last_update || 0) - (a.last_update || 0));
 
   let allowedIds = new Set();
@@ -2297,7 +2307,7 @@ function renderFleetManagerTable() {
   const filterAxis = document.getElementById('fleet-filter-axis')?.value || "ALL";
   const searchVal = (document.getElementById('fleet-filter-search')?.value || "").toLowerCase().trim();
 
-  let trucks = Object.values(state.FLEET_MAP).filter(t => {
+  let trucks = Object.values(state.FLEET_MAP).filter(t => { if (!isVehicleMatchingActiveDomain(t.id)) return false;
     if (filterOrigin !== "ALL" && t.origin !== filterOrigin) return false;
     if (filterAxis !== "ALL" && t.axis !== filterAxis) return false;
     if (searchVal && !`${t.id} ${t.license_plate || ''} ${t.driver_token || ''} ${t.comment || ''}`.toLowerCase().includes(searchVal)) return false;
