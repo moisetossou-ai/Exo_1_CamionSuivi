@@ -2068,9 +2068,15 @@ function setupEventListeners() {
   document.getElementById('preset-auto')?.addEventListener('click', () => applySimulatorPresetData('auto'));
   document.getElementById('preset-rse')?.addEventListener('click', () => applySimulatorPresetData('rse'));
   document.getElementById('preset-hitl')?.addEventListener('click', () => applySimulatorPresetData('hitl'));
-  document.getElementById('btn-preset-domain-fret')?.addEventListener('click', () => setTimeout(() => syncSimulatorToDomain('FRET'), 50));
-  document.getElementById('btn-preset-domain-taxitour')?.addEventListener('click', () => setTimeout(() => syncSimulatorToDomain('TAXITOUR'), 50));
-  document.getElementById('btn-preset-domain-carvisite')?.addEventListener('click', () => setTimeout(() => syncSimulatorToDomain('CARVISITE'), 50));
+  const triggerImmediateDomainSwitch = (domainKey) => {
+    setTimeout(() => {
+      syncSimulatorToDomain(domainKey);
+      document.getElementById('btn-apply-domain-profile')?.click();
+    }, 50);
+  };
+  document.getElementById('btn-preset-domain-fret')?.addEventListener('click', () => triggerImmediateDomainSwitch('FRET'));
+  document.getElementById('btn-preset-domain-taxitour')?.addEventListener('click', () => triggerImmediateDomainSwitch('TAXITOUR'));
+  document.getElementById('btn-preset-domain-carvisite')?.addEventListener('click', () => triggerImmediateDomainSwitch('CARVISITE'));
   document.getElementById('btn-clear-sim-transcript')?.addEventListener('click', () => { const el = document.getElementById('sim-voice-text'); if (el) el.value = ''; });
   document.getElementById('sim-send-btn')?.addEventListener('click', sendCustomTruckEvent);
 
