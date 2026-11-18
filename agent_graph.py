@@ -142,11 +142,18 @@ WAREHOUSE_COORDS: dict[str, tuple[float, float]] = {
     "STANDARD_WH": (50.6292, 3.0573),
     "CONSTRUCTION": (44.8378, -0.5792),
     "WH-GEN": (50.6292, 3.0573),
-    # TaxiTour (Aéroports, Gares & Hubs urbains)
+    # TaxiTour (Aéroports, Gares & Hubs urbains grandes métropoles)
     "HUB_CDG": (49.0097, 2.5479),
     "HUB_ORLY": (48.7262, 2.3652),
     "GARE_LYON": (48.8443, 2.3744),
     "LA_DEFENSE": (48.8918, 2.2384),
+    "HUB_LYON": (45.7256, 5.0811),
+    "HUB_MARSEILLE": (43.4393, 5.2214),
+    "HUB_BORDEAUX": (44.8283, -0.7156),
+    "HUB_LILLE": (50.5633, 3.0869),
+    "HUB_NICE": (43.6584, 7.2159),
+    "HUB_TOULOUSE": (43.6291, 1.3638),
+    "HUB_NANTES": (47.1532, -1.6107),
     # CarVisite (Monuments & Escales touristiques grandes villes de France)
     "ESCALE_EIFFEL": (48.8584, 2.2945),
     "ESCALE_LOUVRE": (48.8606, 2.3376),
@@ -154,6 +161,7 @@ WAREHOUSE_COORDS: dict[str, tuple[float, float]] = {
     "ESCALE_MARSEILLE": (43.2951, 5.3744),
     "ESCALE_BORDEAUX": (44.8412, -0.5700),
     "ESCALE_NICE": (43.6952, 7.2653),
+    "ESCALE_LILLE": (50.6372, 3.0633),
 }
 
 CRITICAL_INCIDENT_KEYWORDS = {

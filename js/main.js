@@ -530,18 +530,23 @@ const SIMULATOR_DOMAIN_CONFIGS = {
     defaultIncident: "Congestion tunnel Landy accès A1",
     defaultNote: "Passager Business — Vol Air France AF1180.",
     destinations: [
-      { value: "HUB_CDG", label: "Aéroport Paris-CDG (Terminal 2E / VIP)", prio: "3", cargo: "Transfert VIP Aéroport", sla: "Tolérance : 0 min | Pénalité : Remboursement billet & dédommagement VIP" },
-      { value: "HUB_ORLY", label: "Aéroport Paris-Orly (Orly 4)", prio: "3", cargo: "Transfert VIP Aéroport", sla: "Tolérance : 0 min | Pénalité : Garantie vol à l'heure" },
-      { value: "GARE_LYON", label: "Paris Gare de Lyon (Hall TGV)", prio: "2", cargo: "Navette Gare TGV", sla: "Tolérance : 15 min | Pénalité : Échange billet TGV" },
-      { value: "LA_DEFENSE", label: "Parvis La Défense (Sièges Sociaux)", prio: "2", cargo: "Berline Affaires", sla: "Tolérance : 20 min | Pénalité : Remise commerciale 30%" },
-      { value: "OPERA_CENTRE", label: "Paris Centre — Opéra / Madeleine", prio: "1", cargo: "Course Urbaine Immédiate", sla: "Tolérance : 30 min | Pénalité : Standard", selected: true }
+      { value: "HUB_CDG", label: "Paris — Aéroport CDG (Terminal 2E / VIP)", prio: "3", cargo: "Transfert VIP Aéroport CDG 2E", sla: "Tolérance : 0 min | Pénalité : Remboursement billet & dédommagement VIP" },
+      { value: "HUB_ORLY", label: "Paris — Aéroport Orly (Orly 4)", prio: "3", cargo: "Transfert VIP Orly 4", sla: "Tolérance : 0 min | Pénalité : Garantie vol à l'heure" },
+      { value: "HUB_LYON", label: "Lyon — Gare Part-Dieu & Aéroport Saint-Exupéry", prio: "3", cargo: "Transfert VIP Lyon Saint-Exupéry", sla: "Tolérance : 0 min | Pénalité : Garantie vol & TGV" },
+      { value: "HUB_MARSEILLE", label: "Marseille — Saint-Charles & Aéroport Provence", prio: "2", cargo: "Navette TGV Saint-Charles", sla: "Tolérance : 15 min | Pénalité : Échange billet TGV" },
+      { value: "HUB_BORDEAUX", label: "Bordeaux — Gare Saint-Jean & Mérignac", prio: "2", cargo: "Navette Gare Bordeaux Saint-Jean", sla: "Tolérance : 15 min | Pénalité : Échange billet TGV" },
+      { value: "HUB_NICE", label: "Nice — Promenade des Anglais & Aéroport NCE", prio: "3", cargo: "Transfert VIP Nice Côte d'Azur T2", sla: "Tolérance : 0 min | Pénalité : Garantie vol à l'heure" },
+      { value: "GARE_LYON", label: "Paris — Gare de Lyon / La Défense", prio: "1", cargo: "Course Urbaine Métropole", sla: "Tolérance : 30 min | Pénalité : Standard", selected: true }
     ],
     axes: [
-      "A1 - Paris Centre -> Aéroport CDG",
-      "A6B - Opéra -> Aéroport Orly",
-      "Boulevard Haussmann -> Gare de Lyon",
-      "N13 - Étoile -> La Défense Parvis",
-      "Rive Gauche - Montparnasse -> Saint-Germain"
+      "Paris — Transfert Aéroport CDG",
+      "Paris — Liaison Aéroport Orly / Gare de Lyon",
+      "Lyon — Part-Dieu & Aéroport Saint-Exupéry",
+      "Marseille — Vieux-Port, Saint-Charles & Marignane",
+      "Bordeaux — Gare Saint-Jean & Mérignac",
+      "Lille — Gare Lille-Flandres & Lesquin",
+      "Nice — Promenade des Anglais & Aéroport NCE",
+      "Toulouse — Capitole & Aéroport Blagnac"
     ],
     presets: {
       auto: {
@@ -926,16 +931,35 @@ document.addEventListener('renderAdminUsers', renderAdminUsers);
 document.addEventListener('domainProfileUpdated', (e) => {
   const key = e?.detail?.domain_key || (state.domainProfile && state.domainProfile.domain_key);
   syncSimulatorToDomain(key);
+  renderFleet();
+  renderFleetManagerTable();
 });
-document.addEventListener('domainDataPurged', () => {
-  syncSimulatorToDomain();
+document.addEventListener('domainDataPurged', (e) => {
+  const domKey = String(
+    (e?.detail && e.detail.domain_key) ||
+    (state.domainProfile && state.domainProfile.domain_key) ||
+    "FRET"
+  ).toUpperCase();
+
+  // Réinitialiser complètement le Journal d'Activité et les caches de déduplication
+  recentIncidentLogCache.clear();
+  processedStreamSignatures.clear();
+  isInitialCosmosSync = true;
+  state.logsFilter = { category: 'ALL', search: '' };
+  const logSearchEl = document.getElementById('logs-search-input');
+  if (logSearchEl) logSearchEl.value = '';
+  const logsEl = document.getElementById('logs-container');
+  if (logsEl) logsEl.innerHTML = '';
+
+  syncSimulatorToDomain(domKey);
+  addLog("info", `[BASCULE MÉTIER] Profil ${domKey} activé — Réinitialisation de la flotte et du journal d'activité.`);
   renderFleet();
   renderFleetManagerTable();
   renderArbitrageQueue();
   applyFilters();
   applyUsageFilters();
   syncGlobalKpiCounters();
-  setTimeout(() => fetchFleetData(), 1500);
+  setTimeout(() => fetchFleetData(), 800);
 });
 document.addEventListener('truckFocused', (e) => {
   const badge = document.getElementById('current-badge');
@@ -2112,12 +2136,48 @@ function processIncomingCosmosEvent(data) {
   
   truck.status = requiresHuman ? "critical" : "ok";
 
-  if (data.latitude && data.longitude) {
+  const METRO_CITY_HUBS = [
+    [48.8620, 2.3450, 0.08],   // Paris / Île-de-France
+    [45.7606, 4.8590, 0.06],   // Lyon
+    [43.3026, 5.3806, 0.06],   // Marseille
+    [44.8378, -0.5792, 0.05],  // Bordeaux
+    [50.6365, 3.0698, 0.05],   // Lille
+    [43.6952, 7.2653, 0.045],  // Nice
+    [43.6047, 1.4442, 0.05],   // Toulouse
+    [47.2184, -1.5536, 0.05],  // Nantes
+    [48.5734, 7.7521, 0.045],  // Strasbourg
+  ];
+
+  const computeMetroScatterCoords = (vehId) => {
+    const numMatch = String(vehId || "").match(/(\d+)/);
+    const num = numMatch ? parseInt(numMatch[1], 10) : 1;
+    const hub = METRO_CITY_HUBS[(num - 1) % METRO_CITY_HUBS.length];
+    const angle = ((num * 137.508) % 360) * (Math.PI / 180);
+    const radiusFactor = 0.25 + (((num * 29) % 75) / 100) * 0.75;
+    const dLat = hub[2] * radiusFactor * Math.sin(angle);
+    const dLng = (hub[2] * radiusFactor * Math.cos(angle)) / 0.68;
+    return [Number((hub[0] + dLat).toFixed(5)), Number((hub[1] + dLng).toFixed(5))];
+  };
+
+  const isUrbanFleet = idUpper.startsWith("TAXI-") || idUpper.startsWith("BUS-");
+  const isInitialSeedPoint = isInitialCosmosSync && isNew && delayMin === 0 && /^(ras|nominal|)$/i.test(incidentTxt.trim());
+
+  if (isUrbanFleet && isInitialSeedPoint) {
+    const [sLat, sLng] = computeMetroScatterCoords(data.truck_id);
+    truck.lat = sLat;
+    truck.lng = sLng;
+  } else if (data.latitude && data.longitude) {
     truck.lat = Number(data.latitude);
     truck.lng = Number(data.longitude);
   } else if (isNew) {
-    const baseCenter = state.CORRIDOR_CENTERS[truck.axis] || [49.80, 2.70];
-    truck.lat = baseCenter[0]; truck.lng = baseCenter[1];
+    if (isUrbanFleet) {
+      const [sLat, sLng] = computeMetroScatterCoords(data.truck_id);
+      truck.lat = sLat;
+      truck.lng = sLng;
+    } else {
+      const baseCenter = state.CORRIDOR_CENTERS[truck.axis] || [49.80, 2.70];
+      truck.lat = baseCenter[0]; truck.lng = baseCenter[1];
+    }
   }
 
   state.FLEET_MAP[data.truck_id] = truck;
@@ -2199,11 +2259,13 @@ function processIncomingCosmosEvent(data) {
     const cleanIncident = incidentTxt.trim();
     const hasRealIncident = Boolean(cleanIncident) && !/^(ras|nominal|trafic nominal|aucun|-)$/i.test(cleanIncident);
     const isExplicitAuto = String(data.status || "").toUpperCase() === "AUTO_RESOLVED";
-    if (hasRealIncident || delayMin > 0 || costEur > 0 || isExplicitAuto) {
+    if (hasRealIncident || delayMin > 0 || costEur > 0 || isExplicitAuto || hasNewStreamEvent) {
       const autoSummary = String(data.decision || data.arbitration_summary || "").trim()
         || (hasRealIncident
           ? `${cleanIncident}${delayMin > 0 ? ` (+${delayMin} min)` : ''} — Incident résolu automatiquement par l'agent IA.`
-          : `Retard de +${delayMin} min résolu automatiquement par l'agent IA.`);
+          : delayMin > 0
+            ? `Retard de +${delayMin} min résolu automatiquement par l'agent IA.`
+            : `Position GPS actualisée sur ${truck.axis} (${truck.lat.toFixed(3)}, ${truck.lng.toFixed(3)}) — Trafic nominal (0 token).`);
       const autoSignature = `AUTO|${truck.id}|${cleanIncident}|${delayMin}`;
       const nowMs = Date.now();
       const lastAutoLoggedMs = recentIncidentLogCache.get(autoSignature) || 0;
