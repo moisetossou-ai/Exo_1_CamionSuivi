@@ -1995,7 +1995,7 @@ function syncGlobalKpiCounters() {
   const autoCount = document.getElementById('auto-resolved-count');
   if (autoCount) {
     const autoFromFleet = Object.values(state.FLEET_MAP).filter(
-      t => !t.requires_human && (t.delay > 0 || t.total_tokens > 0)
+      t => isVehicleMatchingActiveDomain(t.id) && !t.requires_human && t.status !== "maintenance"
     ).length;
     autoCount.innerText = Math.max(state.resolvedHistory.length, autoFromFleet);
   }
@@ -2281,13 +2281,13 @@ function processIncomingCosmosEvent(data) {
     const cleanIncident = incidentTxt.trim();
     const hasRealIncident = Boolean(cleanIncident) && !/^(ras|nominal|trafic nominal|aucun|-)$/i.test(cleanIncident);
     const isExplicitAuto = String(data.status || "").toUpperCase() === "AUTO_RESOLVED";
-    if (hasRealIncident || delayMin > 0 || costEur > 0 || isExplicitAuto || hasNewStreamEvent) {
+    if (hasRealIncident || delayMin > 0 || costEur > 0 || isExplicitAuto || hasNewStreamEvent || isNew) {
       const autoSummary = String(data.decision || data.arbitration_summary || "").trim()
         || (hasRealIncident
           ? `${cleanIncident}${delayMin > 0 ? ` (+${delayMin} min)` : ''} — Incident résolu automatiquement par l'agent IA.`
           : delayMin > 0
             ? `Retard de +${delayMin} min résolu automatiquement par l'agent IA.`
-            : `Position GPS actualisée sur ${truck.axis} (${truck.lat.toFixed(3)}, ${truck.lng.toFixed(3)}) — Trafic nominal (0 token).`);
+            : `Trafic nominal sur ${truck.axis} (${truck.lat.toFixed(3)}, ${truck.lng.toFixed(3)}) — Validation automatique Rules Engine (0 token).`);
       const autoSignature = `AUTO|${truck.id}|${cleanIncident}|${delayMin}`;
       const nowMs = Date.now();
       const lastAutoLoggedMs = recentIncidentLogCache.get(autoSignature) || 0;
@@ -2655,22 +2655,23 @@ function rebuildFleetFromHistory() {
     addLog("info", `[HISTORIQUE - ${action}] ${item.truck_id} : ${item.decision || `Arbitrage ${action}`}`, timeStr);
   });
 
-  Object.values(state.FLEET_MAP).forEach(t => {
-    if (!t.requires_human && t.status !== "critical") {
+  Object.values(state.FLEET_MAP)
+    .filter(t => isVehicleMatchingActiveDomain(t.id) && !t.requires_human && t.status !== "critical" && t.status !== "maintenance")
+    .sort((a, b) => (a.last_update || 0) - (b.last_update || 0))
+    .forEach(t => {
       const cleanComment = String(t.comment || "").trim();
       const hasIncident = Boolean(cleanComment) && !/^(ras|nominal|trafic nominal|aucun|-)$/i.test(cleanComment);
-      if (hasIncident || (Number(t.delay) || 0) > 0 || (Number(t.cost) || 0) > 0) {
-        const delayVal = Number(t.delay) || 0;
-        const autoSummary = String(t.decision || "").trim()
-          || (hasIncident
-            ? `${cleanComment}${delayVal > 0 ? ` (+${delayVal} min)` : ''} — Incident résolu automatiquement par l'agent IA.`
-            : `Retard de +${delayVal} min résolu automatiquement par l'agent IA.`);
-        const timeStr = formatDisplayDateTime(t.last_event_ts || t.last_update);
-        const delayTag = delayVal > 0 ? `, +${delayVal}m` : '';
-        addLog("success", `[RÉSOLU AUTO] ${t.id} [${t.license_plate || 'XX-000-XX'}] (P${t.priority || 1}${delayTag}) : ${autoSummary}`, timeStr);
-      }
-    }
-  });
+      const delayVal = Number(t.delay) || 0;
+      const autoSummary = String(t.decision || "").trim()
+        || (hasIncident
+          ? `${cleanComment}${delayVal > 0 ? ` (+${delayVal} min)` : ''} — Incident résolu automatiquement par l'agent IA.`
+          : delayVal > 0
+            ? `Retard de +${delayVal} min résolu automatiquement par l'agent IA.`
+            : `Trafic nominal ou retard négligeable (<= 15 min). Validation automatique Rules Engine (0 token).`);
+      const timeStr = formatDisplayDateTime(t.last_event_ts || t.last_update);
+      const delayTag = delayVal > 0 ? `, +${delayVal}m` : '';
+      addLog("success", `[RÉSOLU AUTO] ${t.id} [${t.license_plate || 'XX-000-XX'}] (P${t.priority || 1}${delayTag}) : ${autoSummary}`, timeStr);
+    });
 
   populateCargoFilterDropdown(); populateFullscreenSelect(); populateFilterDropdowns();
   populateHitlTruckDropdown(); populateUsageTruckDropdown(); populateFleetAxisDropdown();
@@ -4039,8 +4040,8 @@ function addLog(type, msg, customTime = null) {
   if (tagMatch) {
     const tagLabel = tagMatch[1];
     bodyText = rawText.slice(tagMatch[0].length).trim();
-    const isHitl = /ESCALADE|HITL|EN ATTENTE/i.test(tagLabel);
-    const isAuto = /RÉSOLU AUTO|AUTO_RESOLVED/i.test(tagLabel);
+    const isHitl = /ESCALADE|HITL|EN ATTENTE|HISTORIQUE|ARBITRAGE/i.test(tagLabel);
+    const isAuto = /RÉSOLU AUTO|AUTO_RESOLVED|FINOPS|NOMINAL|BASCULE/i.test(tagLabel);
     if (isHitl) logCategory = 'HITL';
     else if (isAuto) logCategory = 'AUTO';
 
