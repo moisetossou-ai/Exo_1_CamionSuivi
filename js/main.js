@@ -307,12 +307,12 @@ function drawRoutePolylineOnMap(mapInstance, routePoints, targetType = 'dash', i
   if (validCoords.length < 2) return;
 
   // Ancrage dynamique de la polyligne Azure Maps sur la position GPS actuelle du véhicule :
-  // - Si le camion avance sur son axe (à <= ~10 km d'un point du tracé), on coupe la partie déjà parcourue.
-  // - S'il est hors corridor (> ~10 km de tout point du tracé), on ignore l'ancienne polyligne périmée.
+  // - Si le véhicule avance sur son axe (à <= ~12 km d'un point du tracé), on tronque la partie déjà parcourue.
+  // - Sinon (alerte manuelle ou départ décalé), on relie la position GPS actuelle au tracé complet sans jamais masquer la route.
   let renderCoords = validCoords;
   const curLat = Number(destMeta.currentLat);
   const curLng = Number(destMeta.currentLng);
-  if (Number.isFinite(curLat) && Number.isFinite(curLng)) {
+  if (Number.isFinite(curLat) && Number.isFinite(curLng) && (curLat !== 0 || curLng !== 0)) {
     let closestIdx = 0;
     let bestDistSq = Infinity;
     for (let i = 0; i < validCoords.length; i++) {
@@ -326,21 +326,33 @@ function drawRoutePolylineOnMap(mapInstance, routePoints, targetType = 'dash', i
     }
     const maxDeltaLat = Math.abs(validCoords[closestIdx][0] - curLat);
     const maxDeltaLng = Math.abs(validCoords[closestIdx][1] - curLng);
-    if (maxDeltaLat > 0.12 || maxDeltaLng > 0.12) {
-      return;
-    }
-    if (validCoords.length > 2 && closestIdx > 0 && closestIdx < validCoords.length - 1) {
-      renderCoords = [[curLat, curLng], ...validCoords.slice(closestIdx + 1)];
+    if (maxDeltaLat <= 0.12 && maxDeltaLng <= 0.12) {
+      if (validCoords.length > 2 && closestIdx > 0 && closestIdx < validCoords.length - 1) {
+        renderCoords = [[curLat, curLng], ...validCoords.slice(closestIdx + 1)];
+      } else if (closestIdx === 0 && (maxDeltaLat > 0.001 || maxDeltaLng > 0.001)) {
+        renderCoords = [[curLat, curLng], ...validCoords];
+      }
+    } else if (maxDeltaLat <= 5.0 && maxDeltaLng <= 5.0) {
+      renderCoords = [[curLat, curLng], ...validCoords];
     }
   }
 
   const isEcoDirectLine = renderCoords.length === 2;
   const polyline = L.polyline(renderCoords, {
     color: isCritical ? '#e11d48' : '#0891b2',
-    weight: 4,
-    opacity: 0.85,
+    weight: 4.5,
+    opacity: 0.9,
     dashArray: isEcoDirectLine ? '8, 8' : null
   }).addTo(mapInstance);
+
+  if (destMeta.fitBounds && typeof polyline.getBounds === 'function') {
+    try {
+      const bounds = polyline.getBounds();
+      if (bounds && bounds.isValid()) {
+        mapInstance.fitBounds(bounds, { padding: [45, 45], maxZoom: 11, animate: true });
+      }
+    } catch (e) {}
+  }
 
   polyline.bindTooltip(
     isEcoDirectLine
@@ -931,7 +943,8 @@ document.addEventListener('truckFocused', (e) => {
     badge.innerText = "Sélection manuelle";
     badge.className = "mono text-xs px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200";
   }
-  renderActiveEventCard(e.detail);
+  const detailObj = e.detail ? { ...e.detail, _fitRouteBounds: true } : e.detail;
+  setTimeout(() => renderActiveEventCard(detailObj), 80);
 });
 
 window.addEventListener('DOMContentLoaded', async () => {
@@ -1727,7 +1740,8 @@ function setupEventListeners() {
             eta: etaTxt,
             truckId: id,
             currentLat: curLat,
-            currentLng: curLng
+            currentLng: curLng,
+            fitBounds: true
           });
         }
     }
@@ -3658,20 +3672,23 @@ async function sendCustomTruckEvent(event) {
     if (res.ok) {
       const respData = await res.json();
       addLog("info", `[SIMULATION] Signal certifié émis pour ${payload.truck_id}`);
+      switchTab('dashboard');
       if (respData.arbitration) {
-        processIncomingCosmosEvent({
+        const mergedEvent = {
           ...payload,
           ...respData.arbitration,
           requires_human: respData.arbitration.requires_hitl || respData.arbitration.requires_human,
           cost_eur: respData.arbitration.cost || respData.arbitration.cost_eur || 0,
-        });
-        renderActiveEventCard({
-          ...payload,
-          ...respData.arbitration,
-        });
+          _fitRouteBounds: true,
+        };
+        processIncomingCosmosEvent(mergedEvent);
+        state.selectedFleetTruckId = payload.truck_id;
+        setTimeout(() => {
+          if (state.maps.main) state.maps.main.invalidateSize();
+          renderActiveEventCard(mergedEvent);
+        }, 200);
       }
       await fetchFleetData();
-      switchTab('dashboard');
       showNotification(`Arbitrage IA terminé pour ${payload.truck_id}`, "success");
     } else {
       const errorJson = await res.json().catch(() => ({}));
@@ -3807,7 +3824,8 @@ function renderActiveEventCard(data) {
       eta: eta,
       truckId: truckId,
       currentLat: curLat,
-      currentLng: curLng
+      currentLng: curLng,
+      fitBounds: Boolean(data._fitRouteBounds)
     });
   }
 
@@ -3916,7 +3934,7 @@ function addLog(type, msg, customTime = null) {
       badgeStyle = 'bg-indigo-50 text-indigo-800 border-indigo-200';
       badgeIcon = 'fa-bus';
     }
-    vehicleBadgeHtml = `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg border font-mono font-normal text-xs ${badgeStyle}"><i class="fa-solid ${badgeIcon}"></i>${detectedId}</span>`;
+    vehicleBadgeHtml = `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg border font-mono font-normal text-[11px] ${badgeStyle}"><i class="fa-solid ${badgeIcon}"></i>${detectedId}</span>`;
   }
 
   // Extraction du badge d'état entre crochets [ESCALADE HITL], [ARBITRAGE VALIDER], etc.
@@ -3939,18 +3957,18 @@ function addLog(type, msg, customTime = null) {
       : isOk
         ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
         : 'bg-slate-100 text-slate-700 border-slate-300';
-    statusBadgeHtml = `<span class="px-2 py-0.5 rounded-md border font-mono font-normal text-[11px] ${tagClass}">${tagLabel}</span>`;
+    statusBadgeHtml = `<span class="px-2 py-0.5 rounded-md border font-mono font-normal text-[10px] ${tagClass}">${tagLabel}</span>`;
   }
 
-  // Police normale homogène sur tout le message du journal
+  // Police normale alignée sur le reste de l'interface (11px sans-serif / 10px monospace)
   if (detectedId) {
     const escapedId = detectedId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    bodyText = bodyText.replace(new RegExp(`\\b${escapedId}\\b`, 'gi'), `<span class="font-mono font-normal text-cyan-800 bg-cyan-50/70 border border-cyan-200 px-1.5 py-0.5 rounded">${detectedId}</span>`);
+    bodyText = bodyText.replace(new RegExp(`\\b${escapedId}\\b`, 'gi'), `<span class="font-mono font-normal text-[10px] text-cyan-800 bg-cyan-50/70 border border-cyan-200 px-1.5 py-0.5 rounded">${detectedId}</span>`);
   }
   bodyText = `<span class="font-normal text-slate-600">${bodyText}</span>`;
 
   const logDiv = document.createElement('div');
-  logDiv.className = "p-3.5 rounded-xl bg-white border border-slate-200 shadow-xs space-y-2 hover:border-cyan-400 transition-all cursor-pointer";
+  logDiv.className = "p-3 rounded-xl bg-white border border-slate-200 shadow-xs space-y-1.5 hover:border-cyan-400 transition-all cursor-pointer";
   logDiv.dataset.logCategory = logCategory;
   logDiv.dataset.searchNorm = `${rawText} ${timeDisplay}`
     .normalize('NFD')
@@ -3960,18 +3978,18 @@ function addLog(type, msg, customTime = null) {
 
   logDiv.innerHTML = `
     <div class="flex justify-between items-center gap-2 flex-wrap">
-      <div class="flex items-center gap-2 flex-wrap">
-        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-slate-50 border border-slate-200 font-mono font-normal text-xs text-slate-700">
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-slate-50 border border-slate-200 font-mono font-normal text-[11px] text-slate-700">
           <i class="fa-regular fa-calendar-check text-cyan-600"></i>${timeDisplay}
         </span>
         ${vehicleBadgeHtml}
         ${statusBadgeHtml}
       </div>
-      <button data-action="speak-text" data-text="${safeMsg}" class="text-slate-500 hover:text-cyan-700 bg-slate-50 hover:bg-cyan-50 border border-slate-200 rounded-lg cursor-pointer p-2 transition shrink-0" title="Écouter">
-        <i class="fa-solid fa-volume-high text-sm pointer-events-none"></i>
+      <button data-action="speak-text" data-text="${safeMsg}" class="text-slate-500 hover:text-cyan-700 bg-slate-50 hover:bg-cyan-50 border border-slate-200 rounded-lg cursor-pointer p-1.5 transition shrink-0" title="Écouter">
+        <i class="fa-solid fa-volume-high text-xs pointer-events-none"></i>
       </button>
     </div>
-    <div class="text-slate-600 font-normal leading-relaxed text-xs sm:text-[13px]">${bodyText}</div>
+    <div class="text-slate-600 font-normal leading-relaxed text-[11px]">${bodyText}</div>
   `;
   el.prepend(logDiv);
   applyLogsFilter();
