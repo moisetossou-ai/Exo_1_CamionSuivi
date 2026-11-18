@@ -362,6 +362,67 @@ async function ensureRealRoadPolylineForMap(item, truckObj, mapInstance, targetT
   }
 }
 
+function syncHitlToggleButtonUI(isGlobalView) {
+  const btn = document.getElementById('btn-toggle-hitl-all-markers');
+  const icon = document.getElementById('btn-toggle-hitl-all-icon');
+  const label = document.getElementById('btn-toggle-hitl-all-label');
+  if (!btn) return;
+  if (isGlobalView) {
+    btn.dataset.mode = 'global';
+    btn.className = "px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white border border-cyan-600 font-bold cursor-pointer text-[10px] transition flex items-center gap-1 shadow-2xs";
+    if (icon) icon.className = "fa-solid fa-crosshairs";
+    if (label) label.innerText = "Isoler le dossier actif";
+  } else {
+    btn.dataset.mode = 'isolated';
+    btn.className = "px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold cursor-pointer text-[10px] transition flex items-center gap-1";
+    if (icon) icon.className = "fa-solid fa-layer-group";
+    if (label) label.innerText = "Afficher tous les dossiers";
+  }
+}
+
+function isolateHitlMarkerOnMap(truckId) {
+  if (!state.maps.hitl) return;
+  const targetUpper = truckId ? String(truckId).toUpperCase() : null;
+
+  if (!targetUpper) {
+    // Restaurer tous les marqueurs HITL filtrés
+    (state.pendingArbitrations || []).forEach(p => updateHitlTruckMarker(p));
+    syncHitlToggleButtonUI(true);
+    return;
+  }
+  syncHitlToggleButtonUI(false);
+
+  // 1. Masquer tous les autres marqueurs enregistrés dans state.hitlMarkers
+  if (state.hitlMarkers && typeof state.hitlMarkers === 'object') {
+    Object.entries(state.hitlMarkers).forEach(([idKey, marker]) => {
+      if (!marker) return;
+      if (String(idKey).toUpperCase() !== targetUpper) {
+        if (state.maps.hitl.hasLayer(marker)) {
+          state.maps.hitl.removeLayer(marker);
+        }
+      } else if (!state.maps.hitl.hasLayer(marker)) {
+        marker.addTo(state.maps.hitl);
+      }
+    });
+  }
+
+  // 2. Sécurité supplémentaire : retirer tout autre L.Marker véhicule présent sur la carte HITL
+  const selectedMarker = state.hitlMarkers
+    ? Object.entries(state.hitlMarkers).find(([k]) => String(k).toUpperCase() === targetUpper)?.[1]
+    : null;
+  state.maps.hitl.eachLayer(layer => {
+    if (typeof L !== 'undefined' && layer instanceof L.Marker) {
+      if (layer !== hitlDestMarker && (!selectedMarker || layer !== selectedMarker)) {
+        const iconHtml = String(layer.options?.icon?.options?.html || '');
+        const titleStr = String(layer.options?.title || '');
+        if (!iconHtml.includes(targetUpper) && !titleStr.toUpperCase().includes(targetUpper)) {
+          state.maps.hitl.removeLayer(layer);
+        }
+      }
+    }
+  });
+}
+
 function selectAndTraceHitlItem(truckId, fitBounds = true) {
   if (!truckId) return;
   const targetUpper = String(truckId).toUpperCase();
@@ -377,9 +438,15 @@ function selectAndTraceHitlItem(truckId, fitBounds = true) {
     card.classList.toggle('bg-white', !isMatch);
   });
 
-  focusTruckOnHitlMap(truckId);
   const hitlItem = state.pendingArbitrations.find(p => String(p.truck_id).toUpperCase() === targetUpper) || {};
   const truckObj = state.FLEET_MAP[truckId] || {};
+
+  // S'assurer que le marqueur du véhicule sélectionné existe puis masquer tous les autres
+  if (hitlItem.truck_id) updateHitlTruckMarker(hitlItem);
+  else if (truckObj.id) updateHitlTruckMarker(truckObj);
+  isolateHitlMarkerOnMap(truckId);
+
+  focusTruckOnHitlMap(truckId);
   if (state.maps.hitl) {
     const whId = hitlItem.warehouse_id || (hitlItem.dock_status && hitlItem.dock_status.warehouse_id) || truckObj.warehouse_id || hitlItem.axis || 'Entrepôt Cible';
     const etaTxt = hitlItem.eta_calculated || hitlItem.delayed_eta || hitlItem.eta || truckObj.eta_calculated || '';
@@ -1573,7 +1640,38 @@ function setupEventListeners() {
   });
 
   document.getElementById('hitl-map-style')?.addEventListener('change', (e) => changeMapStyle(e.target.value));
-  document.getElementById('btn-center-hitl-map')?.addEventListener('click', resetHitlMapView);
+  const showAllHitlMarkersView = () => {
+    state.lastSelectedHitlTruckId = state.selectedHitlTruckId || state.lastSelectedHitlTruckId || (state.pendingArbitrations[0] && state.pendingArbitrations[0].truck_id) || null;
+    state.selectedHitlTruckId = null;
+    if (state.maps.hitl) {
+      if (hitlRouteLayer) { state.maps.hitl.removeLayer(hitlRouteLayer); hitlRouteLayer = null; }
+      if (hitlDestMarker) { state.maps.hitl.removeLayer(hitlDestMarker); hitlDestMarker = null; }
+    }
+    document.querySelectorAll('[data-hitl-card]').forEach(card => {
+      card.classList.remove('border-cyan-500', 'ring-2', 'ring-cyan-300', 'bg-cyan-50/30');
+      card.classList.add('border-slate-200', 'bg-white');
+    });
+    closeHitlCard();
+    isolateHitlMarkerOnMap(null);
+    resetHitlMapView();
+  };
+
+  document.getElementById('btn-toggle-hitl-all-markers')?.addEventListener('click', () => {
+    const btn = document.getElementById('btn-toggle-hitl-all-markers');
+    const isCurrentlyGlobal = btn && btn.dataset.mode === 'global';
+    if (isCurrentlyGlobal) {
+      const targetId = state.lastSelectedHitlTruckId || (state.pendingArbitrations[0] && state.pendingArbitrations[0].truck_id);
+      if (targetId) {
+        selectAndTraceHitlItem(targetId, true);
+      } else {
+        showNotification("Aucun dossier HITL en attente à isoler.", "info");
+      }
+    } else {
+      showAllHitlMarkersView();
+    }
+  });
+
+  document.getElementById('btn-center-hitl-map')?.addEventListener('click', showAllHitlMarkersView);
   document.getElementById('btn-close-hitl-card')?.addEventListener('click', closeHitlCard);
   document.getElementById('kpi-hitl-btn')?.addEventListener('click', () => switchTab('hitl'));
 
@@ -2469,7 +2567,11 @@ function processIncomingCosmosEvent(data) {
     
     populateHitlTruckDropdown(); 
     renderArbitrageQueue(); 
-    updateHitlTruckMarker(data);
+    if (!state.selectedHitlTruckId || String(state.selectedHitlTruckId).toUpperCase() === String(data.truck_id).toUpperCase()) {
+      updateHitlTruckMarker(data);
+    } else {
+      isolateHitlMarkerOnMap(state.selectedHitlTruckId);
+    }
   } else {
     const existingIdx = state.pendingArbitrations.findIndex(p => p.truck_id === data.truck_id);
     if (existingIdx !== -1) {
@@ -3121,7 +3223,11 @@ function renderArbitrageQueue() {
 
     if (matchPrio && matchTruck && matchSearch && matchDate && matchTime) {
       matchedEntries.push({ item, originalIdx });
-      updateHitlTruckMarker(item);
+      if (!state.selectedHitlTruckId || String(state.selectedHitlTruckId).toUpperCase() === String(item.truck_id).toUpperCase()) {
+        updateHitlTruckMarker(item);
+      } else {
+        removeHitlTruckMarker(item.truck_id);
+      }
     } else {
       removeHitlTruckMarker(item.truck_id);
     }
