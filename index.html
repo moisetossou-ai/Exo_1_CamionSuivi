@@ -353,6 +353,9 @@
               </div>
             </div>
 
+            <!-- FICHE DÉTAILLÉE DU VÉHICULE SÉLECTIONNÉ SUR LA CARTE OU DANS LA GRILLE -->
+            <div id="fleet-selected-detail-panel" class="hidden p-3 rounded-xl bg-gradient-to-br from-cyan-50/90 via-white to-indigo-50/60 border-2 border-cyan-400 shadow-sm space-y-2 text-xs shrink-0"></div>
+
             <div id="fleet-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs overflow-y-auto custom-scroll pr-1 flex-1 min-h-0 content-start">
               <div class="col-span-full p-4 rounded-xl bg-slate-50 border border-slate-200 text-center text-slate-400 italic">En attente de détection...</div>
             </div>
@@ -1053,6 +1056,7 @@
           <div class="flex flex-wrap items-center gap-2">
             <button id="btn-export-usage" type="button" class="text-[11px] text-emerald-800 hover:bg-emerald-100 font-bold cursor-pointer bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg transition flex items-center gap-1" title="Exporter toutes les lignes filtrées en CSV avec prompts envoyés et réponses IA"><i class="fa-solid fa-file-csv"></i>Export CSV (Tout filtré)</button>
             <button id="btn-export-usage-all-json" type="button" class="text-[11px] text-indigo-800 hover:bg-indigo-100 font-bold cursor-pointer bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-lg transition flex items-center gap-1" title="Exporter le registre complet RGPD / EU AI Act au format JSON"><i class="fa-solid fa-file-code"></i>Export JSON (Tout filtré)</button>
+            <button id="btn-export-usage-all-pdf" type="button" class="text-[11px] text-rose-800 hover:bg-rose-100 font-bold cursor-pointer bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg transition flex items-center gap-1" title="Exporter le registre complet RGPD / EU AI Act au format PDF"><i class="fa-solid fa-file-pdf"></i>Export PDF (Tout filtré)</button>
             <button id="btn-reset-usage-filters" type="button" class="text-[11px] text-slate-500 hover:text-cyan-700 cursor-pointer border border-slate-200 bg-white px-2.5 py-1 rounded-lg shadow-xs">Réinitialiser</button>
           </div>
         </div>
@@ -1143,6 +1147,9 @@
           </button>
           <button id="btn-export-usage-sel-json" type="button" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold transition shadow-sm flex items-center justify-center gap-1.5 cursor-pointer" title="Exporter le dossier d'audit complet (JSON) de tous les éléments sélectionnés">
             <i class="fa-solid fa-file-code"></i> <span id="btn-export-usage-sel-json-label">Exporter sél. (JSON Audit)</span>
+          </button>
+          <button id="btn-export-usage-sel-pdf" type="button" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold transition shadow-sm flex items-center justify-center gap-1.5 cursor-pointer" title="Exporter le dossier d'audit complet (PDF) de tous les éléments sélectionnés">
+            <i class="fa-solid fa-file-pdf"></i> <span id="btn-export-usage-sel-pdf-label">Exporter sél. (PDF Audit)</span>
           </button>
         </div>
       </div>
@@ -2462,9 +2469,12 @@ Règles strictes :
       <!-- Pied de modale -->
       <div class="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 text-xs shrink-0">
         <span class="text-[11px] text-slate-500 font-mono">Preuve d'audit horodatée • Rétention Cosmos DB 90 jours</span>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <button type="button" id="btn-export-single-audit-json" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold transition cursor-pointer flex items-center gap-1.5 shadow-xs">
             <i class="fa-solid fa-file-code"></i> Exporter Dossier Audit (JSON)
+          </button>
+          <button type="button" id="btn-export-single-audit-pdf" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold transition cursor-pointer flex items-center gap-1.5 shadow-xs">
+            <i class="fa-solid fa-file-pdf"></i> Exporter Dossier Audit (PDF)
           </button>
           <button type="button" id="btn-close-usage-audit" class="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-semibold transition cursor-pointer">
             Fermer

@@ -1175,6 +1175,132 @@ document.addEventListener('domainDataPurged', (e) => {
   syncGlobalKpiCounters();
   setTimeout(() => fetchFleetData(), 800);
 });
+function syncRightFleetSelection(truckId, scrollCard = true) {
+  if (!truckId) return;
+  const targetUpper = String(truckId).toUpperCase();
+  state.selectedFleetTruckId = truckId;
+
+  // Si la section Flotte était masquée (vue Journal seul), rétablir la vue Mixte pour afficher la fiche
+  const secFleet = document.getElementById('section-fleet');
+  if (secFleet && secFleet.classList.contains('hidden')) {
+    setRightColumnView('split');
+  }
+
+  // Si un filtre de la zone droite masquait ce véhicule, le réinitialiser pour garantir la visibilité
+  const zoneSearch = document.getElementById('fleet-zone-search');
+  const zonePrio = document.getElementById('fleet-zone-priority');
+  const zoneStatus = document.getElementById('fleet-zone-status');
+  const zoneCargo = document.getElementById('fleet-zone-cargo');
+  let filtersCleared = false;
+  if (zoneSearch && zoneSearch.value.trim() !== '') { zoneSearch.value = ''; filtersCleared = true; }
+  if (zonePrio && zonePrio.value !== 'ALL') { zonePrio.value = 'ALL'; filtersCleared = true; }
+  if (zoneStatus && zoneStatus.value !== 'ALL') { zoneStatus.value = 'ALL'; filtersCleared = true; }
+  if (zoneCargo && zoneCargo.value !== 'ALL') { zoneCargo.value = 'ALL'; filtersCleared = true; }
+  if (filtersCleared && zoneSearch) {
+    zoneSearch.dispatchEvent(new Event('input'));
+  }
+
+  // Mettre à jour le style actif dans #fleet-grid et défiler jusqu'à la vignette
+  const grid = document.getElementById('fleet-grid');
+  if (grid) {
+    let matchedCard = null;
+    Array.from(grid.children).forEach(card => {
+      const cardId = String(card.dataset?.id || '').toUpperCase();
+      const isMatch = cardId === targetUpper;
+      card.classList.toggle('fleet-card-active', isMatch);
+      if (isMatch) {
+        card.classList.remove('hidden');
+        card.style.display = '';
+        matchedCard = card;
+      }
+    });
+    if (matchedCard && scrollCard) {
+      matchedCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }
+
+  renderFleetSelectedDetailPanel(truckId);
+}
+
+function renderFleetSelectedDetailPanel(truckId) {
+  const panel = document.getElementById('fleet-selected-detail-panel');
+  if (!panel) return;
+  if (!truckId) {
+    panel.classList.add('hidden');
+    panel.innerHTML = '';
+    return;
+  }
+
+  const key = Object.keys(state.FLEET_MAP || {}).find(k => k.toUpperCase() === String(truckId).toUpperCase()) || truckId;
+  const t = state.FLEET_MAP[key];
+  if (!t) {
+    panel.classList.add('hidden');
+    return;
+  }
+
+  const vehicleIcon = (state.domainProfile && state.domainProfile.vehicle_icon) || 'fa-truck';
+  const isCritical = t.status === 'critical' || Boolean(t.requires_human);
+  const delayVal = Number(t.delay) || 0;
+  const costVal = Number(t.cost) || 0;
+  const latStr = Number.isFinite(Number(t.lat)) ? Number(t.lat).toFixed(4) : '--';
+  const lngStr = Number.isFinite(Number(t.lng)) ? Number(t.lng).toFixed(4) : '--';
+  const etaStr = t.eta_calculated ? String(t.eta_calculated).replace(':', 'h') : '--';
+  const lastMaj = t.last_event_ts || t.last_update ? formatDisplayDateTime(t.last_event_ts || t.last_update) : '--';
+  const cleanComment = String(t.comment || '').trim();
+  const hasIncident = Boolean(cleanComment) && !/^(ras|nominal|trafic nominal|aucun|-)$/i.test(cleanComment);
+  const decisionTxt = String(t.decision || '').trim()
+    .replace(/Validation automatique Rules Engine \(0 token\)\.?/gi, "Suivi normal sans appel IA ni GPS payant (économie FinOps).");
+  const etaBreakdown = String(t.eta_breakdown || '').trim()
+    .replace(/Projection déterministe/gi, "Estimation directe (Éco GPS)");
+
+  const statusPill = isCritical
+    ? '<span class="px-2 py-0.5 rounded-full bg-rose-600 text-white font-mono font-bold text-[10px] animate-pulse">ARBITRAGE HITL</span>'
+    : (delayVal > 0
+      ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 font-mono font-bold text-[10px]">RETARD +${delayVal}m</span>`
+      : '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 font-mono font-bold text-[10px]">NOMINAL</span>');
+
+  panel.classList.remove('hidden');
+  panel.innerHTML = `
+    <div class="flex items-center justify-between gap-2 border-b border-cyan-200/80 pb-2">
+      <div class="flex items-center gap-2 flex-wrap min-w-0">
+        <span class="w-6 h-6 rounded-lg bg-cyan-600 text-white flex items-center justify-center shrink-0 text-xs">
+          <i class="fa-solid ${vehicleIcon}"></i>
+        </span>
+        <span class="font-black text-slate-900 text-xs">${t.id}</span>
+        <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-bold">${t.license_plate || 'XX-000-XX'}</span>
+        ${getPriorityBadge(t.priority)}
+        ${statusPill}
+      </div>
+      <button type="button" data-action="close-fleet-detail" title="Fermer la fiche détaillée" class="w-6 h-6 rounded-lg bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200 flex items-center justify-center cursor-pointer transition shrink-0">
+        <i class="fa-solid fa-xmark text-[11px] pointer-events-none"></i>
+      </button>
+    </div>
+
+    <div class="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] text-slate-700">
+      <div class="truncate" title="${t.driver_token || '--'}"><span class="text-slate-400">Conducteur :</span> <strong class="font-mono text-cyan-800">${t.driver_token || '--'}</strong></div>
+      <div class="truncate"><span class="text-slate-400">ETA / Coût :</span> <strong class="text-amber-700 font-mono">${etaStr}</strong> &bull; <strong class="${costVal > 0 ? 'text-rose-600' : 'text-emerald-700'} font-mono">${costVal} €</strong></div>
+      <div class="col-span-2 truncate" title="${t.axis || '--'}"><i class="fa-solid fa-route text-cyan-600 mr-1"></i><span class="text-slate-400">Axe :</span> <strong>${t.axis || '--'}</strong></div>
+      <div class="truncate" title="${t.cargo || '--'}"><i class="fa-solid fa-box-open text-indigo-500 mr-1"></i><span class="text-slate-400">Mission :</span> <span class="italic text-indigo-950">${t.cargo || '--'}</span></div>
+      <div class="truncate font-mono text-[10px]" title="Coordonnées GPS"><i class="fa-solid fa-location-dot text-rose-500 mr-1"></i>${latStr}, ${lngStr}</div>
+      ${t.warehouse_id ? `<div class="truncate"><i class="fa-solid fa-warehouse text-slate-400 mr-1"></i><span class="text-slate-400">Destination :</span> <strong class="font-mono">${t.warehouse_id}</strong></div>` : ''}
+      <div class="truncate text-[10px] text-slate-500"><i class="fa-regular fa-clock mr-1"></i>MAJ : ${lastMaj}</div>
+    </div>
+
+    ${hasIncident ? `<div class="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-950"><i class="fa-solid fa-triangle-exclamation text-amber-600 mr-1"></i><strong>Motif :</strong> ${cleanComment}</div>` : ''}
+    ${etaBreakdown ? `<div class="px-2.5 py-1 rounded-lg bg-white/90 border border-cyan-200 text-[10px] font-mono text-cyan-950 truncate" title="${etaBreakdown}"><i class="fa-solid fa-location-arrow text-cyan-600 mr-1"></i>${etaBreakdown}</div>` : ''}
+    ${decisionTxt ? `<div class="px-2.5 py-1.5 rounded-lg bg-white/90 border border-slate-200 text-[11px] text-slate-700 leading-snug max-h-20 overflow-y-auto custom-scroll"><i class="fa-solid fa-robot text-indigo-600 mr-1"></i>${decisionTxt}</div>` : ''}
+
+    <div class="flex items-center gap-2 pt-0.5">
+      <button type="button" data-action="filter-logs-for-truck" data-id="${t.id}" class="flex-1 py-1.5 px-2.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold text-[10px] cursor-pointer transition flex items-center justify-center gap-1.5">
+        <i class="fa-solid fa-terminal pointer-events-none"></i> Filtrer le journal (${t.id})
+      </button>
+      <button type="button" data-action="focus-map" data-id="${t.id}" class="py-1.5 px-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-[10px] cursor-pointer transition flex items-center justify-center gap-1">
+        <i class="fa-solid fa-crosshairs pointer-events-none"></i> Centrer carte
+      </button>
+    </div>
+  `;
+}
+
 document.addEventListener('truckFocused', (e) => {
   const badge = document.getElementById('current-badge');
   if (badge) {
@@ -1182,6 +1308,10 @@ document.addEventListener('truckFocused', (e) => {
     badge.className = "mono text-xs px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200";
   }
   const detailObj = e.detail ? { ...e.detail, _fitRouteBounds: true } : e.detail;
+  const focusedId = detailObj && (detailObj.id || detailObj.truck_id);
+  if (focusedId) {
+    syncRightFleetSelection(focusedId, true);
+  }
   setTimeout(() => renderActiveEventCard(detailObj), 80);
 });
 
@@ -1209,6 +1339,8 @@ window.addEventListener('DOMContentLoaded', async () => {
       if (prof && prof.domain_key) {
         state.domainProfile = prof;
         syncSimulatorToDomain(prof.domain_key);
+        renderFleet();
+        renderFleetManagerTable();
       }
     })
     .catch(() => {});
@@ -1393,6 +1525,14 @@ function setupEventListeners() {
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
     showNotification("Dossier d'audit JSON (RGPD / EU AI Act) téléchargé.", "success");
+  });
+  document.getElementById('btn-export-single-audit-pdf')?.addEventListener('click', () => {
+    if (!currentInspectedUsageRecord) return;
+    downloadUsageForensicPDF(
+      [currentInspectedUsageRecord],
+      `Dossier_Audit_IA_${currentInspectedUsageRecord.vehicle_id}_${currentInspectedUsageRecord.audit_id}`,
+      true
+    );
   });
   document.getElementById('btn-save-branding')?.addEventListener('click', saveBrandingModal);
   document.getElementById('btn-reset-branding')?.addEventListener('click', resetBrandingDefault);
@@ -1790,6 +1930,7 @@ function setupEventListeners() {
   });
   document.getElementById('btn-export-usage')?.addEventListener('click', () => exportAllFilteredUsage('csv'));
   document.getElementById('btn-export-usage-all-json')?.addEventListener('click', () => exportAllFilteredUsage('json'));
+  document.getElementById('btn-export-usage-all-pdf')?.addEventListener('click', () => exportAllFilteredUsage('pdf'));
 
   document.querySelectorAll('.usage-sortable').forEach(th => {
     th.addEventListener('click', (e) => {
@@ -2020,6 +2161,10 @@ function setupEventListeners() {
       exportSelectedUsage('json');
       return;
     }
+    if (e.target.closest('#btn-export-usage-sel-pdf')) {
+      exportSelectedUsage('pdf');
+      return;
+    }
     if (e.target.closest('#btn-bulk-valider')) {
       bulkResolveHitl('valider');
       return;
@@ -2037,8 +2182,23 @@ function setupEventListeners() {
     const idx = actionTarget.dataset.idx;
 
     if (action === 'focus-map') {
-        state.selectedFleetTruckId = id;
+        syncRightFleetSelection(id, false);
         focusTruckOnMap(id);
+    }
+    else if (action === 'close-fleet-detail') {
+        state.selectedFleetTruckId = null;
+        renderFleetSelectedDetailPanel(null);
+        document.querySelectorAll('#fleet-grid .fleet-card-active').forEach(c => c.classList.remove('fleet-card-active'));
+    }
+    else if (action === 'filter-logs-for-truck') {
+        const logSearch = document.getElementById('logs-search-input');
+        if (logSearch) {
+          logSearch.value = id;
+          state.logsFilter = state.logsFilter || { category: 'ALL', search: '' };
+          state.logsFilter.search = id;
+          applyLogsFilter();
+          document.getElementById('section-logs')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
     }
     else if (action === 'focus-hitl') {
         selectAndTraceHitlItem(id, true);
@@ -2527,7 +2687,12 @@ function processIncomingCosmosEvent(data) {
   }
   
   const activeView = document.querySelector('.nav-tab-btn.bg-cyan-600')?.dataset.target;
-  if (activeView === 'dashboard') renderFleet();
+  if (activeView === 'dashboard') {
+    renderFleet();
+    if (state.selectedFleetTruckId && String(state.selectedFleetTruckId).toUpperCase() === String(data.truck_id).toUpperCase()) {
+      renderFleetSelectedDetailPanel(state.selectedFleetTruckId);
+    }
+  }
   if (activeView === 'fleet-manager') renderFleetManagerTable();
   
   if (requiresHuman) {
@@ -3775,6 +3940,12 @@ function recalculateUsageKpis(preFilteredList = null) {
       ? `Exporter sél. (${state.selectedUsageIds.size}) JSON Audit`
       : "Exporter sél. (JSON Audit)";
   }
+  const pdfSelLbl = document.getElementById('btn-export-usage-sel-pdf-label');
+  if (pdfSelLbl) {
+    pdfSelLbl.innerText = hasSelection
+      ? `Exporter sél. (${state.selectedUsageIds.size}) PDF Audit`
+      : "Exporter sél. (PDF Audit)";
+  }
   if (clearBtn) {
     if (hasSelection) clearBtn.classList.remove('hidden');
     else clearBtn.classList.add('hidden');
@@ -4091,6 +4262,163 @@ function downloadUsageForensicJSON(records, filenamePrefix) {
   URL.revokeObjectURL(url);
 }
 
+function downloadUsageForensicPDF(records, filenamePrefix, alreadyForensic = false) {
+  if (typeof html2pdf === 'undefined') {
+    return showNotification("Bibliothèque PDF (html2pdf) indisponible.", "error");
+  }
+  const forensicItems = alreadyForensic
+    ? records
+    : records.map(r => buildUsageForensicRecord(r));
+
+  if (!forensicItems || forensicItems.length === 0) {
+    return showNotification("Aucun dossier d'audit à exporter en PDF.", "warn");
+  }
+
+  showNotification(`Génération du PDF d'audit (${forensicItems.length} dossier(s)) en cours...`, "info");
+
+  const esc = (s) => String(s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
+  const companyName = esc(localStorage.getItem('company_title') || "Tour de Contrôle Logistique IA");
+  const exportDateStr = new Date().toLocaleString('fr-FR', {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', second: '2-digit'
+  });
+  const totalTokensAll = forensicItems.reduce((acc, f) => acc + (Number(f.tokens?.total_tokens) || 0), 0);
+
+  const cardsHtml = forensicItems.map((f, idx) => {
+    const pageBreakStyle = idx > 0 ? 'page-break-before: always; margin-top: 16px;' : '';
+    return `
+      <div style="${pageBreakStyle} border: 1px solid #cbd5e1; border-radius: 12px; padding: 16px; background: #ffffff; margin-bottom: 16px;">
+        <div style="background: #0f172a; color: #ffffff; padding: 12px 14px; border-radius: 8px; margin-bottom: 12px;">
+          <div style="font-size: 9px; font-family: monospace; color: #67e8f9; text-transform: uppercase; letter-spacing: 0.05em;">
+            DOSSIER D'AUDIT IA • RGPD &amp; EU AI ACT &nbsp;|&nbsp; ${esc(f.audit_id)}
+          </div>
+          <div style="font-size: 15px; font-weight: 800; margin-top: 2px;">
+            Invocation IA — ${esc(f.vehicle_id)} (${esc(f.driver_token)})
+          </div>
+        </div>
+
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 10px;">
+          <tr>
+            <td style="width: 25%; padding: 8px; background: #f8fafc; border: 1px solid #e2e8f0; vertical-align: top;">
+              <div style="color: #64748b; font-size: 8px; font-weight: 700;">HORODATAGE</div>
+              <div style="font-weight: 700; color: #0f172a; margin-top: 2px;">${esc(f.timestamp_display)}</div>
+            </td>
+            <td style="width: 25%; padding: 8px; background: #f8fafc; border: 1px solid #e2e8f0; vertical-align: top;">
+              <div style="color: #64748b; font-size: 8px; font-weight: 700;">MODÈLE &amp; PASSERELLE</div>
+              <div style="font-weight: 700; color: #3730a3; margin-top: 2px;">${esc(f.model_name)} (${esc(f.endpoint_used)}${f.latency_ms > 0 ? ` • ${f.latency_ms} ms` : ''})</div>
+            </td>
+            <td style="width: 25%; padding: 8px; background: #f8fafc; border: 1px solid #e2e8f0; vertical-align: top;">
+              <div style="color: #64748b; font-size: 8px; font-weight: 700;">TOKENS (IN / OUT / TOT)</div>
+              <div style="font-weight: 700; color: #b45309; margin-top: 2px;">${f.tokens.prompt_tokens} IN / ${f.tokens.completion_tokens} OUT (${f.tokens.total_tokens} TOT)</div>
+            </td>
+            <td style="width: 25%; padding: 8px; background: #f8fafc; border: 1px solid #e2e8f0; vertical-align: top;">
+              <div style="color: #64748b; font-size: 8px; font-weight: 700;">DÉCISION &amp; CONTRÔLE</div>
+              <div style="font-weight: 700; color: #0f172a; margin-top: 2px;">${esc(f.decision_status)}</div>
+            </td>
+          </tr>
+        </table>
+
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 10px;">
+          <tr>
+            <td style="width: 50%; padding: 10px; background: #ecfdf5; border: 1px solid #a7f3d0; vertical-align: top;">
+              <div style="font-weight: 800; color: #064e3b; margin-bottom: 4px;">Conformité RGPD (UE 2016/679) — ART. 5 • 22 • 30</div>
+              <div style="color: #065f46; line-height: 1.4;">
+                • <strong>Art. 5 (Minimisation) :</strong> Pseudonyme <code>${esc(f.driver_token)}</code> uniquement (0 PII nominative).<br/>
+                • <strong>Filtrage PII avant LLM :</strong> ${f.rgpd_compliance.pii_redacted_count} donnée(s) masquée(s).<br/>
+                • <strong>Art. 22 &amp; 30 :</strong> Révision humaine HITL &amp; rétention TTL ${f.rgpd_compliance.retention_ttl_days} jours.
+              </div>
+            </td>
+            <td style="width: 50%; padding: 10px; background: #eef2ff; border: 1px solid #c7d2fe; vertical-align: top;">
+              <div style="font-weight: 800; color: #1e1b4b; margin-bottom: 4px;">Conformité EU AI Act (UE 2024/1689) — ART. 12 • 13 • 14 • 50</div>
+              <div style="color: #312e81; line-height: 1.4;">
+                • <strong>Art. 12 (Enregistrement) :</strong> Entrée (Prompt) et Sortie conservées.<br/>
+                • <strong>Art. 13 (Transparence) :</strong> Modèle <code>${esc(f.model_name)}</code>.<br/>
+                • <strong>Art. 14 &amp; 50 :</strong> ${esc(f.eu_ai_act_compliance.article_14_human_oversight)}.
+              </div>
+            </td>
+          </tr>
+        </table>
+
+        <div style="margin-bottom: 10px;">
+          <div style="font-size: 10px; font-weight: 800; color: #0f172a; text-transform: uppercase; margin-bottom: 4px;">
+            1. Entrée Exacte Envoyée à l'IA (Prompt Système &amp; Contexte Pseudonymisé)
+          </div>
+          <pre style="margin: 0; padding: 10px; background: #0f172a; color: #a5f3fc; border-radius: 8px; font-family: monospace; font-size: 9px; line-height: 1.4; white-space: pre-wrap; word-break: break-word;">${esc(f.prompt_sent)}</pre>
+        </div>
+
+        <div style="margin-bottom: 10px;">
+          <div style="font-size: 10px; font-weight: 800; color: #0f172a; text-transform: uppercase; margin-bottom: 4px;">
+            2. Réponse Formulée par l'IA (Synthèse Opérationnelle Lisible)
+          </div>
+          <div style="padding: 10px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; color: #0f172a; font-size: 10.5px; line-height: 1.45;">
+            ${esc(f.summary_extracted)}
+          </div>
+        </div>
+
+        <div>
+          <div style="font-size: 10px; font-weight: 800; color: #0f172a; text-transform: uppercase; margin-bottom: 4px;">
+            3. Sortie Technique Brute Retournée par le Modèle (JSON / Completion)
+          </div>
+          <pre style="margin: 0; padding: 10px; background: #0f172a; color: #6ee7b7; border-radius: 8px; font-family: monospace; font-size: 9px; line-height: 1.4; white-space: pre-wrap; word-break: break-word;">${esc(f.raw_response)}</pre>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const wrapper = document.createElement('div');
+  wrapper.style.position = 'fixed';
+  wrapper.style.left = '-9999px';
+  wrapper.style.top = '0';
+  wrapper.style.width = '760px';
+  wrapper.style.background = '#ffffff';
+  wrapper.style.zIndex = '-1';
+  wrapper.innerHTML = `
+    <div id="pdf-forensic-root" style="padding: 20px; background: #ffffff; color: #1e293b; font-family: system-ui, -apple-system, sans-serif; width: 740px;">
+      <div style="border-bottom: 2px solid #1e1b4b; padding-bottom: 10px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: flex-end;">
+        <div>
+          <div style="font-size: 9px; font-weight: 800; color: #3730a3; text-transform: uppercase;">Registre Réglementaire RGPD &amp; EU AI Act</div>
+          <div style="font-size: 18px; font-weight: 900; color: #0f172a;">${companyName}</div>
+        </div>
+        <div style="text-align: right; font-size: 10px; color: #475569;">
+          <div>Édité le : <strong>${esc(exportDateStr)}</strong></div>
+          <div>Dossiers inclus : <strong>${forensicItems.length}</strong> &bull; Tokens cumulés : <strong>${totalTokensAll.toLocaleString('fr-FR')}</strong></div>
+        </div>
+      </div>
+      ${cardsHtml}
+    </div>
+  `;
+
+  document.body.appendChild(wrapper);
+  const targetEl = wrapper.querySelector('#pdf-forensic-root');
+
+  const finalFilename = alreadyForensic
+    ? `${filenamePrefix}.pdf`
+    : `${filenamePrefix}_${new Date().toISOString().slice(0, 10)}.pdf`;
+
+  const opt = {
+    margin: 0.25,
+    filename: finalFilename,
+    image: { type: 'jpeg', quality: 0.96 },
+    html2canvas: { scale: 2, useCORS: true, logging: false },
+    jsPDF: { unit: 'in', format: 'a4', orientation: 'portrait' },
+    pagebreak: { mode: ['css', 'legacy'] }
+  };
+
+  html2pdf().set(opt).from(targetEl).save().then(() => {
+    document.body.removeChild(wrapper);
+    showNotification(`Export PDF d'audit généré (${forensicItems.length} dossier(s)).`, "success");
+  }).catch((err) => {
+    document.body.removeChild(wrapper);
+    console.error("Erreur génération PDF audit :", err);
+    showNotification("Erreur lors de la génération du PDF d'audit.", "error");
+  });
+}
+
 function exportSelectedUsage(format = 'csv') {
   state.selectedUsageIds = state.selectedUsageIds || new Set();
   if (state.selectedUsageIds.size === 0) {
@@ -4102,6 +4430,10 @@ function exportSelectedUsage(format = 'csv') {
     return showNotification("Aucune donnée correspondante à exporter.", "error");
   }
 
+  if (format === 'pdf') {
+    downloadUsageForensicPDF(selectedRows, "Audit_RGPD_AIAct_Selection", false);
+    return;
+  }
   if (format === 'json') {
     downloadUsageForensicJSON(selectedRows, "Audit_RGPD_AIAct_Selection");
   } else {
@@ -4117,6 +4449,10 @@ function exportAllFilteredUsage(format = 'csv') {
     return showNotification("Aucune invocation filtrée à exporter.", "warn");
   }
 
+  if (format === 'pdf') {
+    downloadUsageForensicPDF(filteredRows, "Audit_RGPD_AIAct_Complet", false);
+    return;
+  }
   if (format === 'json') {
     downloadUsageForensicJSON(filteredRows, "Audit_RGPD_AIAct_Complet");
   } else {
