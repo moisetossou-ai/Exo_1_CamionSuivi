@@ -1057,9 +1057,14 @@ async def on_event(partition_context, event):
                         "id": f"HIST-USAGE-{uuid.uuid4().hex[:10]}",
                         "truck_id": truck_id,
                         "driver_token": document["driver_token"],
-                        "axis": current_axis,
-                        "warehouse_id": warehouse_id,
-                        "incident_reason": incident_clean,
+                        "axis": document["axis"],
+                        "warehouse_id": str(
+                            data.get("WarehouseId")
+                            or data.get("warehouse_id")
+                            or existing_doc.get("warehouse_id")
+                            or "WH-GEN"
+                        ),
+                        "incident_reason": document["incident_reason"],
                         "type": "HISTORY_USAGE",
                         "ttl": 7776000,
                         "model_name": document["model_name"],
