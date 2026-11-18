@@ -326,14 +326,17 @@ function drawRoutePolylineOnMap(mapInstance, routePoints, targetType = 'dash', i
     }
     const maxDeltaLat = Math.abs(validCoords[closestIdx][0] - curLat);
     const maxDeltaLng = Math.abs(validCoords[closestIdx][1] - curLng);
-    if (maxDeltaLat <= 0.12 && maxDeltaLng <= 0.12) {
+    if (maxDeltaLat <= 0.15 && maxDeltaLng <= 0.15) {
       if (validCoords.length > 2 && closestIdx > 0 && closestIdx < validCoords.length - 1) {
         renderCoords = [[curLat, curLng], ...validCoords.slice(closestIdx + 1)];
       } else if (closestIdx === 0 && (maxDeltaLat > 0.001 || maxDeltaLng > 0.001)) {
         renderCoords = [[curLat, curLng], ...validCoords];
       }
-    } else if (maxDeltaLat <= 5.0 && maxDeltaLng <= 5.0) {
-      renderCoords = [[curLat, curLng], ...validCoords];
+    } else {
+      // Si la position GPS actuelle du véhicule est dans une autre ville que l'ancien tracé,
+      // on relie directement la position réelle du véhicule à la destination cible.
+      const finalDest = validCoords[validCoords.length - 1];
+      renderCoords = [[curLat, curLng], finalDest];
     }
   }
 
@@ -2137,43 +2140,62 @@ function processIncomingCosmosEvent(data) {
   truck.status = requiresHuman ? "critical" : "ok";
 
   const METRO_CITY_HUBS = [
-    [48.8620, 2.3450, 0.08],   // Paris / Île-de-France
-    [45.7606, 4.8590, 0.06],   // Lyon
-    [43.3026, 5.3806, 0.06],   // Marseille
-    [44.8378, -0.5792, 0.05],  // Bordeaux
-    [50.6365, 3.0698, 0.05],   // Lille
-    [43.6952, 7.2653, 0.045],  // Nice
-    [43.6047, 1.4442, 0.05],   // Toulouse
-    [47.2184, -1.5536, 0.05],  // Nantes
-    [48.5734, 7.7521, 0.045],  // Strasbourg
+    { lat: 48.8620, lng: 2.3450, r: 0.08, dest: [49.0097, 2.5479], axis: "Paris — Transfert Aéroport CDG" },
+    { lat: 45.7606, lng: 4.8590, r: 0.06, dest: [45.7256, 5.0811], axis: "Lyon — Part-Dieu & Aéroport Saint-Exupéry" },
+    { lat: 43.3026, lng: 5.3806, r: 0.06, dest: [43.4393, 5.2214], axis: "Marseille — Vieux-Port, Saint-Charles & Marignane" },
+    { lat: 44.8378, lng: -0.5792, r: 0.05, dest: [44.8283, -0.7156], axis: "Bordeaux — Gare Saint-Jean & Mérignac" },
+    { lat: 50.6365, lng: 3.0698, r: 0.05, dest: [50.5633, 3.0869], axis: "Lille — Gare Lille-Flandres & Lesquin" },
+    { lat: 43.6952, lng: 7.2653, r: 0.045, dest: [43.6584, 7.2159], axis: "Nice — Promenade des Anglais & Aéroport NCE" },
+    { lat: 43.6047, lng: 1.4442, r: 0.05, dest: [43.6291, 1.3638], axis: "Toulouse — Capitole & Aéroport Blagnac" },
+    { lat: 47.2184, lng: -1.5536, r: 0.05, dest: [47.1532, -1.6107], axis: "Nantes — Gare Sud & Aéroport Atlantique" },
+    { lat: 48.5734, lng: 7.7521, r: 0.045, dest: [48.5383, 7.6282], axis: "Strasbourg — Gare Centrale & Entzheim" },
   ];
 
-  const computeMetroScatterCoords = (vehId) => {
+  const computeMetroScatterData = (vehId) => {
     const numMatch = String(vehId || "").match(/(\d+)/);
     const num = numMatch ? parseInt(numMatch[1], 10) : 1;
     const hub = METRO_CITY_HUBS[(num - 1) % METRO_CITY_HUBS.length];
     const angle = ((num * 137.508) % 360) * (Math.PI / 180);
     const radiusFactor = 0.25 + (((num * 29) % 75) / 100) * 0.75;
-    const dLat = hub[2] * radiusFactor * Math.sin(angle);
-    const dLng = (hub[2] * radiusFactor * Math.cos(angle)) / 0.68;
-    return [Number((hub[0] + dLat).toFixed(5)), Number((hub[1] + dLng).toFixed(5))];
+    const dLat = hub.r * radiusFactor * Math.sin(angle);
+    const dLng = (hub.r * radiusFactor * Math.cos(angle)) / 0.68;
+    const sLat = Number((hub.lat + dLat).toFixed(5));
+    const sLng = Number((hub.lng + dLng).toFixed(5));
+    return {
+      lat: sLat,
+      lng: sLng,
+      axis: hub.axis,
+      route_points: [[sLat, sLng], hub.dest],
+    };
   };
 
   const isUrbanFleet = idUpper.startsWith("TAXI-") || idUpper.startsWith("BUS-");
   const isInitialSeedPoint = isInitialCosmosSync && isNew && delayMin === 0 && /^(ras|nominal|)$/i.test(incidentTxt.trim());
 
   if (isUrbanFleet && isInitialSeedPoint) {
-    const [sLat, sLng] = computeMetroScatterCoords(data.truck_id);
-    truck.lat = sLat;
-    truck.lng = sLng;
+    const scattered = computeMetroScatterData(data.truck_id);
+    truck.lat = scattered.lat;
+    truck.lng = scattered.lng;
+    // Aligner la route locale si la trame Cosmos venait de l'ancien jeu 100% parisien
+    if (Array.isArray(truck.route_points) && truck.route_points.length > 0) {
+      const r0 = truck.route_points[0];
+      if (Math.abs(Number(r0[0]) - truck.lat) > 0.2 || Math.abs(Number(r0[1]) - truck.lng) > 0.2) {
+        truck.axis = scattered.axis;
+        truck.route_points = scattered.route_points;
+      }
+    } else {
+      truck.route_points = scattered.route_points;
+    }
   } else if (data.latitude && data.longitude) {
     truck.lat = Number(data.latitude);
     truck.lng = Number(data.longitude);
   } else if (isNew) {
     if (isUrbanFleet) {
-      const [sLat, sLng] = computeMetroScatterCoords(data.truck_id);
-      truck.lat = sLat;
-      truck.lng = sLng;
+      const scattered = computeMetroScatterData(data.truck_id);
+      truck.lat = scattered.lat;
+      truck.lng = scattered.lng;
+      truck.axis = scattered.axis;
+      truck.route_points = scattered.route_points;
     } else {
       const baseCenter = state.CORRIDOR_CENTERS[truck.axis] || [49.80, 2.70];
       truck.lat = baseCenter[0]; truck.lng = baseCenter[1];
@@ -3877,10 +3899,20 @@ function renderActiveEventCard(data) {
     ? String(rawDecisionTxt).replace(/Validation automatique Rules Engine \(0 token\)\.?/gi, "Suivi normal sans appel IA ni GPS payant (économie FinOps).")
     : null;
 
+  if (truck && truck.id && state.maps.main) {
+    updateTruckMarker(truck);
+    if (state.markers[truck.id] && !state.maps.main.hasLayer(state.markers[truck.id])) {
+      state.markers[truck.id].addTo(state.maps.main);
+    }
+    if (typeof setHighlightDashTruck === 'function') {
+      setHighlightDashTruck(truck.id);
+    }
+  }
+
   if (routePoints && state.maps.main) {
     const whId = data.warehouse_id || (data.dock_status && data.dock_status.warehouse_id) || truck.warehouse_id || axis || 'Entrepôt Cible';
-    const curLat = Number(data.latitude ?? data.lat ?? truck.lat);
-    const curLng = Number(data.longitude ?? data.lng ?? truck.lng);
+    const curLat = Number(truck.lat ?? data.latitude ?? data.lat);
+    const curLng = Number(truck.lng ?? data.longitude ?? data.lng);
     drawRoutePolylineOnMap(state.maps.main, routePoints, 'dash', isCritical, {
       warehouseId: whId,
       eta: eta,
