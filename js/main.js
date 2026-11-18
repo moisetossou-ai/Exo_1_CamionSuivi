@@ -238,6 +238,69 @@ let hitlRouteLayer = null;
 let dashDestMarker = null;
 let hitlDestMarker = null;
 
+const WAREHOUSE_DEST_COORDS = {
+  "WH-LIL": [50.6292, 3.0573],
+  "WH-MRS": [43.2965, 5.3698],
+  "WH-BDX": [44.8378, -0.5792],
+  "WH-STR": [48.5734, 7.7521],
+  "WH-LYO": [45.7640, 4.8357],
+  "WH-ROU": [49.4432, 1.0999],
+  "WH-CLE": [45.7772, 3.0870],
+  "WH-TLS": [43.6047, 1.4442],
+  "WH-MET": [49.1193, 6.1757],
+  "WH-NTE": [47.2184, -1.5536],
+  "JIT_FACTORY": [50.6292, 3.0573],
+  "PORT_EXPORT": [49.4944, 0.1079],
+  "ECOMMERCE_HUB": [45.7640, 4.8357],
+  "STANDARD_WH": [50.6292, 3.0573],
+  "CONSTRUCTION": [44.8378, -0.5792],
+  "HUB_CDG": [49.0097, 2.5479],
+  "HUB_ORLY": [48.7262, 2.3652],
+  "GARE_LYON": [48.8443, 2.3744],
+  "LA_DEFENSE": [48.8918, 2.2384],
+  "HUB_LYON": [45.7256, 5.0811],
+  "HUB_MARSEILLE": [43.4393, 5.2214],
+  "HUB_BORDEAUX": [44.8283, -0.7156],
+  "HUB_LILLE": [50.5633, 3.0869],
+  "HUB_NICE": [43.6584, 7.2159],
+  "HUB_TOULOUSE": [43.6291, 1.3638],
+  "HUB_NANTES": [47.1532, -1.6107],
+  "ESCALE_EIFFEL": [48.8584, 2.2945],
+  "ESCALE_LOUVRE": [48.8606, 2.3376],
+  "ESCALE_LYON": [45.7578, 4.8320],
+  "ESCALE_MARSEILLE": [43.2951, 5.3744],
+  "ESCALE_BORDEAUX": [44.8412, -0.5700],
+  "ESCALE_NICE": [43.6952, 7.2653],
+  "ESCALE_LILLE": [50.6372, 3.0633],
+};
+
+const _REAL_ROAD_ROUTE_CACHE = new Map();
+
+function resolveDestinationCoordsForItem(item, truckObj = {}) {
+  const whRaw = String(
+    (item && item.warehouse_id)
+    || (item && item.dock_status && item.dock_status.warehouse_id)
+    || (truckObj && truckObj.warehouse_id)
+    || ""
+  ).toUpperCase().trim();
+  if (whRaw && WAREHOUSE_DEST_COORDS[whRaw]) {
+    return WAREHOUSE_DEST_COORDS[whRaw];
+  }
+
+  const textHint = `${(item && (item.decision || item.incident || item.axis)) || ""} ${(truckObj && (truckObj.decision || truckObj.axis)) || ""}`;
+  const whMatch = textHint.match(/(WH-[A-Z]{3}|HUB_[A-Z_]+|ESCALE_[A-Z_]+|JIT_FACTORY|PORT_EXPORT|ECOMMERCE_HUB)/i);
+  if (whMatch) {
+    const code = whMatch[1].toUpperCase();
+    if (WAREHOUSE_DEST_COORDS[code]) return WAREHOUSE_DEST_COORDS[code];
+  }
+
+  const axisKey = (item && item.axis) || (truckObj && truckObj.axis) || "";
+  if (state.CORRIDOR_CENTERS && state.CORRIDOR_CENTERS[axisKey]) {
+    return state.CORRIDOR_CENTERS[axisKey];
+  }
+  return [50.6292, 3.0573];
+}
+
 function resolveTruckRoutePoints(item, truckObj = {}) {
   const directPts = (item && item.route_points)
     || (item && item.dock_status && item.dock_status.route_points)
@@ -250,12 +313,87 @@ function resolveTruckRoutePoints(item, truckObj = {}) {
   const startLng = Number((item && (item.longitude ?? item.lng)) ?? (truckObj && truckObj.lng));
   if (isNaN(startLat) || isNaN(startLng)) return null;
 
-  const axisKey = (item && item.axis) || (truckObj && truckObj.axis) || "";
-  const destCoords = (state.CORRIDOR_CENTERS && state.CORRIDOR_CENTERS[axisKey]) || [50.6292, 3.0573];
+  const destCoords = resolveDestinationCoordsForItem(item, truckObj);
   if (Math.abs(startLat - destCoords[0]) < 0.005 && Math.abs(startLng - destCoords[1]) < 0.005) {
     return null;
   }
   return [[startLat, startLng], destCoords];
+}
+
+async function ensureRealRoadPolylineForMap(item, truckObj, mapInstance, targetType, isCritical, destMeta = {}) {
+  const initialPts = resolveTruckRoutePoints(item, truckObj);
+  if (!initialPts || !mapInstance) return;
+
+  // 1. Tracé immédiat (polyligne Azure Maps si > 2 points, sinon aperçu direct provisoire)
+  drawRoutePolylineOnMap(mapInstance, initialPts, targetType, isCritical, destMeta);
+
+  // 2. Si on a déjà une vraie polyligne routière (> 2 points), inutile de recalculer
+  if (initialPts.length > 2) return;
+
+  const startPt = initialPts[0];
+  const endPt = initialPts[initialPts.length - 1];
+  const cacheKey = `${Number(startPt[0]).toFixed(3)},${Number(startPt[1]).toFixed(3)}->${Number(endPt[0]).toFixed(3)},${Number(endPt[1]).toFixed(3)}`;
+
+  if (_REAL_ROAD_ROUTE_CACHE.has(cacheKey)) {
+    const cachedPts = _REAL_ROAD_ROUTE_CACHE.get(cacheKey);
+    if (Array.isArray(cachedPts) && cachedPts.length > 2) {
+      if (item) item.route_points = cachedPts;
+      if (truckObj) truckObj.route_points = cachedPts;
+      drawRoutePolylineOnMap(mapInstance, cachedPts, targetType, isCritical, { ...destMeta, fitBounds: false });
+    }
+    return;
+  }
+
+  try {
+    const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${startPt[1]},${startPt[0]};${endPt[1]},${endPt[0]}?overview=full&geometries=geojson`;
+    const res = await fetch(osrmUrl);
+    if (!res.ok) return;
+    const json = await res.json();
+    const coords = json?.routes?.[0]?.geometry?.coordinates;
+    if (Array.isArray(coords) && coords.length > 2) {
+      const roadLatLngs = coords.map(c => [Number(c[1]), Number(c[0])]);
+      _REAL_ROAD_ROUTE_CACHE.set(cacheKey, roadLatLngs);
+      if (item) item.route_points = roadLatLngs;
+      if (truckObj) truckObj.route_points = roadLatLngs;
+      drawRoutePolylineOnMap(mapInstance, roadLatLngs, targetType, isCritical, { ...destMeta, fitBounds: false });
+    }
+  } catch (e) {
+    // Conservation silencieuse du tracé direct si hors-ligne
+  }
+}
+
+function selectAndTraceHitlItem(truckId, fitBounds = true) {
+  if (!truckId) return;
+  const targetUpper = String(truckId).toUpperCase();
+  state.selectedHitlTruckId = truckId;
+
+  document.querySelectorAll('[data-hitl-card]').forEach(card => {
+    const isMatch = String(card.dataset.hitlCard || '').toUpperCase() === targetUpper;
+    card.classList.toggle('border-cyan-500', isMatch);
+    card.classList.toggle('ring-2', isMatch);
+    card.classList.toggle('ring-cyan-300', isMatch);
+    card.classList.toggle('bg-cyan-50/30', isMatch);
+    card.classList.toggle('border-slate-200', !isMatch);
+    card.classList.toggle('bg-white', !isMatch);
+  });
+
+  focusTruckOnHitlMap(truckId);
+  const hitlItem = state.pendingArbitrations.find(p => String(p.truck_id).toUpperCase() === targetUpper) || {};
+  const truckObj = state.FLEET_MAP[truckId] || {};
+  if (state.maps.hitl) {
+    const whId = hitlItem.warehouse_id || (hitlItem.dock_status && hitlItem.dock_status.warehouse_id) || truckObj.warehouse_id || hitlItem.axis || 'Entrepôt Cible';
+    const etaTxt = hitlItem.eta_calculated || hitlItem.delayed_eta || hitlItem.eta || truckObj.eta_calculated || '';
+    const curLat = Number(hitlItem.latitude ?? hitlItem.lat ?? truckObj.lat);
+    const curLng = Number(hitlItem.longitude ?? hitlItem.lng ?? truckObj.lng);
+    ensureRealRoadPolylineForMap(hitlItem, truckObj, state.maps.hitl, 'hitl', true, {
+      warehouseId: whId,
+      eta: etaTxt,
+      truckId: truckId,
+      currentLat: curLat,
+      currentLng: curLng,
+      fitBounds: fitBounds
+    });
+  }
 }
 
 function _buildDestinationWarehouseIcon(isCritical = false) {
@@ -1162,11 +1300,18 @@ function setupEventListeners() {
       showNotification("Prompt exact envoyé à l'IA copié dans le presse-papiers.", "success");
     }
   });
+  document.getElementById('btn-copy-audit-summary')?.addEventListener('click', () => {
+    const txt = document.getElementById('audit-modal-summary')?.innerText || '';
+    if (txt) {
+      navigator.clipboard?.writeText(txt);
+      showNotification("Réponse formulée par l'IA copiée dans le presse-papiers.", "success");
+    }
+  });
   document.getElementById('btn-copy-audit-response')?.addEventListener('click', () => {
     const txt = document.getElementById('audit-modal-response')?.innerText || '';
     if (txt) {
       navigator.clipboard?.writeText(txt);
-      showNotification("Réponse exacte retournée par l'IA copiée dans le presse-papiers.", "success");
+      showNotification("Sortie brute JSON retournée par l'IA copiée dans le presse-papiers.", "success");
     }
   });
   document.getElementById('btn-export-single-audit-json')?.addEventListener('click', () => {
@@ -1545,7 +1690,8 @@ function setupEventListeners() {
     if (selAll) selAll.checked = false;
     recalculateUsageKpis();
   });
-  document.getElementById('btn-export-usage')?.addEventListener('click', () => exportTableToCSV('usage-table-body', 'Export_Usage_IA.csv'));
+  document.getElementById('btn-export-usage')?.addEventListener('click', () => exportAllFilteredUsage('csv'));
+  document.getElementById('btn-export-usage-all-json')?.addEventListener('click', () => exportAllFilteredUsage('json'));
 
   document.querySelectorAll('.usage-sortable').forEach(th => {
     th.addEventListener('click', (e) => {
@@ -1769,7 +1915,11 @@ function setupEventListeners() {
       return;
     }
     if (e.target.closest('#btn-export-usage-sel')) {
-      exportSelectedUsageToCSV();
+      exportSelectedUsage('csv');
+      return;
+    }
+    if (e.target.closest('#btn-export-usage-sel-json')) {
+      exportSelectedUsage('json');
       return;
     }
     if (e.target.closest('#btn-bulk-valider')) {
@@ -1793,24 +1943,7 @@ function setupEventListeners() {
         focusTruckOnMap(id);
     }
     else if (action === 'focus-hitl') {
-        focusTruckOnHitlMap(id);
-        const hitlItem = state.pendingArbitrations.find(p => p.truck_id === id) || {};
-        const truckObj = state.FLEET_MAP[id] || {};
-        const pts = resolveTruckRoutePoints(hitlItem, truckObj);
-        if (pts && state.maps.hitl) {
-          const whId = hitlItem.warehouse_id || (hitlItem.dock_status && hitlItem.dock_status.warehouse_id) || truckObj.warehouse_id || hitlItem.axis || 'Entrepôt Cible';
-          const etaTxt = hitlItem.eta_calculated || hitlItem.delayed_eta || hitlItem.eta || truckObj.eta_calculated || '';
-          const curLat = Number(hitlItem.latitude ?? hitlItem.lat ?? truckObj.lat);
-          const curLng = Number(hitlItem.longitude ?? hitlItem.lng ?? truckObj.lng);
-          drawRoutePolylineOnMap(state.maps.hitl, pts, 'hitl', true, {
-            warehouseId: whId,
-            eta: etaTxt,
-            truckId: id,
-            currentLat: curLat,
-            currentLng: curLng,
-            fitBounds: true
-          });
-        }
+        selectAndTraceHitlItem(id, true);
     }
     else if (action === 'resolve-valider') { e.stopPropagation(); resolveArbitrage(parseInt(idx, 10), 'valider'); }
     else if (action === 'resolve-reporter') { e.stopPropagation(); resolveArbitrage(parseInt(idx, 10), 'reporter'); }
@@ -2173,11 +2306,22 @@ function processIncomingCosmosEvent(data) {
   truck.last_update = Date.now();
   truck.cargo = data.cargo || data.cargo_type || truck.cargo;
   truck.axis = data.axis || truck.axis;
+  truck.warehouse_id = data.warehouse_id || (data.dock_status && data.dock_status.warehouse_id) || truck.warehouse_id || "";
   truck.comment = data.incident_reason || data.incident || truck.comment || "";
   truck.decision = data.decision || data.arbitration_summary || truck.decision || "";
   truck.eta_calculated = data.eta_calculated || data.delayed_eta || data.eta || (data.projected_eta ? data.projected_eta.slice(11, 16) : null) || truck.eta_calculated || "";
-  truck.eta_breakdown = data.eta_breakdown || (data.dock_status && data.dock_status.eta_breakdown) || truck.eta_breakdown || "";
-  truck.route_points = data.route_points || (data.dock_status && data.dock_status.route_points) || truck.route_points || null;
+  const incomingBreakdown = data.eta_breakdown || (data.dock_status && data.dock_status.eta_breakdown) || "";
+  if (incomingBreakdown && (!truck.eta_breakdown || !incomingBreakdown.startsWith("Projection déterministe"))) {
+    truck.eta_breakdown = incomingBreakdown;
+  } else if (!truck.eta_breakdown) {
+    truck.eta_breakdown = incomingBreakdown;
+  }
+  const incomingRoute = data.route_points || (data.dock_status && data.dock_status.route_points) || null;
+  if (Array.isArray(incomingRoute) && incomingRoute.length > 2) {
+    truck.route_points = incomingRoute;
+  } else if (!Array.isArray(truck.route_points) || truck.route_points.length <= 2) {
+    truck.route_points = incomingRoute || truck.route_points || null;
+  }
   if (!truck.origin || truck.origin === "COSMOS_DB") truck.origin = "FABRIC_STREAM";
   
   truck.status = requiresHuman ? "critical" : "ok";
@@ -2261,6 +2405,20 @@ function processIncomingCosmosEvent(data) {
         iso_time: incomingTimestamp || new Date().toISOString(),
         timestamp: incomingTimestamp || new Date().toISOString(),
         truck_id: data.truck_id,
+        driver_token: data.driver_token || truck.driver_token || "--",
+        axis: data.axis || truck.axis || "",
+        warehouse_id: data.warehouse_id || truck.warehouse_id || "",
+        incident_reason: data.incident_reason || data.incident || truck.comment || "",
+        priority: Number(data.priority || truck.priority) || 1,
+        delay_minutes: delayMin,
+        cost_eur: costEur,
+        eta_breakdown: truck.eta_breakdown || "",
+        decision: data.decision || data.arbitration_summary || truck.decision || "",
+        llm_prompt_sent: data.llm_prompt_sent || "",
+        llm_raw_response: data.llm_raw_response || data.decision || data.arbitration_summary || truck.decision || "",
+        llm_latency_ms: Number(data.llm_latency_ms) || 0,
+        llm_endpoint_used: data.llm_endpoint_used || "Foundry / APIM",
+        compliance_audit: data.compliance_audit || null,
         model_name: data.model_name || state.activeLlmModel || "gpt-5-mini",
         prompt_tokens: pTokens,
         completion_tokens: cTokens,
@@ -2475,6 +2633,16 @@ async function resolveArbitrage(idx, action, skipRender = false) {
     updateUsageView({
       id: `HIST-USAGE-${Date.now()}`,
       truck_id: item.truck_id,
+      driver_token: driverTokenVal,
+      axis: axisVal,
+      incident_reason: incidentVal,
+      priority: prioVal,
+      delay_minutes: delayVal,
+      cost_eur: costVal,
+      eta_breakdown: etaBreakdownVal,
+      decision: aiAnalysisVal,
+      llm_prompt_sent: item.llm_prompt_sent || "",
+      llm_raw_response: item.llm_raw_response || aiAnalysisVal,
       model_name: modelUsed,
       prompt_tokens: pTok,
       completion_tokens: cTok,
@@ -2761,7 +2929,16 @@ function switchTab(tab) {
 
   if (tab === 'dashboard' && state.maps.main) setTimeout(() => state.maps.main.invalidateSize(), 150);
   if (tab === 'fullscreen-map') { if (!state.maps.fullscreen) initFullscreenMap(); else setTimeout(() => state.maps.fullscreen.invalidateSize(), 150); applyFsFilters(); }
-  if (tab === 'hitl') { if (!state.maps.hitl) initHitlMap(); else setTimeout(() => state.maps.hitl.invalidateSize(), 150); populateHitlTruckDropdown(); renderArbitrageQueue(); }
+  if (tab === 'hitl') {
+    if (!state.maps.hitl) initHitlMap();
+    populateHitlTruckDropdown();
+    renderArbitrageQueue();
+    setTimeout(() => {
+      if (state.maps.hitl) state.maps.hitl.invalidateSize();
+      const targetId = state.selectedHitlTruckId || (state.pendingArbitrations[0] && state.pendingArbitrations[0].truck_id);
+      if (targetId) selectAndTraceHitlItem(targetId, true);
+    }, 180);
+  }
   if (tab === 'fleet-manager') renderFleetManagerTable();
   if (tab === 'rules') updateArchitectureLiveMetrics();
   if (tab === 'history') {
@@ -2991,7 +3168,7 @@ function renderArbitrageQueue() {
     const etaDisplay = String(etaBase).replace(':', 'h');
 
     return `
-      <div data-action="focus-hitl" data-id="${item.truck_id}" class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2.5 hover:border-cyan-400 hover:ring-2 hover:ring-cyan-100 transition-all cursor-pointer">
+      <div data-action="focus-hitl" data-hitl-card="${item.truck_id}" data-id="${item.truck_id}" class="p-4 rounded-2xl ${state.selectedHitlTruckId && String(state.selectedHitlTruckId).toUpperCase() === String(item.truck_id).toUpperCase() ? 'bg-cyan-50/30 border-cyan-500 ring-2 ring-cyan-300' : 'bg-white border-slate-200'} border shadow-sm space-y-2.5 hover:border-cyan-400 hover:ring-2 hover:ring-cyan-100 transition-all cursor-pointer">
         <div class="flex justify-between items-start gap-2">
           <div class="flex items-center gap-2 flex-wrap">
             <input type="checkbox" value="${originalIdx}" data-truck-id="${item.truck_id}" onclick="event.stopPropagation()" class="hitl-item-checkbox w-4 h-4 rounded border-slate-300 text-cyan-600 cursor-pointer">
@@ -3029,6 +3206,20 @@ function renderArbitrageQueue() {
   if (costEl) costEl.innerText = totalCost + " €";
   if (countEl) countEl.innerText = `${matchedEntries.length} / ${state.pendingArbitrations.length}`;
   container.innerHTML = htmlOutput.length === 0 ? '<div class="p-8 rounded-2xl bg-white text-slate-500 text-center italic border border-slate-200 shadow-sm">Aucun dossier trouvé.</div>' : htmlOutput.join('');
+
+  if (matchedEntries.length > 0) {
+    const isStillPresent = state.selectedHitlTruckId && matchedEntries.some(
+      e => String(e.item.truck_id).toUpperCase() === String(state.selectedHitlTruckId).toUpperCase()
+    );
+    const chosenId = isStillPresent ? state.selectedHitlTruckId : matchedEntries[0].item.truck_id;
+    state.selectedHitlTruckId = chosenId;
+    const hitlView = document.getElementById('view-hitl');
+    if (hitlView && !hitlView.classList.contains('hidden')) {
+      selectAndTraceHitlItem(chosenId, !isStillPresent);
+    }
+  } else {
+    state.selectedHitlTruckId = null;
+  }
 }
 
 function applyFilters() {
@@ -3317,35 +3508,44 @@ async function loadUsageHistory() {
     const cTok = item.completion_tokens != null ? Number(item.completion_tokens) : (isZeroTokenEngine ? 0 : 95);
     const totTok = item.total_tokens != null ? Number(item.total_tokens) : (pTok + cTok);
 
-    const existingItem = mergedMap.get(key);
-    const hasRichPrompt = Boolean(item.llm_prompt_sent);
-    if (!existingItem || (!existingItem.llm_prompt_sent && hasRichPrompt)) {
-      mergedMap.set(key, {
-        id: String(item.id || (existingItem && existingItem.id) || key),
-        truck_id: truckId,
-        driver_token: item.driver_token || (existingItem && existingItem.driver_token) || "--",
-        axis: item.axis || (existingItem && existingItem.axis) || "",
-        warehouse_id: item.warehouse_id || (existingItem && existingItem.warehouse_id) || "",
-        incident_reason: item.incident_reason || item.incident || (existingItem && existingItem.incident_reason) || "",
-        priority: Number(item.priority || (existingItem && existingItem.priority)) || 1,
-        delay_minutes: Number(item.delay_minutes ?? item.delay ?? (existingItem && existingItem.delay_minutes)) || 0,
-        cost_eur: Number(item.cost_eur ?? item.cost ?? (existingItem && existingItem.cost_eur)) || 0,
-        eta_breakdown: item.eta_breakdown || (existingItem && existingItem.eta_breakdown) || "",
-        decision: item.decision || item.arbitration_summary || (existingItem && existingItem.decision) || "",
-        llm_prompt_sent: item.llm_prompt_sent || (existingItem && existingItem.llm_prompt_sent) || "",
-        llm_raw_response: item.llm_raw_response || (existingItem && existingItem.llm_raw_response) || "",
-        llm_latency_ms: Number(item.llm_latency_ms || (existingItem && existingItem.llm_latency_ms)) || 0,
-        llm_endpoint_used: item.llm_endpoint_used || (existingItem && existingItem.llm_endpoint_used) || "Foundry / APIM",
-        compliance_audit: item.compliance_audit || (existingItem && existingItem.compliance_audit) || null,
-        model_name: item.model_name || (existingItem && existingItem.model_name) || state.activeLlmModel || "gpt-5-mini",
-        prompt_tokens: pTok,
-        completion_tokens: cTok,
-        total_tokens: totTok,
-        requires_hitl: item.requires_hitl !== undefined ? Boolean(item.requires_hitl) : Boolean(item.requires_human ?? true),
-        iso_time: rawTime,
-        timestamp: rawTime
-      });
-    }
+    const fleetCtx = state.FLEET_MAP[truckId] || {};
+    const pendingCtx = (state.pendingArbitrations || []).find(p => p.truck_id === truckId) || {};
+    const resolvedCtx = (state.resolvedHistory || []).find(r => r.truck_id === truckId) || {};
+    const existingItem = mergedMap.get(key) || {};
+
+    const resolvedDecision = item.decision
+      || item.arbitration_summary
+      || existingItem.decision
+      || pendingCtx.decision
+      || resolvedCtx.decision
+      || fleetCtx.decision
+      || "";
+
+    mergedMap.set(key, {
+      id: String(item.id || existingItem.id || key),
+      truck_id: truckId,
+      driver_token: item.driver_token || existingItem.driver_token || pendingCtx.driver_token || resolvedCtx.driver_token || fleetCtx.driver_token || "--",
+      axis: item.axis || existingItem.axis || pendingCtx.axis || resolvedCtx.axis || fleetCtx.axis || "",
+      warehouse_id: item.warehouse_id || existingItem.warehouse_id || pendingCtx.warehouse_id || fleetCtx.warehouse_id || "",
+      incident_reason: item.incident_reason || item.incident || existingItem.incident_reason || pendingCtx.incident || resolvedCtx.incident_reason || fleetCtx.comment || "",
+      priority: Number(item.priority || existingItem.priority || pendingCtx.priority || resolvedCtx.priority || fleetCtx.priority) || 1,
+      delay_minutes: Number(item.delay_minutes ?? item.delay ?? existingItem.delay_minutes ?? pendingCtx.delay ?? resolvedCtx.delay ?? fleetCtx.delay) || 0,
+      cost_eur: Number(item.cost_eur ?? item.cost ?? existingItem.cost_eur ?? pendingCtx.cost ?? resolvedCtx.cost ?? fleetCtx.cost) || 0,
+      eta_breakdown: item.eta_breakdown || existingItem.eta_breakdown || pendingCtx.eta_breakdown || resolvedCtx.eta_breakdown || fleetCtx.eta_breakdown || "",
+      decision: resolvedDecision,
+      llm_prompt_sent: item.llm_prompt_sent || existingItem.llm_prompt_sent || pendingCtx.llm_prompt_sent || "",
+      llm_raw_response: item.llm_raw_response || existingItem.llm_raw_response || pendingCtx.llm_raw_response || resolvedDecision,
+      llm_latency_ms: Number(item.llm_latency_ms || existingItem.llm_latency_ms) || 0,
+      llm_endpoint_used: item.llm_endpoint_used || existingItem.llm_endpoint_used || "Foundry / APIM",
+      compliance_audit: item.compliance_audit || existingItem.compliance_audit || null,
+      model_name: item.model_name || existingItem.model_name || state.activeLlmModel || "gpt-5-mini",
+      prompt_tokens: pTok,
+      completion_tokens: cTok,
+      total_tokens: totTok,
+      requires_hitl: item.requires_hitl !== undefined ? Boolean(item.requires_hitl) : (existingItem.requires_hitl !== undefined ? existingItem.requires_hitl : Boolean(item.requires_human ?? true)),
+      iso_time: rawTime,
+      timestamp: rawTime
+    });
   });
 
   state.usageHistory = Array.from(mergedMap.values());
@@ -3456,6 +3656,18 @@ function recalculateUsageKpis(preFilteredList = null) {
     } else {
       badgeSel.classList.add('hidden');
     }
+  }
+  const csvSelLbl = document.getElementById('btn-export-usage-sel-label');
+  if (csvSelLbl) {
+    csvSelLbl.innerText = hasSelection
+      ? `Exporter sél. (${state.selectedUsageIds.size}) CSV + Prompts`
+      : "Exporter sél. (CSV + Prompts)";
+  }
+  const jsonSelLbl = document.getElementById('btn-export-usage-sel-json-label');
+  if (jsonSelLbl) {
+    jsonSelLbl.innerText = hasSelection
+      ? `Exporter sél. (${state.selectedUsageIds.size}) JSON Audit`
+      : "Exporter sél. (JSON Audit)";
   }
   if (clearBtn) {
     if (hasSelection) clearBtn.classList.remove('hidden');
@@ -3588,19 +3800,45 @@ function applyUsageFilters() {
 
 let currentInspectedUsageRecord = null;
 
+function extractCleanAiSummary(rawText, fallbackText) {
+  const candidate = String(rawText || "").trim();
+  if (candidate) {
+    const cleaned = candidate.replace(/```json/gi, "").replace(/```/g, "").trim();
+    const match = cleaned.match(/\{[\s\S]*\}/);
+    if (match) {
+      try {
+        const parsed = JSON.parse(match[0]);
+        if (parsed && parsed.arbitration_summary) {
+          return String(parsed.arbitration_summary).trim();
+        }
+      } catch (e) {}
+    }
+    if (!cleaned.startsWith("{")) return cleaned;
+  }
+  return String(fallbackText || "").trim();
+}
+
 function buildUsageForensicRecord(row) {
   const truckMeta = state.FLEET_MAP[row.truck_id] || {};
-  const drvTok = row.driver_token && row.driver_token !== "--" ? row.driver_token : (truckMeta.driver_token || "DRV-ANON");
-  const axis = row.axis || truckMeta.axis || "Axe non précisé";
-  const whId = row.warehouse_id || truckMeta.warehouse_id || "--";
-  const prio = Number(row.priority || truckMeta.priority) || 1;
-  const delayMin = Number(row.delay_minutes ?? truckMeta.delay) || 0;
-  const costEur = Number(row.cost_eur ?? truckMeta.cost) || 0;
-  const etaBreakdown = row.eta_breakdown || truckMeta.eta_breakdown || "Calcul déterministe ETA";
-  const incident = row.incident_reason || truckMeta.comment || "Incident télémétrique";
-  const decisionTxt = row.decision || truckMeta.decision || "Arbitrage enregistré par le Superviseur IA.";
+  const pendingMeta = (state.pendingArbitrations || []).find(p => p.truck_id === row.truck_id) || {};
+  const resolvedMeta = (state.resolvedHistory || []).find(r => r.truck_id === row.truck_id) || {};
 
-  const reconstructedPrompt = row.llm_prompt_sent || `[CONTEXTE AUDIT RECONSTRUIT — INVOCATION HISTORIQUE]
+  const drvTok = (row.driver_token && row.driver_token !== "--" && row.driver_token !== "DRV-ANON")
+    ? row.driver_token
+    : (pendingMeta.driver_token || resolvedMeta.driver_token || truckMeta.driver_token || "DRV-ANON");
+  const axis = row.axis || pendingMeta.axis || resolvedMeta.axis || truckMeta.axis || "Axe non précisé";
+  const whId = row.warehouse_id || pendingMeta.warehouse_id || truckMeta.warehouse_id || "--";
+  const prio = Number(row.priority || pendingMeta.priority || resolvedMeta.priority || truckMeta.priority) || 1;
+  const delayMin = Number(row.delay_minutes ?? pendingMeta.delay ?? resolvedMeta.delay ?? truckMeta.delay) || 0;
+  const costEur = Number(row.cost_eur ?? pendingMeta.cost ?? resolvedMeta.cost ?? truckMeta.cost) || 0;
+  const etaBreakdown = row.eta_breakdown || pendingMeta.eta_breakdown || resolvedMeta.eta_breakdown || truckMeta.eta_breakdown || "Calcul déterministe ETA";
+  const incident = row.incident_reason || pendingMeta.incident || resolvedMeta.incident_reason || truckMeta.comment || "Incident télémétrique";
+
+  const bestDecision = row.decision || pendingMeta.decision || resolvedMeta.decision || truckMeta.decision || "";
+  const contextualFallbackSummary = `[Synthèse reconstituée] Véhicule ${row.truck_id} (${drvTok}, P${prio}) sur ${axis} : retard de +${delayMin} min (${incident}). Enjeu SLA évalué à ${costEur} € — ${row.requires_hitl ? "Escalade superviseur HITL requise." : "Clôture autonome sous seuil SLA."}`;
+  const decisionTxt = extractCleanAiSummary(row.llm_raw_response, bestDecision) || bestDecision || contextualFallbackSummary;
+
+  const reconstructedPrompt = row.llm_prompt_sent || `[ENTRÉE CONTEXTUELLE AUDITÉE — INVOCATION HISTORIQUE]
 - Véhicule : ${row.truck_id} | Conducteur pseudonymisé : ${drvTok} (RGPD Art. 5)
 - Axe / Destination : ${axis} -> ${whId}
 - Priorité : P${prio} | Retard cumulé : +${delayMin} min | Motif : ${incident}
@@ -3619,6 +3857,10 @@ function buildUsageForensicRecord(row) {
     timestamp_display: formatDisplayDateTime(row.iso_time || row.timestamp),
     vehicle_id: row.truck_id,
     driver_token: drvTok,
+    axis: axis,
+    priority: `P${prio}`,
+    delay_minutes: delayMin,
+    cost_eur: costEur,
     model_name: row.model_name,
     endpoint_used: row.llm_endpoint_used || "Azure OpenAI / APIM Zero-Trust",
     latency_ms: Number(row.llm_latency_ms) || 0,
@@ -3629,8 +3871,8 @@ function buildUsageForensicRecord(row) {
     },
     decision_status: row.requires_hitl ? "PENDING_HITL (Supervision Humaine)" : "AUTO_RESOLVED (Autonomie sous seuil SLA)",
     prompt_sent: reconstructedPrompt,
-    raw_response: rawResponse,
     summary_extracted: decisionTxt,
+    raw_response: rawResponse,
     rgpd_compliance: {
       article_5_minimization: rgpd.article_5_minimization !== false,
       pseudonymized_subject: drvTok,
@@ -3689,15 +3931,64 @@ function openUsageAuditModal(rowId) {
   }
 
   setText('audit-modal-prompt', forensic.prompt_sent);
+  setText('audit-modal-summary', forensic.summary_extracted);
   setText('audit-modal-response', forensic.raw_response);
 
   document.getElementById('modal-usage-audit')?.classList.remove('hidden');
 }
 
-function exportSelectedUsageToCSV() {
+function downloadUsageForensicCSV(records, filenamePrefix) {
+  let csv = "ID_Audit;Horodatage;Vehicule;DriverToken_RGPD;Axe;Priorite;Retard_Min;Enjeu_SLA_EUR;Modele;Passerelle;Tokens_Prompt;Tokens_Sortie;Total_Tokens;Statut_Decision;Conformite_RGPD_AI_Act;Entree_Envoyee_Prompt_IA;Reponse_Formulee_IA;Sortie_Brute_JSON\n";
+  records.forEach(row => {
+    const f = buildUsageForensicRecord(row);
+    const status = row.requires_hitl ? "HITL" : "AUTO";
+    const complianceTag = `RGPD Art.5/22/30 (${f.driver_token}, ${f.rgpd_compliance.pii_redacted_count} PII masquee, TTL ${f.rgpd_compliance.retention_ttl_days}j) | EU AI Act Art.12/13/14/50`;
+    const promptClean = f.prompt_sent.replace(/\r?\n/g, " | ").replace(/"/g, '""');
+    const summaryClean = f.summary_extracted.replace(/\r?\n/g, " ").replace(/"/g, '""');
+    const rawClean = f.raw_response.replace(/\r?\n/g, " | ").replace(/"/g, '""');
+    csv += `"${f.audit_id}";"${f.timestamp_display}";"${f.vehicle_id}";"${f.driver_token}";"${f.axis.replace(/"/g, '""')}";"${f.priority}";"${f.delay_minutes}";"${f.cost_eur}";"${f.model_name}";"${f.endpoint_used}";"${f.tokens.prompt_tokens}";"${f.tokens.completion_tokens}";"${f.tokens.total_tokens}";"${status}";"${complianceTag}";"${promptClean}";"${summaryClean}";"${rawClean}"\n`;
+  });
+
+  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${filenamePrefix}_${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function downloadUsageForensicJSON(records, filenamePrefix) {
+  const bundle = {
+    export_metadata: {
+      exported_at: new Date().toISOString(),
+      total_invocations: records.length,
+      total_tokens: records.reduce((acc, r) => acc + (Number(r.total_tokens) || 0), 0),
+      regulatory_standards: [
+        "RGPD (UE 2016/679) — Art. 5 (Minimisation), Art. 22 (Révision humaine), Art. 30 (Registre)",
+        "EU AI Act (UE 2024/1689) — Art. 12 (Journalisation), Art. 13 (Transparence), Art. 14 (Contrôle humain), Art. 50 (Information)"
+      ]
+    },
+    invocations: records.map(r => buildUsageForensicRecord(r))
+  };
+
+  const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${filenamePrefix}_${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function exportSelectedUsage(format = 'csv') {
   state.selectedUsageIds = state.selectedUsageIds || new Set();
   if (state.selectedUsageIds.size === 0) {
-    return showNotification("Sélectionnez au moins une ligne d'audit à exporter.", "error");
+    return showNotification("Sélectionnez au moins un élément à exporter (cochez les cases à gauche).", "error");
   }
 
   const selectedRows = (state.usageHistory || []).filter(r => state.selectedUsageIds.has(String(r.id)));
@@ -3705,27 +3996,28 @@ function exportSelectedUsageToCSV() {
     return showNotification("Aucune donnée correspondante à exporter.", "error");
   }
 
-  let csv = "ID_Audit;Horodatage;Vehicule;DriverToken_RGPD;Modele;Tokens_Prompt;Tokens_Sortie;Total_Tokens;Statut_Decision;Conformite_RGPD_AI_Act;Prompt_Envoye_IA;Reponse_Retournee_IA\n";
-  selectedRows.forEach(row => {
-    const f = buildUsageForensicRecord(row);
-    const status = row.requires_hitl ? "HITL" : "AUTO";
-    const complianceTag = `RGPD Art.5/22 (${f.driver_token}, ${f.rgpd_compliance.pii_redacted_count} PII masquee) | EU AI Act Art.12/13/14`;
-    const promptClean = f.prompt_sent.replace(/\r?\n/g, " | ").replace(/"/g, '""');
-    const respClean = f.raw_response.replace(/\r?\n/g, " | ").replace(/"/g, '""');
-    csv += `"${f.audit_id}";"${f.timestamp_display}";"${f.vehicle_id}";"${f.driver_token}";"${f.model_name}";"${f.tokens.prompt_tokens}";"${f.tokens.completion_tokens}";"${f.tokens.total_tokens}";"${status}";"${complianceTag}";"${promptClean}";"${respClean}"\n`;
-  });
+  if (format === 'json') {
+    downloadUsageForensicJSON(selectedRows, "Audit_RGPD_AIAct_Selection");
+  } else {
+    downloadUsageForensicCSV(selectedRows, "Audit_RGPD_AIAct_Selection");
+  }
 
-  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `Audit_RGPD_AIAct_Usage_IA_${new Date().toISOString().slice(0, 10)}.csv`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  showNotification(`Export ${format.toUpperCase()} généré pour ${selectedRows.length} élément(s) sélectionné(s) (avec prompts & réponses IA).`, "success");
+}
 
-  showNotification(`Export d'audit RGPD / AI Act généré : ${selectedRows.length} ligne(s).`, "success");
+function exportAllFilteredUsage(format = 'csv') {
+  const filteredRows = getFilteredUsageRecords();
+  if (!filteredRows || filteredRows.length === 0) {
+    return showNotification("Aucune invocation filtrée à exporter.", "warn");
+  }
+
+  if (format === 'json') {
+    downloadUsageForensicJSON(filteredRows, "Audit_RGPD_AIAct_Complet");
+  } else {
+    downloadUsageForensicCSV(filteredRows, "Audit_RGPD_AIAct_Complet");
+  }
+
+  showNotification(`Export ${format.toUpperCase()} complet généré : ${filteredRows.length} invocation(s) avec entrées & réponses IA.`, "success");
 }
 
 function updateUsageView(entry) {
@@ -4130,7 +4422,7 @@ function renderActiveEventCard(data) {
     const whId = data.warehouse_id || (data.dock_status && data.dock_status.warehouse_id) || truck.warehouse_id || axis || 'Entrepôt Cible';
     const curLat = Number(truck.lat ?? data.latitude ?? data.lat);
     const curLng = Number(truck.lng ?? data.longitude ?? data.lng);
-    drawRoutePolylineOnMap(state.maps.main, routePoints, 'dash', isCritical, {
+    ensureRealRoadPolylineForMap(data, truck, state.maps.main, 'dash', isCritical, {
       warehouseId: whId,
       eta: eta,
       truckId: truckId,

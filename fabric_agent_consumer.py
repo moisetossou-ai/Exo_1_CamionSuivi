@@ -926,14 +926,14 @@ async def on_event(partition_context, event):
         )
 
         # Suivi dynamique de la polyligne Azure Maps pendant le cooldown :
-        # - Si le camion avance le long de l'itinéraire (à <= ~10 km d'un point de la route),
-        #   on tronque les points déjà parcourus pour ancrer le tracé sur sa position actuelle.
-        # - Si le camion a été téléporté/réinitialisé hors de l'itinéraire (> ~10 km de tout point),
-        #   on purge l'ancienne route périmée.
+        # - Si un dossier HITL est en attente (keep_existing_hitl), on préserve intégralement
+        #   l'itinéraire Azure Maps et la justification ETA d'origine sans jamais les écraser.
+        # - Sinon, si le véhicule avance le long du tracé (<= ~15 km), on tronque la portion parcourue.
         existing_route = existing_doc.get("route_points")
         existing_breakdown = existing_doc.get("eta_breakdown")
         if (
             ai_res is None
+            and not keep_existing_hitl
             and isinstance(existing_route, list)
             and len(existing_route) >= 2
         ):
@@ -950,7 +950,7 @@ async def on_event(partition_context, event):
                 )
                 d_lat = abs(valid_pts[closest_idx][0] - cur_lat)
                 d_lng = abs(valid_pts[closest_idx][1] - cur_lng)
-                if d_lat > 0.12 or d_lng > 0.12:
+                if d_lat > 0.15 or d_lng > 0.15:
                     existing_route = None
                     existing_breakdown = None
                 elif len(valid_pts) > 2:
@@ -998,6 +998,12 @@ async def on_event(partition_context, event):
             or data.get("axis")
             or existing_doc.get("axis")
             or "Axe Principal",
+            "warehouse_id": str(
+                data.get("WarehouseId")
+                or data.get("warehouse_id")
+                or existing_doc.get("warehouse_id")
+                or "WH-GEN"
+            ),
             "delay_minutes": effective_delay,
             "eta": eta_hhmm,
             "projected_eta": eta_iso,
@@ -1022,6 +1028,23 @@ async def on_event(partition_context, event):
             "completion_tokens": comp_tok_val,
             "total_tokens": prompt_tok_val + comp_tok_val,
             "model_name": model_val,
+            "llm_prompt_sent": str(ai_res.get("llm_prompt_sent") or "")
+            if ai_res
+            else str(existing_doc.get("llm_prompt_sent") or ""),
+            "llm_raw_response": str(ai_res.get("llm_raw_response") or decision_val)
+            if ai_res
+            else str(existing_doc.get("llm_raw_response") or decision_val),
+            "llm_latency_ms": int(ai_res.get("llm_latency_ms") or 0)
+            if ai_res
+            else int(existing_doc.get("llm_latency_ms") or 0),
+            "llm_endpoint_used": str(
+                ai_res.get("llm_endpoint_used") or "Foundry / APIM"
+            )
+            if ai_res
+            else str(existing_doc.get("llm_endpoint_used") or "Foundry / APIM"),
+            "compliance_audit": (ai_res.get("compliance_audit") or {})
+            if ai_res
+            else (existing_doc.get("compliance_audit") or {}),
         }
 
         if root_span is not None:

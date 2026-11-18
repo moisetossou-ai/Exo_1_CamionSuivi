@@ -1046,9 +1046,10 @@
       <section class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3">
         <div class="flex items-center justify-between border-b border-slate-100 pb-2">
           <h3 class="text-xs font-bold text-slate-800 uppercase flex items-center gap-2"><i class="fa-solid fa-calendar-days text-amber-600"></i> Filtres d'Analyse des Tokens LLM</h3>
-          <div class="flex items-center gap-3">
-            <button id="btn-export-usage" type="button" class="text-[11px] text-emerald-700 hover:text-emerald-800 font-bold cursor-pointer bg-emerald-50 px-2.5 py-1 rounded"><i class="fa-solid fa-download mr-1"></i>Export CSV (Tout)</button>
-            <button id="btn-reset-usage-filters" type="button" class="text-[11px] text-slate-500 hover:text-cyan-700 cursor-pointer border border-slate-200 bg-white px-2.5 py-1 rounded shadow-sm">Réinitialiser</button>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btn-export-usage" type="button" class="text-[11px] text-emerald-800 hover:bg-emerald-100 font-bold cursor-pointer bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg transition flex items-center gap-1" title="Exporter toutes les lignes filtrées en CSV avec prompts envoyés et réponses IA"><i class="fa-solid fa-file-csv"></i>Export CSV (Tout filtré)</button>
+            <button id="btn-export-usage-all-json" type="button" class="text-[11px] text-indigo-800 hover:bg-indigo-100 font-bold cursor-pointer bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-lg transition flex items-center gap-1" title="Exporter le registre complet RGPD / EU AI Act au format JSON"><i class="fa-solid fa-file-code"></i>Export JSON (Tout filtré)</button>
+            <button id="btn-reset-usage-filters" type="button" class="text-[11px] text-slate-500 hover:text-cyan-700 cursor-pointer border border-slate-200 bg-white px-2.5 py-1 rounded-lg shadow-xs">Réinitialiser</button>
           </div>
         </div>
         
@@ -1129,12 +1130,15 @@
             0 ligne(s) sélectionnée(s)
           </span>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <button id="btn-clear-usage-sel" type="button" class="hidden px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-bold transition shadow-sm flex items-center justify-center gap-1.5 cursor-pointer">
             <i class="fa-solid fa-xmark"></i> Désélectionner
           </button>
-          <button id="btn-export-usage-sel" type="button" class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold transition shadow-sm flex items-center justify-center gap-1.5 cursor-pointer">
-            <i class="fa-solid fa-file-export"></i> Exporter sél.
+          <button id="btn-export-usage-sel" type="button" class="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold transition shadow-sm flex items-center justify-center gap-1.5 cursor-pointer" title="Exporter tous les éléments sélectionnés en CSV avec les entrées envoyées (Prompts) et réponses IA">
+            <i class="fa-solid fa-file-csv"></i> <span id="btn-export-usage-sel-label">Exporter sél. (CSV + Prompts)</span>
+          </button>
+          <button id="btn-export-usage-sel-json" type="button" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold transition shadow-sm flex items-center justify-center gap-1.5 cursor-pointer" title="Exporter le dossier d'audit complet (JSON) de tous les éléments sélectionnés">
+            <i class="fa-solid fa-file-code"></i> <span id="btn-export-usage-sel-json-label">Exporter sél. (JSON Audit)</span>
           </button>
         </div>
       </div>
@@ -2422,18 +2426,32 @@ Règles strictes :
           <pre id="audit-modal-prompt" class="p-3.5 rounded-xl bg-slate-900 text-cyan-200 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words max-h-56 overflow-y-auto custom-scroll border border-slate-700"></pre>
         </div>
 
-        <!-- 4. Sortie Exacte Retournée par le Modèle IA -->
+        <!-- 4. Réponse Formulée par l'IA (Synthèse Opérationnelle Lisible) -->
         <div class="space-y-1.5">
           <div class="flex items-center justify-between">
             <span class="font-bold text-slate-800 uppercase text-[11px] flex items-center gap-1.5">
-              <i class="fa-solid fa-arrow-down-left text-emerald-600"></i>
-              2. Sortie Exacte Retournée par l'IA (Réponse Brute &amp; Synthèse)
+              <i class="fa-solid fa-comment-dots text-emerald-600"></i>
+              2. Réponse Formulée par l'IA (Synthèse Opérationnelle Lisible)
             </span>
-            <button type="button" id="btn-copy-audit-response" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-200 font-mono text-[10px] font-bold cursor-pointer transition">
-              <i class="fa-regular fa-copy mr-1"></i>Copier la Réponse
+            <button type="button" id="btn-copy-audit-summary" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-mono text-[10px] font-bold cursor-pointer transition">
+              <i class="fa-regular fa-copy mr-1"></i>Copier la Synthèse
             </button>
           </div>
-          <pre id="audit-modal-response" class="p-3.5 rounded-xl bg-slate-900 text-emerald-300 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words max-h-48 overflow-y-auto custom-scroll border border-slate-700"></pre>
+          <div id="audit-modal-summary" class="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 text-slate-900 font-sans text-xs leading-relaxed font-medium shadow-2xs"></div>
+        </div>
+
+        <!-- 5. Sortie Technique Brute Retournée par le Modèle IA -->
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-slate-800 uppercase text-[11px] flex items-center gap-1.5">
+              <i class="fa-solid fa-code text-indigo-600"></i>
+              3. Sortie Technique Brute Retournée par le Modèle (JSON / Completion)
+            </span>
+            <button type="button" id="btn-copy-audit-response" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-800 border border-slate-200 font-mono text-[10px] font-bold cursor-pointer transition">
+              <i class="fa-regular fa-copy mr-1"></i>Copier le JSON Brut
+            </button>
+          </div>
+          <pre id="audit-modal-response" class="p-3.5 rounded-xl bg-slate-900 text-emerald-300 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words max-h-44 overflow-y-auto custom-scroll border border-slate-700"></pre>
         </div>
       </div>
 
