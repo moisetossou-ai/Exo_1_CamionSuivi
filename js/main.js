@@ -377,11 +377,510 @@ function drawRoutePolylineOnMap(mapInstance, routePoints, targetType = 'dash', i
 }
 
 // ==========================================
+// ADAPTATION DYNAMIQUE DU SIMULATEUR SELON LE MÉTIER (FRET / TAXITOUR / CARVISITE)
+// ==========================================
+const SIMULATOR_DOMAIN_CONFIGS = {
+  FRET: {
+    domainBadge: "MÉTIER : FRET (CAMIONS)",
+    navLabel: "Simuler Mon Camion",
+    headerTitle: "Simulateur d'Injections & Perturbations (TMS Fret)",
+    headerSubtitle: "Testez vos agents LangGraph (Logistique, RSE, Finances) avec des scénarios poids lourds qualifiés.",
+    contextIcon: "fa-truck-fast",
+    contextTitle: "Contexte de la Course & Contrat Fret",
+    destLabel: '<i class="fa-solid fa-building-flag mr-1"></i> Dépôt de Destination (Contrat SLA)',
+    vehicleIdLabel: "Identifiant Camion :",
+    defaultVehicleId: "TRUCK-SIM-01",
+    defaultPlate: "AB-123-CD",
+    driverLabel: "Réf Conducteur :",
+    axisLabel: "Axe Autoroutier Actuel :",
+    cargoLabel: "Cargaison (Auto) :",
+    noteLabel: "Note Entrepôt / Quai :",
+    radioDesc: "Dictez le compte-rendu du conducteur. L'agent IA analysera le sentiment et le niveau de stress de la voix pour affiner la criticité de l'arbitrage dans Fabric.",
+    radioPlaceholder: "Ex: « Allo la régie, je suis bloqué sur l'A1, un camion a versé devant moi, tout est à l'arrêt... »",
+    defaultCoords: "49.1829,2.4850",
+    defaultDelay: 45,
+    defaultIncident: "Accrochage et barrage routier",
+    defaultNote: "Quai dispo immédiatement.",
+    destinations: [
+      { value: "JIT_FACTORY", label: "Usine d'Assemblage (Just-in-Time)", prio: "3", cargo: "Pièces Aéronautiques (Flux Tendu)", sla: "Tolérance : 0 min | Pénalité : Bloquante (Arrêt de chaîne)" },
+      { value: "PORT_EXPORT", label: "Terminal Portuaire Export (Cut-off Navire)", prio: "3", cargo: "Conteneur Frigorifique", sla: "Tolérance : Cut-off strict | Pénalité : Perte totale du fret" },
+      { value: "ECOMMERCE_HUB", label: "Hub Logistique E-commerce (Créneau strict)", prio: "2", cargo: "Colis E-commerce Prime", sla: "Tolérance : 30 min | Pénalité : Refus de quai & Forfait" },
+      { value: "STANDARD_WH", label: "Entrepôt Régional Standard (B2B)", prio: "1", cargo: "Palettes Standard", sla: "Tolérance : 2 heures | Pénalité : Faible", selected: true },
+      { value: "CONSTRUCTION", label: "Chantier BTP (Livraison Journée)", prio: "1", cargo: "Matériaux de construction", sla: "Tolérance : Journée | Pénalité : Nulle" }
+    ],
+    axes: [
+      "A1 - Paris-Lille",
+      "A6 - Paris-Lyon",
+      "A7 - Lyon-Marseille",
+      "A10 - Tours-Bordeaux",
+      "A4 - Paris-Strasbourg",
+      "A13 - Paris-Rouen"
+    ],
+    presets: {
+      auto: {
+        btnLabel: "🟢 Scénario Résolu (15min)",
+        destValue: "STANDARD_WH",
+        axis: "A1 - Paris-Lille",
+        coords: "49.4179,2.8261",
+        delay: 15,
+        incident: "Ralentissement léger, trafic dense",
+        voice: "Salut la régie, y'a un peu de bouchons mais ça roule. Je devrais arriver d'ici un petit quart d'heure.",
+        note: "Quai 2 prêt à réceptionner."
+      },
+      rse: {
+        btnLabel: "🟣 Alerte RSE (Repos)",
+        destValue: "ECOMMERCE_HUB",
+        axis: "A6 - Paris-Lyon",
+        coords: "47.7982,3.5738",
+        delay: 20,
+        incident: "Contrôle douanier imprévu",
+        voice: "Je suis arrêté par la douane. Le problème c'est qu'il me reste seulement 5 minutes sur mon temps de conduite légal. Je serai obligé de faire ma coupure obligatoire de 45 minutes juste après, je vais être en infraction RSE si je force.",
+        note: "Besoin urgent des palettes."
+      },
+      hitl: {
+        btnLabel: "🔴 Retard Critique (>60m)",
+        destValue: "JIT_FACTORY",
+        axis: "A1 - Paris-Lille",
+        coords: "49.8941,2.2958",
+        delay: 90,
+        incident: "Crevaison et attente dépanneuse",
+        voice: "Pneu éclaté sur la bande d'arrêt d'urgence de l'A1. Le dépanneur m'annonce 1h d'attente avant intervention. Impossible de bouger le camion.",
+        note: "Pénalité de 50€/heure de retard après 30 min."
+      }
+    },
+    aiRules: {
+      title: "Règles de Déclenchement IA & FinOps (Mode Fret — Poids Lourds)",
+      badge: "Franchises : P1 ≤ 120m | P2 ≤ 30m | P3 = 0m",
+      offList: [
+        "Bouton <strong>Pause</strong> activé ou priorité décochée dans <em>Usage IA &amp; Tokens</em>.",
+        "Trame nominale ou ralentissement léger (<code>&le; 15 min</code>) sans incident grave ni message radio.",
+        "Fret <strong>P1 Standard</strong> (<code>&le; 120 min</code>) ou <strong>P2 Prioritaire</strong> (<code>&le; 30 min</code>) sous la franchise SLA et sans avarie critique.",
+        "<strong>Cooldown 15 min :</strong> trame répétée sur le même camion depuis moins de 15 min (hors test manuel)."
+      ],
+      autoList: [
+        "Retard dépassant la franchise SLA (<strong>P2 &gt; 30 min</strong> ou <strong>P1 &gt; 120 min</strong>) ou transcription radio / consigne quai à arbitrer.",
+        "Appel complet au graphe <strong>LangGraph</strong> (RGPD DriverToken + RSE KQL + Azure Maps Poids Lourd).",
+        "Pénalité contractuelle calculée <strong>&le; 300 €</strong> (seuil HITL) et cargaison hors urgence critique P3."
+      ],
+      hitlList: [
+        "Surcoût SLA calculé <strong>&gt; 300 €</strong> (ex. retard majeur sur hub e-commerce ou usine JIT).",
+        "Fret <strong>P3 Sensible</strong> (Vaccins, Frigo +7°C, Aéronautique) avec retard <code>&ge; 20 min</code> ou avarie critique.",
+        "Alerte temps de conduite <strong>RSE (+45 min obligatoires)</strong> faisant franchir le seuil financier HITL."
+      ],
+      rulesDocTitle: "Calibrage du Simulateur & Gouvernance FinOps / HITL (Mode Fret — 30 Camions)",
+      rulesDocSubtitle: "Règles de génération télémétrique poids lourds et seuils d'activation IA / Escalade HITL.",
+      rulesDocColsHtml: `
+        <div class="p-4 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-200/70 pb-2">
+            <span class="font-bold text-slate-800 uppercase text-[11px] flex items-center gap-2">
+              <i class="fa-solid fa-truck-fast text-cyan-600"></i> 1. Génération Télémétrique Fret (<code class="font-mono text-cyan-800">fabric_realtime_simulator.py</code>)
+            </span>
+          </div>
+          <ul class="space-y-2.5 text-slate-600 leading-relaxed">
+            <li class="flex items-start gap-2"><span class="mt-0.5 px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-800 font-mono font-bold text-[10px] shrink-0">4 %</span><div><strong class="text-slate-800">Taux d'incidents réaliste (<code>INCIDENT_RATE = 0.04</code>) :</strong> 1 trame toutes les <strong>30 s</strong> sur 30 camions génère ~4 à 5 aléas/heure et seulement <strong>1 à 4 escalades HITL/jour</strong>.</div></li>
+            <li class="flex items-start gap-2"><span class="mt-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-mono font-bold text-[10px] shrink-0">75 / 25</span><div><strong class="text-slate-800">Pondération des aléas :</strong> <strong>75 %</strong> de ralentissements modérés ou attentes quai (auto-résolus par l'IA) et <strong>25 %</strong> d'avaries majeures (panne moteur <code>+120m</code>, rupture chaîne du froid <code>P3</code>).</div></li>
+            <li class="flex items-start gap-2"><span class="mt-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-bold text-[10px] shrink-0">0 TOK</span><div><strong class="text-slate-800">Suivi GPS continu à 0 token :</strong> Les trames nominales (<code>&le; 15 min</code>) mettent à jour la carte sans appel LLM ni appel payant Azure Maps.</div></li>
+          </ul>
+        </div>
+        <div class="p-4 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-200/70 pb-2">
+            <span class="font-bold text-slate-800 uppercase text-[11px] flex items-center gap-2">
+              <i class="fa-solid fa-filter-circle-dollar text-indigo-600"></i> 2. Quand l'IA est activée vs ignorée (Mode Fret)
+            </span>
+          </div>
+          <ul class="space-y-2.5 text-slate-600 leading-relaxed">
+            <li class="flex items-start gap-2"><span class="mt-0.5 px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 font-mono font-bold text-[10px] shrink-0">OFF</span><div><strong class="text-slate-800">IA non activée (0 token) :</strong> Retard <code>&le; 120 min</code> en <code>P1</code> ou <code>&le; 30 min</code> en <code>P2</code> sans avarie critique, ou véhicule en cooldown de 15 min.</div></li>
+            <li class="flex items-start gap-2"><span class="mt-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-bold text-[10px] shrink-0">AUTO</span><div><strong class="text-slate-800">IA activée &rarr; <code>AUTO_RESOLVED</code> :</strong> Franchise SLA dépassée ou message radio/quai présent avec surcoût <strong>&le; 300 €</strong>.</div></li>
+            <li class="flex items-start gap-2"><span class="mt-0.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-mono font-bold text-[10px] shrink-0">HITL</span><div><strong class="text-slate-800">IA activée &rarr; <code>PENDING_HITL</code> :</strong> Enjeu <strong>&gt; 300 €</strong>, fret <code>P3</code> (Vaccins / Frigo / JIT) critique, ou coupure légale <strong>RSE (+45m)</strong> dépassant le seuil.</div></li>
+          </ul>
+        </div>`
+    }
+  },
+  TAXITOUR: {
+    domainBadge: "MÉTIER : TAXITOUR (VTC / TAXIS)",
+    navLabel: "Simuler Mon Taxi",
+    headerTitle: "Simulateur de Courses & Transferts VIP (TaxiTour)",
+    headerSubtitle: "Testez vos agents LangGraph (Trafic Aéroports, Amplitude Chauffeur VTC, Engagements VIP) en temps réel.",
+    contextIcon: "fa-taxi",
+    contextTitle: "Contexte de la Course & Engagement Client",
+    destLabel: '<i class="fa-solid fa-plane-departure mr-1"></i> Terminal / Gare de Destination (SLA)',
+    vehicleIdLabel: "Identifiant Taxi / VTC :",
+    defaultVehicleId: "TAXI-SIM-01",
+    defaultPlate: "TX-750-VP",
+    driverLabel: "Réf Chauffeur VTC :",
+    axisLabel: "Itinéraire Course Actuel :",
+    cargoLabel: "Prestation / Gamme (Auto) :",
+    noteLabel: "Note Conciergerie / Terminal :",
+    radioDesc: "Dictez le message vocal du chauffeur VTC. L'agent IA évaluera le risque de vol ou TGV manqué et déclenchera un véhicule relais si nécessaire.",
+    radioPlaceholder: "Ex: « Central TaxiTour, accident dans le tunnel du Landy sur l'A1, mon passager VIP décolle de CDG 2E dans 55 minutes... »",
+    defaultCoords: "48.9012,2.3590",
+    defaultDelay: 25,
+    defaultIncident: "Congestion tunnel Landy accès A1",
+    defaultNote: "Passager Business — Vol Air France AF1180.",
+    destinations: [
+      { value: "HUB_CDG", label: "Aéroport Paris-CDG (Terminal 2E / VIP)", prio: "3", cargo: "Transfert VIP Aéroport", sla: "Tolérance : 0 min | Pénalité : Remboursement billet & dédommagement VIP" },
+      { value: "HUB_ORLY", label: "Aéroport Paris-Orly (Orly 4)", prio: "3", cargo: "Transfert VIP Aéroport", sla: "Tolérance : 0 min | Pénalité : Garantie vol à l'heure" },
+      { value: "GARE_LYON", label: "Paris Gare de Lyon (Hall TGV)", prio: "2", cargo: "Navette Gare TGV", sla: "Tolérance : 15 min | Pénalité : Échange billet TGV" },
+      { value: "LA_DEFENSE", label: "Parvis La Défense (Sièges Sociaux)", prio: "2", cargo: "Berline Affaires", sla: "Tolérance : 20 min | Pénalité : Remise commerciale 30%" },
+      { value: "OPERA_CENTRE", label: "Paris Centre — Opéra / Madeleine", prio: "1", cargo: "Course Urbaine Immédiate", sla: "Tolérance : 30 min | Pénalité : Standard", selected: true }
+    ],
+    axes: [
+      "A1 - Paris Centre -> Aéroport CDG",
+      "A6B - Opéra -> Aéroport Orly",
+      "Boulevard Haussmann -> Gare de Lyon",
+      "N13 - Étoile -> La Défense Parvis",
+      "Rive Gauche - Montparnasse -> Saint-Germain"
+    ],
+    presets: {
+      auto: {
+        btnLabel: "🟢 Course Fluide (10min)",
+        destValue: "OPERA_CENTRE",
+        axis: "Rive Gauche - Montparnasse -> Saint-Germain",
+        coords: "48.8490,2.3320",
+        delay: 10,
+        incident: "Circulation dense boulevard Saint-Germain",
+        voice: "Allo le dispatch, léger ralentissement avant Saint-Germain mais je dépose le client dans moins de 10 minutes.",
+        note: "Client prévenu par SMS, aucun impératif horaire."
+      },
+      rse: {
+        btnLabel: "🟣 Alerte Amplitude (Repos)",
+        destValue: "GARE_LYON",
+        axis: "Boulevard Haussmann -> Gare de Lyon",
+        coords: "48.8660,2.3490",
+        delay: 20,
+        incident: "Contrôle Boers VTC + Fin d'amplitude légale",
+        voice: "Contrôle VTC sur les quais. Il ne me reste plus que 5 minutes d'amplitude de conduite légale avant ma coupure obligatoire de 45 minutes.",
+        note: "Prévoir relève chauffeur à Gare de Lyon."
+      },
+      hitl: {
+        btnLabel: "🔴 Vol Imminent (>45m)",
+        destValue: "HUB_CDG",
+        axis: "A1 - Paris Centre -> Aéroport CDG",
+        coords: "48.9362,2.4250",
+        delay: 55,
+        incident: "Fermeture tunnel Landy A1 — Risque vol raté",
+        voice: "L'A1 est totalement fermée suite à un carambolage. Le passager VIP a son embarquement CDG 2E dans 40 minutes, il va rater son vol long-courrier.",
+        note: "Client Platinum — Enjeu dédommagement > 600 €."
+      }
+    },
+    aiRules: {
+      title: "Règles de Déclenchement IA & FinOps (Mode TaxiTour — VTC & Taxis)",
+      badge: "Franchises : Urbain P1 ≤ 30m | Gare P2 ≤ 15m | Aéroport P3 = 0m",
+      offList: [
+        "Bouton <strong>Pause</strong> activé ou priorité décochée dans <em>Usage IA &amp; Tokens</em>.",
+        "Course urbaine fluide ou ralentissement léger (<code>&le; 10–15 min</code>) sans impératif avion/TGV ni message chauffeur.",
+        "Course <strong>P1 Urbaine</strong> (<code>&le; 30 min</code>) ou <strong>P2 Affaires/Gare</strong> (<code>&le; 15 min</code>) sous la tolérance SLA.",
+        "<strong>Cooldown 15 min :</strong> position GPS répétée sur le même taxi depuis moins de 15 min (hors test manuel)."
+      ],
+      autoList: [
+        "Retard dépassant la tolérance (<strong>P2 Gare &gt; 15 min</strong> ou <strong>P1 Urbain &gt; 30 min</strong>) ou message vocal du chauffeur VTC.",
+        "Analyse <strong>LangGraph</strong> (Trafic temps réel Azure Maps + amplitude légale chauffeur + alternative itinéraire).",
+        "Dédommagement / remise commerciale estimée <strong>&le; 300 €</strong> (ex. avoir client ou ajustement prise en charge)."
+      ],
+      hitlList: [
+        "Remboursement billet / pénalité garantie <strong>&gt; 300 €</strong> (vol long-courrier CDG/Orly ou correspondance TGV manquée).",
+        "Transfert <strong>P3 VIP Aéroport</strong> avec retard <code>&ge; 15–20 min</code> ou blocage tunnel/autoroute (déclenchement véhicule relais).",
+        "Dépassement d'amplitude légale de conduite imposant une relève chauffeur immédiate."
+      ],
+      rulesDocTitle: "Calibrage du Simulateur & Gouvernance FinOps / HITL (Mode TaxiTour — 30 Véhicules)",
+      rulesDocSubtitle: "Règles de supervision VTC / Taxis VIP et seuils d'activation IA / Escalade Dispatch.",
+      rulesDocColsHtml: `
+        <div class="p-4 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-200/70 pb-2">
+            <span class="font-bold text-slate-800 uppercase text-[11px] flex items-center gap-2">
+              <i class="fa-solid fa-taxi text-amber-600"></i> 1. Télémétrie Courses VTC / Taxis (30 Véhicules)
+            </span>
+          </div>
+          <ul class="space-y-2.5 text-slate-600 leading-relaxed">
+            <li class="flex items-start gap-2"><span class="mt-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-mono font-bold text-[10px] shrink-0">4 %</span><div><strong class="text-slate-800">Incidents trafic ciblés :</strong> Suivi GPS continu toutes les 30 s ; seuls les ralentissements majeurs (périphérique, tunnel Landy, accès CDG/Orly) déclenchent une alerte.</div></li>
+            <li class="flex items-start gap-2"><span class="mt-0.5 px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-800 font-mono font-bold text-[10px] shrink-0">VIP</span><div><strong class="text-slate-800">Priorisation par terminal :</strong> <code>P3</code> pour les transferts aéroports CDG/Orly (tolérance 0 min), <code>P2</code> pour les gares TGV / La Défense, <code>P1</code> pour les courses urbaines.</div></li>
+            <li class="flex items-start gap-2"><span class="mt-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-bold text-[10px] shrink-0">0 TOK</span><div><strong class="text-slate-800">Courses fluides à 0 token :</strong> Tant que le retard reste dans la tolérance du trajet, la carte se met à jour sans solliciter Azure OpenAI.</div></li>
+          </ul>
+        </div>
+        <div class="p-4 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-200/70 pb-2">
+            <span class="font-bold text-slate-800 uppercase text-[11px] flex items-center gap-2">
+              <i class="fa-solid fa-filter-circle-dollar text-indigo-600"></i> 2. Quand l'IA est activée vs ignorée (Mode TaxiTour)
+            </span>
+          </div>
+          <ul class="space-y-2.5 text-slate-600 leading-relaxed">
+            <li class="flex items-start gap-2"><span class="mt-0.5 px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 font-mono font-bold text-[10px] shrink-0">OFF</span><div><strong class="text-slate-800">IA non activée (0 token) :</strong> Retard <code>&le; 30 min</code> en course urbaine <code>P1</code> ou <code>&le; 15 min</code> en navette gare <code>P2</code> sans message chauffeur.</div></li>
+            <li class="flex items-start gap-2"><span class="mt-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-bold text-[10px] shrink-0">AUTO</span><div><strong class="text-slate-800">IA activée &rarr; <code>AUTO_RESOLVED</code> :</strong> Dépassement modéré sur course <code>P1/P2</code> avec dédommagement <strong>&le; 300 €</strong> (recalcul d'itinéraire et notification client automatiques).</div></li>
+            <li class="flex items-start gap-2"><span class="mt-0.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-mono font-bold text-[10px] shrink-0">HITL</span><div><strong class="text-slate-800">IA activée &rarr; <code>PENDING_HITL</code> :</strong> Transfert aéroport <code>P3</code> menacé (vol raté &gt; 300 €) ou fin d'amplitude légale nécessitant l'envoi d'un véhicule relais par le dispatch.</div></li>
+          </ul>
+        </div>`
+    }
+  },
+  CARVISITE: {
+    domainBadge: "MÉTIER : CARVISITE (CIRCUITS VILLES)",
+    navLabel: "Simuler Mon Car",
+    headerTitle: "Simulateur de Circuits & Escales Touristiques (CarVisite)",
+    headerSubtitle: "Testez vos agents LangGraph (Créneaux Musées, Temps de Conduite Chauffeur-Guide, Groupes VIP) en temps réel.",
+    contextIcon: "fa-bus",
+    contextTitle: "Contexte du Circuit & Escale Culturelle",
+    destLabel: '<i class="fa-solid fa-landmark mr-1"></i> Escale / Monument Cible (Créneau)',
+    vehicleIdLabel: "Identifiant Autocar :",
+    defaultVehicleId: "BUS-SIM-01",
+    defaultPlate: "CV-880-FR",
+    driverLabel: "Réf Chauffeur-Guide :",
+    axisLabel: "Circuit Touristique Actuel :",
+    cargoLabel: "Formule Circuit (Auto) :",
+    noteLabel: "Note Guide / Billetterie :",
+    radioDesc: "Dictez le message du chauffeur-guide. L'agent IA vérifiera les créneaux de réservation monuments, la RSE autocar et le transfert des passagers.",
+    radioPlaceholder: "Ex: « Régie CarVisite, manifestation place de la Concorde, groupe de 48 touristes attendu au Louvre dans 25 minutes... »",
+    defaultCoords: "48.8698,2.3075",
+    defaultDelay: 30,
+    defaultIncident: "Déviation manifestation centre-ville",
+    defaultNote: "Groupe de 48 passagers — Réservation coupe-file.",
+    destinations: [
+      { value: "ESCALE_EIFFEL", label: "Escale Tour Eiffel / Trocadéro (Créneau VIP)", prio: "3", cargo: "Paris Grand Tour (Opéra - Louvre - Eiffel)", sla: "Tolérance : 0 min | Pénalité : Perte créneau montée & remboursement groupe" },
+      { value: "ESCALE_LOUVRE", label: "Escale Musée du Louvre (Groupe Coupe-File)", prio: "3", cargo: "Paris Rive Gauche & Montmartre", sla: "Tolérance : 10 min | Pénalité : Annulation entrée groupe 48 pax" },
+      { value: "ESCALE_LYON", label: "Escale Lyon Bellecour / Confluences", prio: "2", cargo: "Lyon Patrimoine (Bellecour - Confluences)", sla: "Tolérance : 20 min | Pénalité : Décalage visite guidée" },
+      { value: "ESCALE_MARSEILLE", label: "Escale Marseille Vieux-Port / Mucem", prio: "2", cargo: "Marseille Littoral (Vieux-Port - Mucem)", sla: "Tolérance : 20 min | Pénalité : Décalage croisière rade" },
+      { value: "ESCALE_BORDEAUX", label: "Escale Bordeaux Quinconces / Cité du Vin", prio: "1", cargo: "Bordeaux Grand Tour (Quinconces - Cité du Vin)", sla: "Tolérance : 45 min | Pénalité : Souple", selected: true }
+    ],
+    axes: [
+      "Paris Grand Tour (Opéra - Louvre - Eiffel)",
+      "Paris Rive Gauche & Montmartre",
+      "Lyon Patrimoine (Bellecour - Confluences)",
+      "Marseille Littoral (Vieux-Port - Mucem)",
+      "Bordeaux Grand Tour (Quinconces - Cité du Vin)",
+      "Nice Côte d'Azur (Promenade des Anglais)"
+    ],
+    presets: {
+      auto: {
+        btnLabel: "🟢 Circuit Nominal (10min)",
+        destValue: "ESCALE_BORDEAUX",
+        axis: "Bordeaux Grand Tour (Quinconces - Cité du Vin)",
+        coords: "44.8412,-0.5692",
+        delay: 10,
+        incident: "Trafic dense quais de Garonne",
+        voice: "Tout va bien à bord, 10 minutes de ralentissement sur les quais mais l'escale à la Cité du Vin est maintenue à l'heure.",
+        note: "Groupe complet (42 passagers), guide à bord."
+      },
+      rse: {
+        btnLabel: "🟣 Alerte RSE Chauffeur",
+        destValue: "ESCALE_LYON",
+        axis: "Lyon Patrimoine (Bellecour - Confluences)",
+        coords: "45.7676,4.8357",
+        delay: 20,
+        incident: "Contrôle routier autocar + Coupure RSE",
+        voice: "Contrôle des disques sur l'itinéraire. Il me reste 5 minutes de conduite continue avant la coupure obligatoire de 45 minutes.",
+        note: "Prévoir pause café passagers à Bellecour."
+      },
+      hitl: {
+        btnLabel: "🔴 Avarie Groupe VIP (>60m)",
+        destValue: "ESCALE_EIFFEL",
+        axis: "Paris Grand Tour (Opéra - Louvre - Eiffel)",
+        coords: "48.8626,2.2875",
+        delay: 75,
+        incident: "Panne climatisation / crevaison autocar (48 pax)",
+        voice: "Crevaison avant droit près du Trocadéro avec 48 passagers VIP à bord. Impossible de repartir avant 1h15, il faut envoyer un car de remplacement d'urgence.",
+        note: "48 billets Tour Eiffel coupe-file à 18h00 en jeu."
+      }
+    },
+    aiRules: {
+      title: "Règles de Déclenchement IA & FinOps (Mode CarVisite — Autocars & Circuits)",
+      badge: "Franchises : Panoramique P1 ≤ 45m | Guidé P2 ≤ 20m | Coupe-File P3 = 0m",
+      offList: [
+        "Bouton <strong>Pause</strong> activé ou priorité décochée dans <em>Usage IA &amp; Tokens</em>.",
+        "Circuit touristique à l'heure ou ralentissement léger (<code>&le; 15 min</code>) sans incidence sur les créneaux monuments.",
+        "Circuit <strong>P1 Panoramique</strong> (<code>&le; 45 min</code>) ou <strong>P2 Visite Guidée</strong> (<code>&le; 20 min</code>) dans la marge horaire de l'escale.",
+        "<strong>Cooldown 15 min :</strong> signal GPS répété sur le même autocar depuis moins de 15 min (hors test manuel)."
+      ],
+      autoList: [
+        "Retard dépassant la marge de l'escale (<strong>P2 &gt; 20 min</strong> ou <strong>P1 &gt; 45 min</strong>) ou message audio du chauffeur-guide.",
+        "Orchestration <strong>LangGraph</strong> (Trafic centre-ville Azure Maps + temps de conduite RSE autocar + réorganisation des escales).",
+        "Impact billetterie / dédommagement groupe estimé <strong>&le; 300 €</strong> (inversion d'ordre des visites sans perte de billets)."
+      ],
+      hitlList: [
+        "Perte de billets coupe-file / croisière groupe (40–50 pax) avec enjeu financier <strong>&gt; 300 €</strong>.",
+        "Circuit <strong>P3 Monument VIP</strong> (Tour Eiffel, Louvre) avec retard <code>&ge; 20 min</code> ou panne/crevaison autocar.",
+        "Coupure obligatoire <strong>RSE autocar (+45 min)</strong> imposant l'affrètement d'un car relais."
+      ],
+      rulesDocTitle: "Calibrage du Simulateur & Gouvernance FinOps / HITL (Mode CarVisite — 30 Autocars)",
+      rulesDocSubtitle: "Règles d'exploitation des circuits touristiques et seuils d'activation IA / Escalade Régie.",
+      rulesDocColsHtml: `
+        <div class="p-4 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-200/70 pb-2">
+            <span class="font-bold text-slate-800 uppercase text-[11px] flex items-center gap-2">
+              <i class="fa-solid fa-bus text-indigo-600"></i> 1. Télémétrie des Circuits Touristiques (30 Autocars)
+            </span>
+          </div>
+          <ul class="space-y-2.5 text-slate-600 leading-relaxed">
+            <li class="flex items-start gap-2"><span class="mt-0.5 px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 font-mono font-bold text-[10px] shrink-0">4 %</span><div><strong class="text-slate-800">Aléas urbains &amp; événements :</strong> Manifestations, fermetures de voies ou affluence monuments génèrent ~4 à 5 alertes/heure sur l'ensemble des circuits.</div></li>
+            <li class="flex items-start gap-2"><span class="mt-0.5 px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-800 font-mono font-bold text-[10px] shrink-0">ESCALES</span><div><strong class="text-slate-800">Hiérarchie des créneaux :</strong> <code>P3</code> pour les entrées coupe-file horodatées (Louvre, Eiffel), <code>P2</code> pour les visites guidées, <code>P1</code> pour les tours panoramiques libres.</div></li>
+            <li class="flex items-start gap-2"><span class="mt-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-bold text-[10px] shrink-0">0 TOK</span><div><strong class="text-slate-800">Circuits nominaux à 0 token :</strong> Le suivi GPS des 30 autocars sur Paris, Lyon, Marseille, Bordeaux et Nice s'effectue sans coût LLM tant que les horaires d'escale sont tenus.</div></li>
+          </ul>
+        </div>
+        <div class="p-4 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-200/70 pb-2">
+            <span class="font-bold text-slate-800 uppercase text-[11px] flex items-center gap-2">
+              <i class="fa-solid fa-filter-circle-dollar text-indigo-600"></i> 2. Quand l'IA est activée vs ignorée (Mode CarVisite)
+            </span>
+          </div>
+          <ul class="space-y-2.5 text-slate-600 leading-relaxed">
+            <li class="flex items-start gap-2"><span class="mt-0.5 px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 font-mono font-bold text-[10px] shrink-0">OFF</span><div><strong class="text-slate-800">IA non activée (0 token) :</strong> Retard <code>&le; 45 min</code> sur tour panoramique <code>P1</code> ou <code>&le; 20 min</code> sur visite guidée <code>P2</code> sans incident critique.</div></li>
+            <li class="flex items-start gap-2"><span class="mt-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-bold text-[10px] shrink-0">AUTO</span><div><strong class="text-slate-800">IA activée &rarr; <code>AUTO_RESOLVED</code> :</strong> Décalage modéré sur circuit <code>P1/P2</code> avec impact <strong>&le; 300 €</strong> (l'IA propose l'inversion des escales).</div></li>
+            <li class="flex items-start gap-2"><span class="mt-0.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-mono font-bold text-[10px] shrink-0">HITL</span><div><strong class="text-slate-800">IA activée &rarr; <code>PENDING_HITL</code> :</strong> Billetterie groupe <code>P3</code> menacée (&gt; 300 €), panne autocar avec passagers à bord, ou coupure légale <strong>RSE (+45m)</strong>.</div></li>
+          </ul>
+        </div>`
+    }
+  }
+};
+
+let activeSimulatorPreset = null;
+
+function applySimulatorPresetData(presetKey) {
+  const domainKey = String((state.domainProfile && state.domainProfile.domain_key) || "FRET").toUpperCase();
+  const cfg = SIMULATOR_DOMAIN_CONFIGS[domainKey] || SIMULATOR_DOMAIN_CONFIGS.FRET;
+  const p = cfg.presets[presetKey];
+  if (!p) return;
+
+  const destEl = document.getElementById('sim-destination');
+  if (destEl && p.destValue) {
+    destEl.value = p.destValue;
+    destEl.dispatchEvent(new Event('change'));
+  }
+  const axisEl = document.getElementById('sim-axis');
+  if (axisEl && p.axis) axisEl.value = p.axis;
+
+  const coordsEl = document.getElementById('sim-gps-coords');
+  if (coordsEl && p.coords) coordsEl.value = p.coords;
+
+  const delayEl = document.getElementById('sim-delay');
+  if (delayEl) delayEl.value = p.delay;
+
+  const incEl = document.getElementById('sim-incident');
+  if (incEl) incEl.value = p.incident;
+
+  const voiceEl = document.getElementById('sim-voice-text');
+  if (voiceEl) voiceEl.value = p.voice;
+
+  const noteEl = document.getElementById('sim-warehouse-note');
+  if (noteEl) noteEl.value = p.note;
+}
+
+function syncSimulatorToDomain(explicitDomainKey = null) {
+  const badgeText = document.getElementById('sidebar-active-domain-badge')?.innerText || "";
+  const rawKey = explicitDomainKey || (state.domainProfile && state.domainProfile.domain_key) || badgeText || "FRET";
+  const domainKey = String(rawKey).toUpperCase().trim();
+  const cfg = SIMULATOR_DOMAIN_CONFIGS[domainKey] || SIMULATOR_DOMAIN_CONFIGS.FRET;
+
+  const navLbl = document.getElementById('nav-simulator-label');
+  if (navLbl) navLbl.innerText = cfg.navLabel;
+
+  const pillEl = document.getElementById('sim-domain-pill');
+  if (pillEl) pillEl.innerText = cfg.domainBadge;
+
+  const titleEl = document.getElementById('sim-header-title');
+  if (titleEl) titleEl.innerText = cfg.headerTitle;
+
+  const subEl = document.getElementById('sim-header-subtitle');
+  if (subEl) subEl.innerText = cfg.headerSubtitle;
+
+  const ctxIcon = document.getElementById('sim-context-icon');
+  if (ctxIcon) ctxIcon.className = `fa-solid ${cfg.contextIcon}`;
+
+  const ctxTitle = document.getElementById('sim-context-title');
+  if (ctxTitle) ctxTitle.innerText = cfg.contextTitle;
+
+  const destLbl = document.getElementById('sim-dest-label');
+  if (destLbl) destLbl.innerHTML = cfg.destLabel;
+
+  const vehLbl = document.getElementById('sim-vehicle-id-label');
+  if (vehLbl) vehLbl.innerText = cfg.vehicleIdLabel;
+
+  const drvLbl = document.getElementById('sim-driver-label');
+  if (drvLbl) drvLbl.innerText = cfg.driverLabel;
+
+  const axisLbl = document.getElementById('sim-axis-label');
+  if (axisLbl) axisLbl.innerText = cfg.axisLabel;
+
+  const cargoLbl = document.getElementById('sim-cargo-label');
+  if (cargoLbl) cargoLbl.innerText = cfg.cargoLabel;
+
+  const noteLbl = document.getElementById('sim-note-label');
+  if (noteLbl) noteLbl.innerText = cfg.noteLabel;
+
+  const radioDesc = document.getElementById('sim-radio-desc');
+  if (radioDesc) radioDesc.innerText = cfg.radioDesc;
+
+  const voiceTxt = document.getElementById('sim-voice-text');
+  if (voiceTxt) voiceTxt.placeholder = cfg.radioPlaceholder;
+
+  // Boutons presets
+  const btnAuto = document.getElementById('preset-auto');
+  if (btnAuto) btnAuto.innerText = cfg.presets.auto.btnLabel;
+  const btnRse = document.getElementById('preset-rse');
+  if (btnRse) btnRse.innerText = cfg.presets.rse.btnLabel;
+  const btnHitl = document.getElementById('preset-hitl');
+  if (btnHitl) btnHitl.innerText = cfg.presets.hitl.btnLabel;
+
+  // Destinations SLA
+  const destSelect = document.getElementById('sim-destination');
+  if (destSelect) {
+    destSelect.innerHTML = cfg.destinations.map(d =>
+      `<option value="${d.value}" data-prio="${d.prio}" data-cargo="${d.cargo}" data-sla="${d.sla}" ${d.selected ? 'selected' : ''}>${d.label}</option>`
+    ).join('');
+    destSelect.dispatchEvent(new Event('change'));
+  }
+
+  // Axes / Circuits
+  const axisSelect = document.getElementById('sim-axis');
+  if (axisSelect) {
+    axisSelect.innerHTML = cfg.axes.map(ax => `<option value="${ax}">${ax}</option>`).join('');
+  }
+
+  // Valeurs par défaut du formulaire
+  const idInput = document.getElementById('sim-truck-id');
+  if (idInput) idInput.value = cfg.defaultVehicleId;
+  const plateInput = document.getElementById('sim-license-plate');
+  if (plateInput) plateInput.value = cfg.defaultPlate;
+  const coordsInput = document.getElementById('sim-gps-coords');
+  if (coordsInput) coordsInput.value = cfg.defaultCoords;
+  const delayInput = document.getElementById('sim-delay');
+  if (delayInput) delayInput.value = cfg.defaultDelay;
+  const incInput = document.getElementById('sim-incident');
+  if (incInput) incInput.value = cfg.defaultIncident;
+  const noteInput = document.getElementById('sim-warehouse-note');
+  if (noteInput) noteInput.value = cfg.defaultNote;
+  if (voiceTxt) voiceTxt.value = "";
+
+  // Mise à jour dynamique des règles de déclenchement IA (Simulateur + Règles & Paramètres)
+  if (cfg.aiRules) {
+    const aiTitle = document.getElementById('sim-ai-rules-title');
+    if (aiTitle) aiTitle.innerText = cfg.aiRules.title;
+    const aiBadge = document.getElementById('sim-ai-rules-badge');
+    if (aiBadge) aiBadge.innerText = cfg.aiRules.badge;
+
+    const offEl = document.getElementById('sim-ai-rules-off-list');
+    if (offEl) offEl.innerHTML = cfg.aiRules.offList.map(li => `<li>${li}</li>`).join('');
+    const autoEl = document.getElementById('sim-ai-rules-auto-list');
+    if (autoEl) autoEl.innerHTML = cfg.aiRules.autoList.map(li => `<li>${li}</li>`).join('');
+    const hitlEl = document.getElementById('sim-ai-rules-hitl-list');
+    if (hitlEl) hitlEl.innerHTML = cfg.aiRules.hitlList.map(li => `<li>${li}</li>`).join('');
+
+    const docTitle = document.getElementById('rules-doc-domain-title');
+    if (docTitle) docTitle.innerText = cfg.aiRules.rulesDocTitle;
+    const docSub = document.getElementById('rules-doc-domain-subtitle');
+    if (docSub) docSub.innerText = cfg.aiRules.rulesDocSubtitle;
+    const docGrid = document.getElementById('rules-doc-domain-grid');
+    if (docGrid) docGrid.innerHTML = cfg.aiRules.rulesDocColsHtml;
+  }
+}
+
+// ==========================================
 // 2. ÉVÉNEMENTS GLOBAUX & INITIALISATION
 // ==========================================
 document.addEventListener('brandingLoaded', loadCompanyBranding);
 document.addEventListener('renderAdminUsers', renderAdminUsers);
+document.addEventListener('domainProfileUpdated', (e) => {
+  const key = e?.detail?.domain_key || (state.domainProfile && state.domainProfile.domain_key);
+  syncSimulatorToDomain(key);
+});
 document.addEventListener('domainDataPurged', () => {
+  syncSimulatorToDomain();
   renderFleet();
   renderFleetManagerTable();
   renderArbitrageQueue();
@@ -407,6 +906,25 @@ window.addEventListener('DOMContentLoaded', async () => {
   initRules();
   initArchitectureFlowView();
   initDomainController();
+  syncSimulatorToDomain();
+
+  // Synchroniser automatiquement le simulateur dès que le badge métier change
+  const domainBadgeEl = document.getElementById('sidebar-active-domain-badge');
+  if (domainBadgeEl) {
+    const domainObs = new MutationObserver(() => {
+      syncSimulatorToDomain(domainBadgeEl.innerText);
+    });
+    domainObs.observe(domainBadgeEl, { childList: true, characterData: true, subtree: true });
+  }
+  fetch('/api/settings/domain')
+    .then(r => r.ok ? r.json() : null)
+    .then(prof => {
+      if (prof && prof.domain_key) {
+        state.domainProfile = prof;
+        syncSimulatorToDomain(prof.domain_key);
+      }
+    })
+    .catch(() => {});
 
   if (document.getElementById('fleet-map')) initMap();
 
@@ -1035,6 +1553,12 @@ function setupEventListeners() {
   });
 
   document.getElementById('mic-toggle-btn')?.addEventListener('click', toggleMicrophone);
+  document.getElementById('preset-auto')?.addEventListener('click', () => applySimulatorPresetData('auto'));
+  document.getElementById('preset-rse')?.addEventListener('click', () => applySimulatorPresetData('rse'));
+  document.getElementById('preset-hitl')?.addEventListener('click', () => applySimulatorPresetData('hitl'));
+  document.getElementById('btn-preset-domain-fret')?.addEventListener('click', () => setTimeout(() => syncSimulatorToDomain('FRET'), 50));
+  document.getElementById('btn-preset-domain-taxitour')?.addEventListener('click', () => setTimeout(() => syncSimulatorToDomain('TAXITOUR'), 50));
+  document.getElementById('btn-preset-domain-carvisite')?.addEventListener('click', () => setTimeout(() => syncSimulatorToDomain('CARVISITE'), 50));
   document.getElementById('btn-clear-sim-transcript')?.addEventListener('click', () => { const el = document.getElementById('sim-voice-text'); if (el) el.value = ''; });
   document.getElementById('sim-send-btn')?.addEventListener('click', sendCustomTruckEvent);
 
@@ -3342,16 +3866,16 @@ function addLog(type, msg, customTime = null) {
 
   let vehicleBadgeHtml = '';
   if (detectedId && !/^(P[0-3]|DRV-|HIST-|EVT-|RBAC-|SYSTEM-|DOMAIN-)/.test(detectedId)) {
-    let badgeStyle = 'bg-cyan-100 text-cyan-950 border-cyan-500';
+    let badgeStyle = 'bg-cyan-50 text-cyan-800 border-cyan-200';
     let badgeIcon = 'fa-truck';
     if (detectedId.startsWith('TAXI')) {
-      badgeStyle = 'bg-amber-100 text-amber-950 border-amber-500';
+      badgeStyle = 'bg-amber-50 text-amber-800 border-amber-200';
       badgeIcon = 'fa-taxi';
     } else if (detectedId.startsWith('BUS')) {
-      badgeStyle = 'bg-indigo-100 text-indigo-950 border-indigo-500';
+      badgeStyle = 'bg-indigo-50 text-indigo-800 border-indigo-200';
       badgeIcon = 'fa-bus';
     }
-    vehicleBadgeHtml = `<span class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-lg border-2 font-mono font-black text-sm tracking-wide shadow-xs ${badgeStyle}"><i class="fa-solid ${badgeIcon}"></i>${detectedId}</span>`;
+    vehicleBadgeHtml = `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg border font-mono font-normal text-xs ${badgeStyle}"><i class="fa-solid ${badgeIcon}"></i>${detectedId}</span>`;
   }
 
   // Extraction du badge d'état entre crochets [ESCALADE HITL], [ARBITRAGE VALIDER], etc.
@@ -3370,35 +3894,22 @@ function addLog(type, msg, customTime = null) {
     const isAlert = isHitl || /ALERTE|CRITIQUE|ÉCHOUÉ/i.test(tagLabel);
     const isOk = isAuto || /VALID|RÉSOLU|APPROUV|RELANCE/i.test(tagLabel);
     const tagClass = isAlert
-      ? 'bg-rose-100 text-rose-900 border-rose-400'
+      ? 'bg-rose-50 text-rose-800 border-rose-200'
       : isOk
-        ? 'bg-emerald-100 text-emerald-900 border-emerald-400'
-        : 'bg-slate-200 text-slate-900 border-slate-400';
-    statusBadgeHtml = `<span class="px-2.5 py-1 rounded-md border font-mono font-extrabold text-xs ${tagClass}">${tagLabel}</span>`;
+        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+        : 'bg-slate-100 text-slate-700 border-slate-300';
+    statusBadgeHtml = `<span class="px-2 py-0.5 rounded-md border font-mono font-normal text-[11px] ${tagClass}">${tagLabel}</span>`;
   }
 
-  // Séparer l'en-tête véhicule (en gras) du reste du message (police normale)
-  const vehicleHeaderMatch = bodyText.match(/^([^:]{3,75}:)\s*(.*)$/s);
-  if (vehicleHeaderMatch) {
-    let headerPart = vehicleHeaderMatch[1];
-    let messagePart = vehicleHeaderMatch[2];
-    if (detectedId) {
-      const escapedId = detectedId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const idBadge = `<span class="font-mono font-extrabold text-cyan-950 bg-cyan-50 border border-cyan-200 px-1.5 py-0.5 rounded">${detectedId}</span>`;
-      headerPart = headerPart.replace(new RegExp(`\\b${escapedId}\\b`, 'gi'), idBadge);
-      messagePart = messagePart.replace(new RegExp(`\\b${escapedId}\\b`, 'gi'), `<strong class="font-semibold text-slate-800">${detectedId}</strong>`);
-    }
-    bodyText = `<strong class="font-bold text-slate-900">${headerPart}</strong> <span class="font-normal text-slate-600">${messagePart}</span>`;
-  } else {
-    if (detectedId) {
-      const escapedId = detectedId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      bodyText = bodyText.replace(new RegExp(`\\b${escapedId}\\b`, 'gi'), `<strong class="font-mono font-bold text-cyan-950 bg-cyan-50 border border-cyan-200 px-1.5 py-0.5 rounded">${detectedId}</strong>`);
-    }
-    bodyText = `<span class="font-normal text-slate-600">${bodyText}</span>`;
+  // Police normale homogène sur tout le message du journal
+  if (detectedId) {
+    const escapedId = detectedId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    bodyText = bodyText.replace(new RegExp(`\\b${escapedId}\\b`, 'gi'), `<span class="font-mono font-normal text-cyan-800 bg-cyan-50/70 border border-cyan-200 px-1.5 py-0.5 rounded">${detectedId}</span>`);
   }
+  bodyText = `<span class="font-normal text-slate-600">${bodyText}</span>`;
 
   const logDiv = document.createElement('div');
-  logDiv.className = "p-4 rounded-xl bg-white border border-slate-200 shadow-xs space-y-2.5 hover:border-cyan-400 transition-all cursor-pointer";
+  logDiv.className = "p-3.5 rounded-xl bg-white border border-slate-200 shadow-xs space-y-2 hover:border-cyan-400 transition-all cursor-pointer";
   logDiv.dataset.logCategory = logCategory;
   logDiv.dataset.searchNorm = `${rawText} ${timeDisplay}`
     .normalize('NFD')
@@ -3409,8 +3920,8 @@ function addLog(type, msg, customTime = null) {
   logDiv.innerHTML = `
     <div class="flex justify-between items-center gap-2 flex-wrap">
       <div class="flex items-center gap-2 flex-wrap">
-        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-100 border border-slate-300 font-mono font-extrabold text-sm text-slate-950">
-          <i class="fa-regular fa-calendar-check text-cyan-700"></i>${timeDisplay}
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-slate-50 border border-slate-200 font-mono font-normal text-xs text-slate-700">
+          <i class="fa-regular fa-calendar-check text-cyan-600"></i>${timeDisplay}
         </span>
         ${vehicleBadgeHtml}
         ${statusBadgeHtml}
