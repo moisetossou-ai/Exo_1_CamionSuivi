@@ -61,8 +61,7 @@ DOMAIN_FLEET_SPECS: dict[str, dict[str, Any]] = {
             {
                 "axis": "A1 - Paris-Lille",
                 "warehouse_id": "WH-LIL",
-                "start": (48.95, 2.45),
-                "end": (50.6292, 3.0573),
+                "waypoints": [(48.95, 2.45), (49.42, 2.78), (49.89, 2.85), (50.29, 2.78), (50.6292, 3.0573)],
                 "cargos": [
                     ("Vaccins Thermosensibles (Frigo)", 3),
                     ("Pièces Aéronautiques (Flux Tendu)", 3),
@@ -73,8 +72,7 @@ DOMAIN_FLEET_SPECS: dict[str, dict[str, Any]] = {
             {
                 "axis": "A6 - Paris-Lyon",
                 "warehouse_id": "WH-LYO",
-                "start": (48.72, 2.38),
-                "end": (45.7640, 4.8357),
+                "waypoints": [(48.72, 2.38), (48.20, 2.95), (47.80, 3.57), (47.02, 4.84), (46.31, 4.83), (45.7640, 4.8357)],
                 "cargos": [
                     ("Sérums & Matériel Médical", 3),
                     ("Denrées Périssables Grande Distri.", 2),
@@ -85,8 +83,7 @@ DOMAIN_FLEET_SPECS: dict[str, dict[str, Any]] = {
             {
                 "axis": "A7 - Lyon-Marseille",
                 "warehouse_id": "WH-MRS",
-                "start": (45.65, 4.85),
-                "end": (43.2965, 5.3698),
+                "waypoints": [(45.65, 4.85), (44.93, 4.89), (44.13, 4.81), (43.64, 5.09), (43.2965, 5.3698)],
                 "cargos": [
                     ("Conteneur Frigorifique Export", 3),
                     ("Composants Électroniques", 2),
@@ -96,8 +93,7 @@ DOMAIN_FLEET_SPECS: dict[str, dict[str, Any]] = {
             {
                 "axis": "A10 - Tours-Bordeaux",
                 "warehouse_id": "WH-BDX",
-                "start": (47.39, 0.69),
-                "end": (44.8378, -0.5792),
+                "waypoints": [(47.39, 0.69), (46.58, 0.34), (46.32, -0.46), (45.75, -0.63), (44.8378, -0.5792)],
                 "cargos": [
                     ("Produits Pharmaceutiques", 3),
                     ("Vins & Spiritueux Export", 2),
@@ -107,12 +103,101 @@ DOMAIN_FLEET_SPECS: dict[str, dict[str, Any]] = {
             {
                 "axis": "A4 - Paris-Strasbourg",
                 "warehouse_id": "WH-STR",
-                "start": (48.86, 2.65),
-                "end": (48.5734, 7.7521),
+                "waypoints": [(48.86, 2.65), (49.25, 4.03), (49.12, 6.17), (48.74, 7.06), (48.5734, 7.7521)],
                 "cargos": [
                     ("Équipements Industriels Critiques", 3),
                     ("Pièces Détachées Auto", 2),
                     ("Emballages & Papier", 1),
+                ],
+            },
+            {
+                "axis": "A13 - Paris-Rouen-Le Havre",
+                "warehouse_id": "PORT_EXPORT",
+                "waypoints": [(48.92, 2.15), (49.10, 1.48), (49.44, 1.10), (49.4944, 0.1079)],
+                "cargos": [
+                    ("Conteneur Frigorifique Export", 3),
+                    ("Fret Maritime Conteneurisé", 2),
+                    ("Palettes Marchandise Générale", 1),
+                ],
+            },
+            {
+                "axis": "A11 - Paris-Le Mans-Nantes",
+                "warehouse_id": "WH-NTE",
+                "waypoints": [(48.75, 2.10), (48.44, 1.49), (48.01, 0.20), (47.47, -0.56), (47.2184, -1.5536)],
+                "cargos": [
+                    ("Composants Aéronautiques", 3),
+                    ("Produits Frais Agroalimentaires", 2),
+                    ("Colis E-commerce Prime", 1),
+                ],
+            },
+            {
+                "axis": "A20 - Vierzon-Limoges-Toulouse",
+                "warehouse_id": "WH-TLS",
+                "waypoints": [(47.22, 2.07), (46.81, 1.69), (45.83, 1.26), (44.45, 1.44), (43.6047, 1.4442)],
+                "cargos": [
+                    ("Pièces Aéronautiques (Flux Tendu)", 3),
+                    ("Matériel Médical", 2),
+                    ("Fret Sec Régional", 1),
+                ],
+            },
+            {
+                "axis": "A89 - Lyon-Clermont-Bordeaux",
+                "warehouse_id": "WH-CLE",
+                "waypoints": [(45.76, 4.83), (45.92, 4.07), (45.7772, 3.0870), (45.27, 1.77), (44.84, -0.58)],
+                "cargos": [
+                    ("Pneumatiques & Équipements Auto", 2),
+                    ("Produits Pharmaceutiques", 3),
+                    ("Messagerie Industrielle", 1),
+                ],
+            },
+            {
+                "axis": "A9 - Orange-Montpellier-Perpignan",
+                "warehouse_id": "WH-MPL",
+                "waypoints": [(44.13, 4.81), (43.84, 4.36), (43.6108, 3.8767), (43.18, 3.00), (42.69, 2.89)],
+                "cargos": [
+                    ("Fruits & Primeurs Sous Froid", 3),
+                    ("Boissons & Retail", 2),
+                    ("Palettes Standard", 1),
+                ],
+            },
+            {
+                "axis": "A8 - Aix-Toulon-Nice",
+                "warehouse_id": "WH-NCE",
+                "waypoints": [(43.53, 5.45), (43.42, 6.06), (43.55, 7.01), (43.7102, 7.2620)],
+                "cargos": [
+                    ("Produits Cosmétiques & Luxe", 3),
+                    ("Produits Frais Retail", 2),
+                    ("Fret Commercial", 1),
+                ],
+            },
+            {
+                "axis": "A31 - Metz-Nancy-Dijon",
+                "warehouse_id": "WH-MET",
+                "waypoints": [(47.32, 5.04), (48.05, 5.45), (48.69, 6.18), (49.1193, 6.1757)],
+                "cargos": [
+                    ("Acier & Pièces Industrielles", 2),
+                    ("Vins de Bourgogne Export", 2),
+                    ("Messagerie Régionale", 1),
+                ],
+            },
+            {
+                "axis": "A81 - Le Mans-Rennes-Brest",
+                "warehouse_id": "WH-RNS",
+                "waypoints": [(48.01, 0.20), (48.07, -0.77), (48.1173, -1.6778), (48.51, -2.76), (48.39, -4.48)],
+                "cargos": [
+                    ("Produits Laitiers & Surgelés", 3),
+                    ("Agroalimentaire Bretagne", 2),
+                    ("Palettes Standard", 1),
+                ],
+            },
+            {
+                "axis": "A62 - Bordeaux-Agen-Toulouse",
+                "warehouse_id": "WH-TLS",
+                "waypoints": [(44.84, -0.58), (44.41, 0.17), (44.20, 0.62), (43.92, 1.15), (43.6047, 1.4442)],
+                "cargos": [
+                    ("Pièces Aéronautiques", 3),
+                    ("Fruits & Produits Frais", 2),
+                    ("Fret Sec", 1),
                 ],
             },
         ],
@@ -434,6 +519,28 @@ def _random_urban_point(center: tuple[float, float], radius_deg: float) -> tuple
     return round(center[0] + d_lat, 5), round(center[1] + d_lng, 5)
 
 
+def _interpolate_waypoints(
+    waypoints: list[tuple[float, float]], progress: float
+) -> tuple[float, float]:
+    """Interpole la position GPS le long d'une chaîne de waypoints autoroutiers réels."""
+    if not waypoints:
+        return 46.60335, 1.88833
+    if len(waypoints) == 1:
+        return waypoints[0]
+
+    clamped = max(0.0, min(1.0, progress))
+    seg_count = len(waypoints) - 1
+    scaled = clamped * seg_count
+    seg_idx = min(seg_count - 1, int(scaled))
+    local_t = scaled - seg_idx
+
+    p1 = waypoints[seg_idx]
+    p2 = waypoints[seg_idx + 1]
+    lat = p1[0] + (p2[0] - p1[0]) * local_t
+    lng = p1[1] + (p2[1] - p1[1]) * local_t
+    return lat, lng
+
+
 def build_domain_fleet(domain_key: str, count: int = 30) -> list[dict[str, Any]]:
     """Construit une flotte de 30 véhicules calibrée pour le métier actif."""
     spec = DOMAIN_FLEET_SPECS.get(domain_key, DOMAIN_FLEET_SPECS["FRET"])
@@ -469,19 +576,14 @@ def build_domain_fleet(domain_key: str, count: int = 30) -> list[dict[str, Any]]
                 }
             )
         else:
-            progress = ((idx * 17) % 85) / 100.0
-            lat = round(
-                route["start"][0]
-                + (route["end"][0] - route["start"][0]) * progress
-                + random.uniform(-0.02, 0.02),
-                5,
-            )
-            lng = round(
-                route["start"][1]
-                + (route["end"][1] - route["start"][1]) * progress
-                + random.uniform(-0.02, 0.02),
-                5,
-            )
+            waypoints = list(route.get("waypoints") or [route["start"], route["end"]])
+            progress = round(random.uniform(0.05, 0.90), 4)
+            speed_factor = round(random.uniform(0.65, 1.45), 3)
+            lat_offset = round(random.uniform(-0.035, 0.035), 5)
+            lng_offset = round(random.uniform(-0.045, 0.045), 5)
+            base_lat, base_lng = _interpolate_waypoints(waypoints, progress)
+            lat = round(base_lat + lat_offset, 5)
+            lng = round(base_lng + lng_offset, 5)
             vehicles.append(
                 {
                     "domain_key": domain_key,
@@ -493,9 +595,13 @@ def build_domain_fleet(domain_key: str, count: int = 30) -> list[dict[str, Any]]
                     "cargo_type": cargo_name,
                     "priority": prio,
                     "urban_scatter": False,
-                    "start": route["start"],
-                    "end": route["end"],
+                    "waypoints": waypoints,
+                    "start": waypoints[0],
+                    "end": waypoints[-1],
                     "progress": progress,
+                    "speed_factor": speed_factor,
+                    "lat_offset": lat_offset,
+                    "lng_offset": lng_offset,
                     "lat": lat,
                     "lng": lng,
                 }
@@ -525,26 +631,21 @@ def step_vehicle_telemetry(
         lat = round(new_lat, 5)
         lng = round(new_lng, 5)
     else:
-        step_delta = random.uniform(0.015, 0.04)
+        speed_factor = float(vehicle.get("speed_factor", 1.0))
+        step_delta = random.uniform(0.012, 0.032) * speed_factor
         new_progress = float(vehicle.get("progress", 0.2)) + step_delta
         if new_progress > 0.95:
-            new_progress = random.uniform(0.05, 0.20)
+            new_progress = random.uniform(0.03, 0.18)
+            vehicle["lat_offset"] = round(random.uniform(-0.035, 0.035), 5)
+            vehicle["lng_offset"] = round(random.uniform(-0.045, 0.045), 5)
         vehicle["progress"] = new_progress
 
-        jitter_lat = random.uniform(-0.006, 0.006)
-        jitter_lng = random.uniform(-0.006, 0.006)
-        lat = round(
-            vehicle["start"][0]
-            + (vehicle["end"][0] - vehicle["start"][0]) * new_progress
-            + jitter_lat,
-            5,
-        )
-        lng = round(
-            vehicle["start"][1]
-            + (vehicle["end"][1] - vehicle["start"][1]) * new_progress
-            + jitter_lng,
-            5,
-        )
+        waypoints = vehicle.get("waypoints") or [vehicle["start"], vehicle["end"]]
+        base_lat, base_lng = _interpolate_waypoints(waypoints, new_progress)
+        lat_offset = float(vehicle.get("lat_offset", 0.0)) + random.uniform(-0.004, 0.004)
+        lng_offset = float(vehicle.get("lng_offset", 0.0)) + random.uniform(-0.005, 0.005)
+        lat = round(base_lat + lat_offset, 5)
+        lng = round(base_lng + lng_offset, 5)
 
     vehicle["lat"] = lat
     vehicle["lng"] = lng
