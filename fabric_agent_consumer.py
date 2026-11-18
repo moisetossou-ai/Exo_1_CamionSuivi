@@ -724,6 +724,11 @@ async def evaluate_and_arbitrate_async(
             "prompt_tokens": prompt_tokens,
             "completion_tokens": completion_tokens,
             "model_name": model_used,
+            "llm_prompt_sent": final_state.get("llm_prompt_sent") or "",
+            "llm_raw_response": final_state.get("llm_raw_response") or decision_summary,
+            "llm_latency_ms": int(final_state.get("llm_latency_ms") or 0),
+            "llm_endpoint_used": str(final_state.get("llm_endpoint_used") or "Foundry / APIM"),
+            "compliance_audit": final_state.get("compliance_audit") or {},
         }
 
 
@@ -1051,6 +1056,10 @@ async def on_event(partition_context, event):
                     usage_doc = {
                         "id": f"HIST-USAGE-{uuid.uuid4().hex[:10]}",
                         "truck_id": truck_id,
+                        "driver_token": document["driver_token"],
+                        "axis": current_axis,
+                        "warehouse_id": warehouse_id,
+                        "incident_reason": incident_clean,
                         "type": "HISTORY_USAGE",
                         "ttl": 7776000,
                         "model_name": document["model_name"],
@@ -1061,6 +1070,11 @@ async def on_event(partition_context, event):
                         "requires_human": requires_human_val,
                         "cost_eur": cost_val,
                         "decision": decision_val,
+                        "llm_prompt_sent": str(ai_res.get("llm_prompt_sent") or ""),
+                        "llm_raw_response": str(ai_res.get("llm_raw_response") or decision_val),
+                        "llm_latency_ms": int(ai_res.get("llm_latency_ms") or 0),
+                        "llm_endpoint_used": str(ai_res.get("llm_endpoint_used") or "Foundry / APIM"),
+                        "compliance_audit": ai_res.get("compliance_audit") or {},
                         "domain_key": active_domain_key,
                         "priority": priority,
                         "delay_minutes": effective_delay,

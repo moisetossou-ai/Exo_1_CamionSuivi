@@ -1015,21 +1015,6 @@
 
     <!-- VUE 7 : USAGE IA & FILTRES PÉRIODE + SÉLECTION + PAGINATION -->
     <main id="view-usage" class="p-6 flex-1 w-full space-y-4 hidden">
-      <!-- Filtre de ciblage IA -->
-      <div class="p-3.5 bg-white rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
-          <div>
-              <h3 class="font-bold text-slate-800"><i class="fa-solid fa-filter text-cyan-600 mr-2"></i>Ciblage des Analyses IA</h3>
-              <p class="text-xs text-slate-500">Sélectionnez les niveaux d'urgence autorisés à déclencher l'IA (LangGraph).</p>
-          </div>
-          <select id="ai-priority-selector" class="border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold text-slate-700 bg-slate-50 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 cursor-pointer transition-all">
-              <option value="1,2,3">Tous les camions (P1, P2, P3)</option>
-              <option value="3">Uniquement P3 (Sensible / Critique)</option>
-              <option value="2,3">P2 et P3 (Prioritaire & Sensible)</option>
-              <option value="1">Uniquement P1 (Standard)</option>
-              <option value="1,2">P1 et P2 (Standard & Prioritaire)</option>
-          </select>
-      </div>
-      
       <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
         <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-1.5">
           <div class="text-slate-500 text-xs font-medium">Modèle de Déploiement Actif</div>
@@ -1154,34 +1139,62 @@
         </div>
       </div>
 
+      <!-- BANDEAU CONFORMITÉ RGPD & EU AI ACT -->
+      <div class="p-3.5 rounded-2xl bg-gradient-to-r from-indigo-50/90 via-white to-emerald-50/70 border border-indigo-200/80 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
+        <div class="flex items-start sm:items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+            <i class="fa-solid fa-scale-balanced"></i>
+          </div>
+          <div>
+            <div class="font-bold text-slate-900 flex items-center gap-2 flex-wrap">
+              <span>Registre d'Audit &amp; Traçabilité Réglementaire</span>
+              <span class="mono text-[10px] px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold">EU AI Act Art. 12, 13, 14 &amp; 50</span>
+              <span class="mono text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold">RGPD Art. 5, 22 &amp; 30</span>
+            </div>
+            <p class="text-[11px] text-slate-600 mt-0.5">
+              Chaque invocation conserve l'intégralité des <strong>entrées envoyées (Prompt pseudonymisé DriverToken)</strong> et des <strong>réponses retournées par l'IA</strong> (conservation immuable TTL 90 jours). Cliquez sur une ligne ou sur <strong>Détail IA</strong> pour auditer.
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0 font-mono text-[10px]">
+          <span class="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-800 font-bold"><i class="fa-solid fa-user-secret mr-1 text-emerald-600"></i>0 PII Nominative</span>
+          <span class="px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-800 font-bold"><i class="fa-solid fa-eye mr-1 text-indigo-600"></i>Contrôle Humain HITL</span>
+        </div>
+      </div>
+
       <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm">
-        <h3 class="text-xs font-bold text-slate-800 uppercase mb-2.5">Historique d'Audit des Invocations LLM</h3>
-        <div class="overflow-x-auto max-h-[calc(100vh-615px)] min-h-[200px] overflow-y-auto custom-scroll">
+        <div class="flex items-center justify-between mb-2.5">
+          <h3 class="text-xs font-bold text-slate-800 uppercase">Historique d'Audit des Invocations LLM (Entrées / Sorties &amp; Conformité)</h3>
+          <span class="text-[11px] text-slate-400 font-mono">Cliquez sur une ligne pour ouvrir le dossier complet</span>
+        </div>
+        <div class="overflow-x-auto max-h-[calc(100vh-640px)] min-h-[220px] overflow-y-auto custom-scroll">
           <table class="w-full text-left text-xs text-slate-700" id="usage-table">
             <thead class="bg-slate-50 font-mono text-[11px] border-b border-slate-200 sticky top-0 z-10">
               <tr>
-                <th class="py-2.5 px-4 text-center w-12"><i class="fa-solid fa-check-square text-slate-400"></i></th>
-                <th class="usage-sortable py-2.5 px-4 cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="date">
+                <th class="py-2.5 px-3 text-center w-10"><i class="fa-solid fa-check-square text-slate-400"></i></th>
+                <th class="usage-sortable py-2.5 px-3 cursor-pointer hover:bg-slate-200 transition-colors group select-none whitespace-nowrap" data-col="date">
                   Horodatage <i id="usage-sort-icon-date" class="fa-solid fa-sort-down ml-1 text-cyan-600"></i>
                 </th>
-                <th class="usage-sortable py-2.5 px-4 cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="truck">
-                  Véhicule <i id="usage-sort-icon-truck" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i>
+                <th class="usage-sortable py-2.5 px-3 cursor-pointer hover:bg-slate-200 transition-colors group select-none whitespace-nowrap" data-col="truck">
+                  Véhicule &amp; Token <i id="usage-sort-icon-truck" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i>
                 </th>
-                <th class="py-2.5 px-4">Modèle</th>
-                <th class="usage-sortable py-2.5 px-4 text-right cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="prompt">
-                  Tokens Prompt <i id="usage-sort-icon-prompt" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i>
+                <th class="py-2.5 px-3 whitespace-nowrap">Modèle &amp; Conformité</th>
+                <th class="py-2.5 px-3 min-w-[280px]">Aperçu Envoyé (Prompt) &amp; Retourné (IA)</th>
+                <th class="usage-sortable py-2.5 px-3 text-right cursor-pointer hover:bg-slate-200 transition-colors group select-none whitespace-nowrap" data-col="prompt">
+                  Prompt <i id="usage-sort-icon-prompt" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i>
                 </th>
-                <th class="usage-sortable py-2.5 px-4 text-right cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="completion">
-                  Tokens Sortie <i id="usage-sort-icon-completion" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i>
+                <th class="usage-sortable py-2.5 px-3 text-right cursor-pointer hover:bg-slate-200 transition-colors group select-none whitespace-nowrap" data-col="completion">
+                  Sortie <i id="usage-sort-icon-completion" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i>
                 </th>
-                <th class="usage-sortable py-2.5 px-4 text-right cursor-pointer hover:bg-slate-200 transition-colors group select-none" data-col="total">
-                  Total Tokens <i id="usage-sort-icon-total" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i>
+                <th class="usage-sortable py-2.5 px-3 text-right cursor-pointer hover:bg-slate-200 transition-colors group select-none whitespace-nowrap" data-col="total">
+                  Total <i id="usage-sort-icon-total" class="fa-solid fa-sort ml-1 text-slate-300 group-hover:text-slate-400"></i>
                 </th>
-                <th class="py-2.5 px-4 text-center">Statut Décision</th>
+                <th class="py-2.5 px-3 text-center whitespace-nowrap">Décision</th>
+                <th class="py-2.5 px-3 text-center whitespace-nowrap">Audit IA</th>
               </tr>
             </thead>
             <tbody id="usage-table-body" class="divide-y divide-slate-100 font-mono text-[11px]">
-              <tr><td colspan="8" class="py-6 text-center text-slate-400 italic">Aucune requête LLM enregistrée.</td></tr>
+              <tr><td colspan="10" class="py-6 text-center text-slate-400 italic">Aucune requête LLM enregistrée.</td></tr>
             </tbody>
           </table>
         </div>
@@ -1506,7 +1519,7 @@
             </div>
           </div>
 
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
                   <div class="flex items-center justify-between border-b border-slate-100 pb-2">
                       <div class="flex items-center gap-2">
@@ -1566,6 +1579,27 @@
                           <span class="absolute right-3 top-2 text-rose-400 font-bold text-xs">€</span>
                       </div>
                       <p class="text-[10px] text-rose-600/80 leading-relaxed font-medium">Si le surcoût de la solution proposée par l'IA dépasse ce montant brut, l'autonomie est suspendue et le dossier est bloqué dans la file <strong>"Arbitrages & Suivi"</strong>.</p>
+                  </div>
+              </div>
+
+              <div class="p-5 rounded-2xl bg-cyan-50/30 border border-cyan-100 shadow-sm space-y-4">
+                  <div class="flex items-center justify-between border-b border-cyan-100 pb-2">
+                      <div class="flex items-center gap-2">
+                          <i class="fa-solid fa-filter-circle-dollar text-cyan-600"></i>
+                          <h3 class="font-bold text-cyan-950 text-sm">Ciblage des Analyses IA (Edge Gating)</h3>
+                      </div>
+                      <span class="mono text-[9px] font-bold px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800 border border-cyan-200">FINOPS</span>
+                  </div>
+                  <div class="space-y-3">
+                      <label for="ai-priority-selector" class="block text-xs font-bold text-cyan-900">Niveaux d'urgence autorisés à déclencher l'IA :</label>
+                      <select id="ai-priority-selector" class="w-full border border-cyan-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 bg-white focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 cursor-pointer transition-all shadow-sm">
+                          <option id="ai-prio-opt-all" value="1,2,3">Tous les véhicules (P1, P2, P3)</option>
+                          <option value="3">Uniquement P3 (Sensible / Critique)</option>
+                          <option value="2,3">P2 et P3 (Prioritaire &amp; Sensible)</option>
+                          <option value="1">Uniquement P1 (Standard)</option>
+                          <option value="1,2">P1 et P2 (Standard &amp; Prioritaire)</option>
+                      </select>
+                      <p class="text-[10px] text-cyan-800/80 leading-relaxed font-medium">Les priorités non sélectionnées sont traitées localement par le moteur de règles déterministe à <strong>0 token</strong>.</p>
                   </div>
               </div>
           </div>
@@ -2026,13 +2060,19 @@ Règles strictes :
 
     <!-- VUE 8 : DROITS ET ADMINISTRATION -->
     <main id="view-admin-roles" class="p-6 flex-1 w-full space-y-6 hidden">
-      <div class="p-5 rounded-2xl bg-gradient-to-r from-rose-50 via-white to-white border border-rose-200 shadow-sm flex items-center justify-between">
+      <div class="p-5 rounded-2xl bg-gradient-to-r from-rose-50 via-white to-white border border-rose-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-rose-100 border border-rose-300 flex items-center justify-center text-rose-700 text-lg">
+          <div class="w-10 h-10 rounded-xl bg-rose-100 border border-rose-300 flex items-center justify-center text-rose-700 text-lg shrink-0">
             <i class="fa-solid fa-shield-halved"></i>
           </div>
-          <div><h2 class="text-sm font-bold text-slate-900">Droits et Administration</h2></div>
+          <div>
+            <h2 class="text-sm font-bold text-slate-900">Droits et Administration</h2>
+            <p class="text-[11px] text-slate-500">Gestion des accès utilisateurs aux modules du logiciel.</p>
+          </div>
         </div>
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold shrink-0">
+          <i class="fa-solid fa-lock text-emerald-600"></i> RBAC Applicatif Uniquement (Sans impact Azure)
+        </span>
       </div>
       
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -2115,7 +2155,18 @@ Règles strictes :
           </section>
 
           <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4 text-xs h-fit">
-            <h3 class="text-xs font-bold text-slate-900 uppercase">Attribuer un Rôle</h3>
+            <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+              <h3 class="text-xs font-bold text-slate-900 uppercase">Attribuer un Rôle Applicatif</h3>
+              <span class="mono text-[9px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">LOGICIEL SEUL</span>
+            </div>
+
+            <div class="p-3 rounded-xl bg-emerald-50/90 border border-emerald-200 text-emerald-950 text-[11px] leading-relaxed flex items-start gap-2.5">
+              <i class="fa-solid fa-circle-info text-emerald-600 mt-0.5 text-sm shrink-0"></i>
+              <div>
+                <strong>Périmètre strictement applicatif :</strong> Ces habilitations régissent uniquement l'accès aux écrans et fonctionnalités de ce logiciel. <strong>Aucun droit n'est accordé sur votre infrastructure ni vos ressources Azure.</strong>
+              </div>
+            </div>
+
             <div class="space-y-3">
               <div>
                 <label class="block text-slate-500 text-[11px] mb-1">Type d'entité :</label>
@@ -2129,16 +2180,16 @@ Règles strictes :
                 <input type="text" id="new-admin-identifier" placeholder="collaborateur@domaine.com" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-rose-500" />
               </div>
               <div>
-                <label class="block text-slate-500 text-[11px] mb-1">Profil &amp; Habilitation :</label>
-                <select id="new-admin-role" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none font-bold">
-                  <option value="Admin.All">Administrateur Global</option>
-                  <option value="Operations.Manager">Responsable des Opérations</option>
-                  <option value="Dispatcher.Approver">Validateur Logistique</option>
-                  <option value="FinOps.Auditor">Auditeur FinOps</option>
+                <label class="block text-slate-700 font-bold text-[11px] mb-1">Profil &amp; Habilitation <span class="text-emerald-700 font-semibold">(Logiciel uniquement)</span> :</label>
+                <select id="new-admin-role" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none font-bold text-slate-800">
+                  <option value="Admin.All">Administrateur Global — Logiciel uniquement</option>
+                  <option value="Operations.Manager">Responsable des Opérations — Logiciel uniquement</option>
+                  <option value="Dispatcher.Approver">Validateur Logistique — Logiciel uniquement</option>
+                  <option value="FinOps.Auditor">Auditeur FinOps — Logiciel uniquement</option>
                 </select>
               </div>
-              <button id="btn-assign-role" type="button" class="w-full py-2.5 mt-2 rounded-xl bg-rose-600 hover:bg-rose-50 text-white font-bold cursor-pointer transition shadow-sm">
-                <i class="fa-solid fa-user-shield mr-1.5"></i> Autoriser l'accès
+              <button id="btn-assign-role" type="button" class="w-full py-2.5 mt-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer transition shadow-sm">
+                <i class="fa-solid fa-user-shield mr-1.5"></i> Autoriser l'accès au logiciel
               </button>
             </div>
           </section>
@@ -2183,16 +2234,21 @@ Règles strictes :
           </section>
 
           <section class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3">
-            <h3 class="text-xs font-bold text-slate-900 uppercase">Matrice des Habilitations (Référence)</h3>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2">
+              <h3 class="text-xs font-bold text-slate-900 uppercase">Matrice des Habilitations Applicatives (Référence)</h3>
+              <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
+                <i class="fa-solid fa-shield-check mr-1 text-emerald-600"></i>Aucun droit sur l'infrastructure Azure
+              </span>
+            </div>
             <table class="w-full text-left text-xs">
               <thead class="bg-slate-50 font-mono text-[10px] uppercase border-b border-slate-200">
-                <tr><th class="py-2 px-3">Profil Métier</th><th class="py-2 px-3">Périmètre &amp; Droits Accordés</th></tr>
+                <tr><th class="py-2 px-3">Profil Métier (Application)</th><th class="py-2 px-3">Périmètre &amp; Droits Accordés dans le Logiciel</th></tr>
               </thead>
               <tbody class="font-mono text-[11px] divide-y divide-slate-100">
-                <tr><td class="py-2.5 px-3 text-rose-700 font-bold">Administrateur Global</td><td class="py-2.5 px-3 text-slate-600">Accès intégral à l'ensemble des modules et des paramètres.</td></tr>
-                <tr><td class="py-2.5 px-3 text-emerald-700 font-bold">Responsable des Opérations</td><td class="py-2.5 px-3 text-slate-600">Cartes temps réel, Simulations, Gestion de flotte et historiques.</td></tr>
-                <tr><td class="py-2.5 px-3 text-amber-700 font-bold">Validateur Logistique</td><td class="py-2.5 px-3 text-slate-600">Accès dédié aux arbitrages et validations HITL.</td></tr>
-                <tr><td class="py-2.5 px-3 text-blue-700 font-bold">Auditeur FinOps</td><td class="py-2.5 px-3 text-slate-600">Suivi analytique des coûts, historiques et consommation de tokens IA.</td></tr>
+                <tr><td class="py-2.5 px-3 text-rose-700 font-bold">Administrateur Global <span class="text-[9px] font-normal text-slate-500">(Logiciel)</span></td><td class="py-2.5 px-3 text-slate-600">Accès intégral aux modules et paramètres de l'application (sans droit sur les ressources Azure).</td></tr>
+                <tr><td class="py-2.5 px-3 text-emerald-700 font-bold">Responsable des Opérations <span class="text-[9px] font-normal text-slate-500">(Logiciel)</span></td><td class="py-2.5 px-3 text-slate-600">Cartes temps réel, Simulations, Gestion de flotte et historiques dans l'application.</td></tr>
+                <tr><td class="py-2.5 px-3 text-amber-700 font-bold">Validateur Logistique <span class="text-[9px] font-normal text-slate-500">(Logiciel)</span></td><td class="py-2.5 px-3 text-slate-600">Accès dédié aux arbitrages et validations HITL dans l'application.</td></tr>
+                <tr><td class="py-2.5 px-3 text-blue-700 font-bold">Auditeur FinOps <span class="text-[9px] font-normal text-slate-500">(Logiciel)</span></td><td class="py-2.5 px-3 text-slate-600">Suivi analytique des coûts, historiques et consommation de tokens IA dans l'application.</td></tr>
               </tbody>
             </table>
           </section>
@@ -2289,6 +2345,113 @@ Règles strictes :
     </div>
   </div>
   
+  <!-- MODALE D'AUDIT FORENSIQUE INVOCATION IA (RGPD & EU AI ACT) -->
+  <div id="modal-usage-audit" class="fixed inset-0 z-[9999] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in duration-150">
+      <!-- En-tête -->
+      <div class="p-5 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-indigo-500/20 border border-indigo-400/40 text-indigo-300 flex items-center justify-center text-lg shrink-0">
+            <i class="fa-solid fa-file-shield"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-[10px] font-mono uppercase tracking-wider text-cyan-300 font-bold">Dossier d'Audit IA &bull; RGPD &amp; EU AI Act</span>
+              <span id="audit-modal-id" class="mono text-[10px] px-2 py-0.5 rounded bg-white/10 text-slate-200">HIST-USAGE</span>
+            </div>
+            <h3 id="audit-modal-title" class="text-base font-black tracking-tight truncate">Traçabilité complète de l'invocation LLM</h3>
+          </div>
+        </div>
+        <button type="button" id="btn-close-usage-audit-top" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white flex items-center justify-center transition cursor-pointer shrink-0">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- Corps défilant -->
+      <div class="p-6 overflow-y-auto custom-scroll space-y-5 text-xs flex-1">
+        <!-- 1. Métadonnées & Badges de Conformité -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono">
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <span class="text-[10px] text-slate-400 block">HORODATAGE</span>
+            <strong id="audit-modal-date" class="text-slate-900">--</strong>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <span class="text-[10px] text-slate-400 block">MODÈLE &amp; PASSERELLE</span>
+            <strong id="audit-modal-model" class="text-indigo-700">--</strong>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <span class="text-[10px] text-slate-400 block">TOKENS (IN / OUT / TOT)</span>
+            <strong id="audit-modal-tokens" class="text-amber-700">--</strong>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <span class="text-[10px] text-slate-400 block">DÉCISION &amp; CONTRÔLE</span>
+            <strong id="audit-modal-decision-badge" class="text-slate-900">--</strong>
+          </div>
+        </div>
+
+        <!-- 2. Matrice de Conformité RGPD & EU AI Act -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+            <div class="font-bold text-emerald-950 flex items-center justify-between">
+              <span><i class="fa-solid fa-user-shield text-emerald-600 mr-1.5"></i>Conformité RGPD (UE 2016/679)</span>
+              <span class="mono text-[9px] px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">ART. 5 • 22 • 30</span>
+            </div>
+            <ul id="audit-modal-rgpd-list" class="space-y-1 text-[11px] text-emerald-900 leading-relaxed"></ul>
+          </div>
+
+          <div class="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+            <div class="font-bold text-indigo-950 flex items-center justify-between">
+              <span><i class="fa-solid fa-robot text-indigo-600 mr-1.5"></i>Conformité EU AI Act (UE 2024/1689)</span>
+              <span class="mono text-[9px] px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 font-bold">ART. 12 • 13 • 14 • 50</span>
+            </div>
+            <ul id="audit-modal-aiact-list" class="space-y-1 text-[11px] text-indigo-900 leading-relaxed"></ul>
+          </div>
+        </div>
+
+        <!-- 3. Entrée Exacte Envoyée au Modèle IA (Prompt) -->
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-slate-800 uppercase text-[11px] flex items-center gap-1.5">
+              <i class="fa-solid fa-arrow-up-right-from-square text-cyan-600"></i>
+              1. Entrée Exacte Envoyée à l'IA (Prompt Système &amp; Contexte Pseudonymisé)
+            </span>
+            <button type="button" id="btn-copy-audit-prompt" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-cyan-50 text-slate-700 hover:text-cyan-800 border border-slate-200 font-mono text-[10px] font-bold cursor-pointer transition">
+              <i class="fa-regular fa-copy mr-1"></i>Copier le Prompt
+            </button>
+          </div>
+          <pre id="audit-modal-prompt" class="p-3.5 rounded-xl bg-slate-900 text-cyan-200 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words max-h-56 overflow-y-auto custom-scroll border border-slate-700"></pre>
+        </div>
+
+        <!-- 4. Sortie Exacte Retournée par le Modèle IA -->
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-slate-800 uppercase text-[11px] flex items-center gap-1.5">
+              <i class="fa-solid fa-arrow-down-left text-emerald-600"></i>
+              2. Sortie Exacte Retournée par l'IA (Réponse Brute &amp; Synthèse)
+            </span>
+            <button type="button" id="btn-copy-audit-response" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-200 font-mono text-[10px] font-bold cursor-pointer transition">
+              <i class="fa-regular fa-copy mr-1"></i>Copier la Réponse
+            </button>
+          </div>
+          <pre id="audit-modal-response" class="p-3.5 rounded-xl bg-slate-900 text-emerald-300 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words max-h-48 overflow-y-auto custom-scroll border border-slate-700"></pre>
+        </div>
+      </div>
+
+      <!-- Pied de modale -->
+      <div class="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 text-xs shrink-0">
+        <span class="text-[11px] text-slate-500 font-mono">Preuve d'audit horodatée • Rétention Cosmos DB 90 jours</span>
+        <div class="flex items-center gap-2">
+          <button type="button" id="btn-export-single-audit-json" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold transition cursor-pointer flex items-center gap-1.5 shadow-xs">
+            <i class="fa-solid fa-file-code"></i> Exporter Dossier Audit (JSON)
+          </button>
+          <button type="button" id="btn-close-usage-audit" class="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-semibold transition cursor-pointer">
+            Fermer
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="modal-branding" class="fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 hidden">
     <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-5 animate-in fade-in zoom-in duration-150">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">

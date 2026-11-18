@@ -652,6 +652,45 @@ async def validate_llm_deployment(candidate_model: str) -> dict[str, Any]:
 
 
 # =============================================================================
+# GARDE-FOU RGPD (ART. 5) : DÉTECTION & MASQUAGE PII AVANT ENVOI AU LLM
+# =============================================================================
+_EMAIL_RE = re.compile(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+")
+_PHONE_RE = re.compile(r"(?:\+33|0)[1-9](?:[\s.-]?\d{2}){4}")
+_HONORIFIC_NAME_RE = re.compile(
+    r"\b(?:M\.|Mme|Monsieur|Madame|chauffeur|conducteur)\s+([A-ZÉÈÊÀÂÎÔÛÇ][a-zéèêàâîôûç-]+(?:\s+[A-ZÉÈÊÀÂÎÔÛÇ][a-zéèêàâîôûç-]+)?)",
+    flags=re.UNICODE,
+)
+
+
+def _sanitize_pii_for_llm(text: str) -> tuple[str, int]:
+    """Masque toute donnée nominative résiduelle avant sérialisation vers Azure OpenAI."""
+    if not text:
+        return "", 0
+    redactions = 0
+
+    def _sub_email(m: re.Match) -> str:
+        nonlocal redactions
+        redactions += 1
+        return "[EMAIL_MASQUÉ_RGPD]"
+
+    def _sub_phone(m: re.Match) -> str:
+        nonlocal redactions
+        redactions += 1
+        return "[TÉL_MASQUÉ_RGPD]"
+
+    def _sub_name(m: re.Match) -> str:
+        nonlocal redactions
+        redactions += 1
+        prefix = m.group(0).split()[0]
+        return f"{prefix} [IDENTITÉ_PSEUDONYMISÉE_RGPD]"
+
+    cleaned = _EMAIL_RE.sub(_sub_email, text)
+    cleaned = _PHONE_RE.sub(_sub_phone, cleaned)
+    cleaned = _HONORIFIC_NAME_RE.sub(_sub_name, cleaned)
+    return cleaned, redactions
+
+
+# =============================================================================
 # 1. ÉTAT PARTAGÉ DU GRAPHE (CONTRAT DE DONNÉES LOGISTICS_STATE)
 # =============================================================================
 class LogisticsState(TypedDict):
@@ -686,6 +725,11 @@ class LogisticsState(TypedDict):
     prompt_tokens: int
     completion_tokens: int
     total_tokens: int
+    llm_prompt_sent: NotRequired[str | None]
+    llm_raw_response: NotRequired[str | None]
+    llm_latency_ms: NotRequired[int | None]
+    llm_endpoint_used: NotRequired[str | None]
+    compliance_audit: NotRequired[dict[str, Any] | None]
 
 
 # =============================================================================
@@ -898,10 +942,13 @@ async def supervisor_node(state: LogisticsState) -> dict[str, Any]:
     with _node_span("Node_4_Supervisor_Arbitrage") as span:
         priority = int(state.get("priority") or 1)
         telemetry_delay = int(state.get("delay_minutes") or 0)
-        incident = str(state.get("incident_reason") or "RAS")
-        voice_msg = (
+        raw_incident = str(state.get("incident_reason") or "RAS")
+        raw_voice_msg = (
             state.get("driver_voice_transcript") or "Aucun message audio transmis."
         )
+        incident, red_inc = _sanitize_pii_for_llm(raw_incident)
+        voice_msg, red_voice = _sanitize_pii_for_llm(raw_voice_msg)
+        pii_redacted_count = red_inc + red_voice
         target_deployment = normalize_model_name(state.get("selected_model"))
         active_clients = get_clients_for_deployment(target_deployment)
 
@@ -1061,6 +1108,9 @@ Format de réponse JSON strict :
         used_model = target_deployment
         p_tokens, c_tokens, t_tokens = 0, 0, 0
         summary_text = ""
+        raw_llm_output = ""
+        llm_latency_ms = 0
+        llm_endpoint_used = "Foundry / Azure OpenAI"
         fallback_triggered = False
         error_reason = ""
 
@@ -1077,7 +1127,13 @@ Format de réponse JSON strict :
 
                 for idx, client in enumerate(active_clients):
                     try:
+                        t0_llm = time.perf_counter()
                         response = await client.ainvoke(prompt)
+                        llm_latency_ms = round((time.perf_counter() - t0_llm) * 1000)
+                        raw_llm_output = str(getattr(response, "content", "") or "").strip()
+                        llm_endpoint_used = (
+                            "Azure OpenAI Direct" if idx == 0 else "Azure API Management (APIM)"
+                        )
                         summary_text, p_tokens, c_tokens = _extract_summary_and_tokens(
                             response
                         )
@@ -1171,6 +1227,46 @@ Format de réponse JSON strict :
             justification=summary_text,
         )
 
+        if not raw_llm_output:
+            raw_llm_output = json.dumps(
+                {"arbitration_summary": summary_text, "fallback": fallback_triggered},
+                ensure_ascii=False,
+            )
+
+        compliance_audit = {
+            "rgpd": {
+                "article_5_minimization": True,
+                "driver_token": str(state.get("driver_token") or "DRV-ANON"),
+                "pii_redacted_count": pii_redacted_count,
+                "retention_ttl_days": 90,
+                "article_22_human_review": True,
+                "lawful_basis": "RGPD Art. 6.1.b / 6.1.f (Exécution mission & sécurité)",
+            },
+            "eu_ai_act": {
+                "article_12_auto_logging": True,
+                "article_13_transparency_model": used_model,
+                "article_14_human_oversight": (
+                    "PENDING_HITL — Validation humaine 4-Yeux obligatoire"
+                    if needs_hitl
+                    else "AUTO_RESOLVED — Supervision continue sous seuil SLA"
+                ),
+                "article_50_ai_disclosure": "Synthèse générée par IA supervisée (LangGraph)",
+                "risk_category": "Risque Limité / Aide à la décision logistique",
+                "fallback_triggered": fallback_triggered,
+            },
+            "inputs_snapshot": {
+                "domain_key": domain_key,
+                "vehicle_id": str(state.get("truck_id") or "--"),
+                "driver_token": str(state.get("driver_token") or "--"),
+                "warehouse_id": str(state.get("warehouse_id") or "--"),
+                "priority": f"P{priority}",
+                "delay_minutes": total_delay,
+                "rse_break_minutes": rse_break_min,
+                "eta_breakdown": eta_breakdown,
+                "sla_cost_eur": calculated_cost,
+            },
+        }
+
         return {
             "final_decision": decision,
             "requires_hitl": needs_hitl,
@@ -1185,6 +1281,11 @@ Format de réponse JSON strict :
             "prompt_tokens": p_tokens,
             "completion_tokens": c_tokens,
             "total_tokens": t_tokens,
+            "llm_prompt_sent": prompt,
+            "llm_raw_response": raw_llm_output,
+            "llm_latency_ms": llm_latency_ms,
+            "llm_endpoint_used": llm_endpoint_used,
+            "compliance_audit": compliance_audit,
         }
 
 

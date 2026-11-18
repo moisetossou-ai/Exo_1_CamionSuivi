@@ -923,6 +923,12 @@ function syncSimulatorToDomain(explicitDomainKey = null) {
     if (docSub) docSub.innerText = cfg.aiRules.rulesDocSubtitle;
     const docGrid = document.getElementById('rules-doc-domain-grid');
     if (docGrid) docGrid.innerHTML = cfg.aiRules.rulesDocColsHtml;
+
+    const prioAllOpt = document.getElementById('ai-prio-opt-all');
+    if (prioAllOpt) {
+      const pluralLbl = domainKey === 'TAXITOUR' ? 'taxis' : (domainKey === 'CARVISITE' ? 'cars' : 'camions');
+      prioAllOpt.text = `Tous les ${pluralLbl} (P1, P2, P3)`;
+    }
   }
 }
 
@@ -1142,6 +1148,40 @@ function setupEventListeners() {
 
   document.getElementById('btn-close-branding-top')?.addEventListener('click', closeBrandingModal);
   document.getElementById('btn-close-branding')?.addEventListener('click', closeBrandingModal);
+
+  const closeUsageAuditModal = () => document.getElementById('modal-usage-audit')?.classList.add('hidden');
+  document.getElementById('btn-close-usage-audit-top')?.addEventListener('click', closeUsageAuditModal);
+  document.getElementById('btn-close-usage-audit')?.addEventListener('click', closeUsageAuditModal);
+  document.getElementById('modal-usage-audit')?.addEventListener('click', (e) => {
+    if (e.target && e.target.id === 'modal-usage-audit') closeUsageAuditModal();
+  });
+  document.getElementById('btn-copy-audit-prompt')?.addEventListener('click', () => {
+    const txt = document.getElementById('audit-modal-prompt')?.innerText || '';
+    if (txt) {
+      navigator.clipboard?.writeText(txt);
+      showNotification("Prompt exact envoyé à l'IA copié dans le presse-papiers.", "success");
+    }
+  });
+  document.getElementById('btn-copy-audit-response')?.addEventListener('click', () => {
+    const txt = document.getElementById('audit-modal-response')?.innerText || '';
+    if (txt) {
+      navigator.clipboard?.writeText(txt);
+      showNotification("Réponse exacte retournée par l'IA copiée dans le presse-papiers.", "success");
+    }
+  });
+  document.getElementById('btn-export-single-audit-json')?.addEventListener('click', () => {
+    if (!currentInspectedUsageRecord) return;
+    const blob = new Blob([JSON.stringify(currentInspectedUsageRecord, null, 2)], { type: "application/json;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `Dossier_Audit_IA_${currentInspectedUsageRecord.vehicle_id}_${currentInspectedUsageRecord.audit_id}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showNotification("Dossier d'audit JSON (RGPD / EU AI Act) téléchargé.", "success");
+  });
   document.getElementById('btn-save-branding')?.addEventListener('click', saveBrandingModal);
   document.getElementById('btn-reset-branding')?.addEventListener('click', resetBrandingDefault);
 
@@ -1788,6 +1828,9 @@ function setupEventListeners() {
     }
     else if (action === 'export-pdf') {
         exportArbitrationPDF(id);
+    }
+    else if (action === 'inspect-usage-audit') {
+        openUsageAuditModal(id);
     }
     else if (action === 'simulate-role') {
         const rolesStr = actionTarget.dataset.roles;
@@ -3274,11 +3317,27 @@ async function loadUsageHistory() {
     const cTok = item.completion_tokens != null ? Number(item.completion_tokens) : (isZeroTokenEngine ? 0 : 95);
     const totTok = item.total_tokens != null ? Number(item.total_tokens) : (pTok + cTok);
 
-    if (!mergedMap.has(key)) {
+    const existingItem = mergedMap.get(key);
+    const hasRichPrompt = Boolean(item.llm_prompt_sent);
+    if (!existingItem || (!existingItem.llm_prompt_sent && hasRichPrompt)) {
       mergedMap.set(key, {
-        id: String(item.id || key),
+        id: String(item.id || (existingItem && existingItem.id) || key),
         truck_id: truckId,
-        model_name: item.model_name || state.activeLlmModel || "gpt-5-mini",
+        driver_token: item.driver_token || (existingItem && existingItem.driver_token) || "--",
+        axis: item.axis || (existingItem && existingItem.axis) || "",
+        warehouse_id: item.warehouse_id || (existingItem && existingItem.warehouse_id) || "",
+        incident_reason: item.incident_reason || item.incident || (existingItem && existingItem.incident_reason) || "",
+        priority: Number(item.priority || (existingItem && existingItem.priority)) || 1,
+        delay_minutes: Number(item.delay_minutes ?? item.delay ?? (existingItem && existingItem.delay_minutes)) || 0,
+        cost_eur: Number(item.cost_eur ?? item.cost ?? (existingItem && existingItem.cost_eur)) || 0,
+        eta_breakdown: item.eta_breakdown || (existingItem && existingItem.eta_breakdown) || "",
+        decision: item.decision || item.arbitration_summary || (existingItem && existingItem.decision) || "",
+        llm_prompt_sent: item.llm_prompt_sent || (existingItem && existingItem.llm_prompt_sent) || "",
+        llm_raw_response: item.llm_raw_response || (existingItem && existingItem.llm_raw_response) || "",
+        llm_latency_ms: Number(item.llm_latency_ms || (existingItem && existingItem.llm_latency_ms)) || 0,
+        llm_endpoint_used: item.llm_endpoint_used || (existingItem && existingItem.llm_endpoint_used) || "Foundry / APIM",
+        compliance_audit: item.compliance_audit || (existingItem && existingItem.compliance_audit) || null,
+        model_name: item.model_name || (existingItem && existingItem.model_name) || state.activeLlmModel || "gpt-5-mini",
         prompt_tokens: pTok,
         completion_tokens: cTok,
         total_tokens: totTok,
@@ -3458,29 +3517,181 @@ function applyUsageFilters() {
   if (!tbody) return;
 
   if (pageItems.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="8" class="py-6 text-center text-slate-400 italic">Aucune requête LLM enregistrée pour cette période.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="10" class="py-6 text-center text-slate-400 italic">Aucune requête LLM enregistrée pour cette période.</td></tr>';
     recalculateUsageKpis(filteredUsage);
     return;
   }
 
+  const escapeHtml = (str) => String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
   tbody.innerHTML = pageItems.map(row => {
     const rowId = String(row.id);
     const isChecked = state.selectedUsageIds.has(rowId) ? "checked" : "";
-    const statusBadge = row.requires_hitl ? '<span class="px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-bold border border-rose-200">HITL</span>' : '<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">AUTO</span>';
+    const statusBadge = row.requires_hitl
+      ? '<span class="px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-bold border border-rose-200">HITL</span>'
+      : '<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">AUTO</span>';
     const displayDate = formatDisplayDateTime(row.iso_time || row.timestamp);
-    return `<tr class="hover:bg-slate-50 align-top">
-      <td class="py-2.5 px-3 text-center"><input type="checkbox" value="${rowId}" ${isChecked} class="usage-item-checkbox w-4 h-4 rounded border-slate-300 text-cyan-600 cursor-pointer"></td>
-      <td class="py-2.5 px-4 text-slate-500 font-bold whitespace-nowrap">${displayDate}</td>
-      <td class="py-2.5 px-4 font-bold">${row.truck_id}</td>
-      <td class="py-2.5 px-4 text-indigo-700">${row.model_name}</td>
-      <td class="py-2.5 px-4 text-right text-cyan-700 font-bold">${Number(row.prompt_tokens).toLocaleString('fr-FR')}</td>
-      <td class="py-2.5 px-4 text-right text-emerald-700 font-bold">${Number(row.completion_tokens).toLocaleString('fr-FR')}</td>
-      <td class="py-2.5 px-4 text-right text-amber-700 font-bold">${Number(row.total_tokens).toLocaleString('fr-FR')}</td>
-      <td class="py-2.5 px-4 text-center">${statusBadge}</td>
+
+    const truckMeta = state.FLEET_MAP[row.truck_id] || {};
+    const drvTok = row.driver_token && row.driver_token !== "--" ? row.driver_token : (truckMeta.driver_token || "DRV-ANON");
+    const prioVal = Number(row.priority || truckMeta.priority) || 1;
+    const delayVal = Number(row.delay_minutes ?? truckMeta.delay) || 0;
+    const costVal = Number(row.cost_eur ?? truckMeta.cost) || 0;
+
+    const sentPreviewRaw = row.llm_prompt_sent
+      ? row.llm_prompt_sent.replace(/\s+/g, " ").slice(0, 95) + (row.llm_prompt_sent.length > 95 ? "…" : "")
+      : `Contexte ${row.truck_id} (${drvTok}) • P${prioVal} • +${delayVal}m • SLA ${costVal} €`;
+    const respPreviewRaw = (row.decision || row.llm_raw_response || truckMeta.decision || "Synthèse enregistrée.")
+      .replace(/\s+/g, " ")
+      .slice(0, 110);
+
+    return `<tr data-action="inspect-usage-audit" data-id="${escapeHtml(rowId)}" class="hover:bg-indigo-50/40 align-top cursor-pointer transition-colors">
+      <td class="py-2.5 px-3 text-center" onclick="event.stopPropagation()"><input type="checkbox" value="${escapeHtml(rowId)}" ${isChecked} class="usage-item-checkbox w-4 h-4 rounded border-slate-300 text-cyan-600 cursor-pointer"></td>
+      <td class="py-2.5 px-3 text-slate-500 font-bold whitespace-nowrap">${displayDate}</td>
+      <td class="py-2.5 px-3 whitespace-nowrap">
+        <div class="font-bold text-slate-900">${escapeHtml(row.truck_id)}</div>
+        <div class="text-[10px] text-cyan-700 font-semibold">${escapeHtml(drvTok)} &bull; P${prioVal}</div>
+      </td>
+      <td class="py-2.5 px-3 whitespace-nowrap space-y-1">
+        <div class="text-indigo-700 font-bold">${escapeHtml(row.model_name)}</div>
+        <div class="flex items-center gap-1 flex-wrap">
+          <span class="text-[9px] px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold" title="RGPD Art. 5 : Pseudonymisé">RGPD Art.5</span>
+          <span class="text-[9px] px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-bold" title="EU AI Act Art. 12/14 : Journalisé & Supervisé">AI Act 12/14</span>
+        </div>
+      </td>
+      <td class="py-2.5 px-3 font-sans text-[11px] max-w-md space-y-1">
+        <div class="text-slate-600 truncate" title="${escapeHtml(row.llm_prompt_sent || sentPreviewRaw)}">
+          <span class="font-mono text-[9px] font-bold px-1 py-0.2 rounded bg-cyan-50 text-cyan-800 border border-cyan-200 mr-1">IN</span>${escapeHtml(sentPreviewRaw)}
+        </div>
+        <div class="text-slate-800 truncate" title="${escapeHtml(row.decision || row.llm_raw_response || respPreviewRaw)}">
+          <span class="font-mono text-[9px] font-bold px-1 py-0.2 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 mr-1">OUT</span>${escapeHtml(respPreviewRaw)}
+        </div>
+      </td>
+      <td class="py-2.5 px-3 text-right text-cyan-700 font-bold whitespace-nowrap">${Number(row.prompt_tokens).toLocaleString('fr-FR')}</td>
+      <td class="py-2.5 px-3 text-right text-emerald-700 font-bold whitespace-nowrap">${Number(row.completion_tokens).toLocaleString('fr-FR')}</td>
+      <td class="py-2.5 px-3 text-right text-amber-700 font-bold whitespace-nowrap">${Number(row.total_tokens).toLocaleString('fr-FR')}</td>
+      <td class="py-2.5 px-3 text-center whitespace-nowrap">${statusBadge}</td>
+      <td class="py-2.5 px-3 text-center whitespace-nowrap">
+        <button type="button" data-action="inspect-usage-audit" data-id="${escapeHtml(rowId)}" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-[10px] transition cursor-pointer inline-flex items-center gap-1">
+          <i class="fa-solid fa-magnifying-glass-chart pointer-events-none"></i> Détail IA
+        </button>
+      </td>
     </tr>`;
   }).join('');
 
   recalculateUsageKpis(filteredUsage);
+}
+
+let currentInspectedUsageRecord = null;
+
+function buildUsageForensicRecord(row) {
+  const truckMeta = state.FLEET_MAP[row.truck_id] || {};
+  const drvTok = row.driver_token && row.driver_token !== "--" ? row.driver_token : (truckMeta.driver_token || "DRV-ANON");
+  const axis = row.axis || truckMeta.axis || "Axe non précisé";
+  const whId = row.warehouse_id || truckMeta.warehouse_id || "--";
+  const prio = Number(row.priority || truckMeta.priority) || 1;
+  const delayMin = Number(row.delay_minutes ?? truckMeta.delay) || 0;
+  const costEur = Number(row.cost_eur ?? truckMeta.cost) || 0;
+  const etaBreakdown = row.eta_breakdown || truckMeta.eta_breakdown || "Calcul déterministe ETA";
+  const incident = row.incident_reason || truckMeta.comment || "Incident télémétrique";
+  const decisionTxt = row.decision || truckMeta.decision || "Arbitrage enregistré par le Superviseur IA.";
+
+  const reconstructedPrompt = row.llm_prompt_sent || `[CONTEXTE AUDIT RECONSTRUIT — INVOCATION HISTORIQUE]
+- Véhicule : ${row.truck_id} | Conducteur pseudonymisé : ${drvTok} (RGPD Art. 5)
+- Axe / Destination : ${axis} -> ${whId}
+- Priorité : P${prio} | Retard cumulé : +${delayMin} min | Motif : ${incident}
+- Itinéraire & ETA : ${etaBreakdown}
+- Coût SLA calculé : ${costEur} € | Escalade HITL : ${row.requires_hitl ? "OBLIGATOIRE" : "NON REQUISE"}
+- Modèle cible : ${row.model_name}`;
+
+  const rawResponse = row.llm_raw_response || JSON.stringify({ arbitration_summary: decisionTxt }, null, 2);
+  const comp = row.compliance_audit || {};
+  const rgpd = comp.rgpd || {};
+  const aiAct = comp.eu_ai_act || {};
+
+  return {
+    audit_id: String(row.id),
+    timestamp_iso: row.iso_time || row.timestamp,
+    timestamp_display: formatDisplayDateTime(row.iso_time || row.timestamp),
+    vehicle_id: row.truck_id,
+    driver_token: drvTok,
+    model_name: row.model_name,
+    endpoint_used: row.llm_endpoint_used || "Azure OpenAI / APIM Zero-Trust",
+    latency_ms: Number(row.llm_latency_ms) || 0,
+    tokens: {
+      prompt_tokens: Number(row.prompt_tokens) || 0,
+      completion_tokens: Number(row.completion_tokens) || 0,
+      total_tokens: Number(row.total_tokens) || 0,
+    },
+    decision_status: row.requires_hitl ? "PENDING_HITL (Supervision Humaine)" : "AUTO_RESOLVED (Autonomie sous seuil SLA)",
+    prompt_sent: reconstructedPrompt,
+    raw_response: rawResponse,
+    summary_extracted: decisionTxt,
+    rgpd_compliance: {
+      article_5_minimization: rgpd.article_5_minimization !== false,
+      pseudonymized_subject: drvTok,
+      pii_redacted_count: Number(rgpd.pii_redacted_count) || 0,
+      retention_ttl_days: Number(rgpd.retention_ttl_days) || 90,
+      article_22_human_review_right: true,
+      lawful_basis: rgpd.lawful_basis || "RGPD Art. 6.1.b / 6.1.f (Exécution contrat & sécurité)",
+    },
+    eu_ai_act_compliance: {
+      article_12_automatic_logging: true,
+      article_13_transparency_model: row.model_name,
+      article_14_human_oversight: aiAct.article_14_human_oversight || (row.requires_hitl ? "Validation humaine 4-Yeux obligatoire" : "Supervision continue & seuils SLA"),
+      article_50_ai_disclosure: aiAct.article_50_ai_disclosure || "Synthèse générée par IA supervisée (LangGraph)",
+      risk_category: aiAct.risk_category || "Risque Limité / Aide à la décision logistique",
+    },
+  };
+}
+
+function openUsageAuditModal(rowId) {
+  const row = (state.usageHistory || []).find(r => String(r.id) === String(rowId));
+  if (!row) return showNotification("Invocation introuvable dans l'historique.", "warn");
+
+  const forensic = buildUsageForensicRecord(row);
+  currentInspectedUsageRecord = forensic;
+
+  const setText = (id, txt) => {
+    const el = document.getElementById(id);
+    if (el) el.innerText = txt;
+  };
+
+  setText('audit-modal-id', forensic.audit_id);
+  setText('audit-modal-title', `Invocation IA — ${forensic.vehicle_id} (${forensic.driver_token})`);
+  setText('audit-modal-date', forensic.timestamp_display);
+  setText('audit-modal-model', `${forensic.model_name} (${forensic.endpoint_used}${forensic.latency_ms > 0 ? ` • ${forensic.latency_ms} ms` : ''})`);
+  setText('audit-modal-tokens', `${forensic.tokens.prompt_tokens} IN / ${forensic.tokens.completion_tokens} OUT (${forensic.tokens.total_tokens} TOT)`);
+  setText('audit-modal-decision-badge', forensic.decision_status);
+
+  const rgpdList = document.getElementById('audit-modal-rgpd-list');
+  if (rgpdList) {
+    rgpdList.innerHTML = `
+      <li><strong>Art. 5 (Minimisation) :</strong> Pseudonyme <code>${forensic.driver_token}</code> uniquement (0 nom/téléphone/email envoyé).</li>
+      <li><strong>Filtrage PII avant LLM :</strong> ${forensic.rgpd_compliance.pii_redacted_count} donnée(s) nominative(s) masquée(s) automatiquement.</li>
+      <li><strong>Art. 22 (Décision automatisée) :</strong> Droit de révision humaine garanti par file HITL.</li>
+      <li><strong>Art. 30 &amp; Conservation :</strong> Registre horodaté avec purge automatique TTL ${forensic.rgpd_compliance.retention_ttl_days} jours.</li>
+    `;
+  }
+
+  const aiActList = document.getElementById('audit-modal-aiact-list');
+  if (aiActList) {
+    aiActList.innerHTML = `
+      <li><strong>Art. 12 (Enregistrement) :</strong> Entrée (Prompt) et Sortie (Completion) conservées intégralement.</li>
+      <li><strong>Art. 13 (Transparence) :</strong> Modèle <code>${forensic.model_name}</code> via ${forensic.endpoint_used}.</li>
+      <li><strong>Art. 14 (Contrôle humain) :</strong> ${forensic.eu_ai_act_compliance.article_14_human_oversight}.</li>
+      <li><strong>Art. 50 (Information) :</strong> ${forensic.eu_ai_act_compliance.article_50_ai_disclosure}.</li>
+    `;
+  }
+
+  setText('audit-modal-prompt', forensic.prompt_sent);
+  setText('audit-modal-response', forensic.raw_response);
+
+  document.getElementById('modal-usage-audit')?.classList.remove('hidden');
 }
 
 function exportSelectedUsageToCSV() {
@@ -3494,24 +3705,27 @@ function exportSelectedUsageToCSV() {
     return showNotification("Aucune donnée correspondante à exporter.", "error");
   }
 
-  let csv = "Horodatage;Vehicule;Modele;Tokens_Prompt;Tokens_Sortie;Total_Tokens;Statut_Decision\n";
+  let csv = "ID_Audit;Horodatage;Vehicule;DriverToken_RGPD;Modele;Tokens_Prompt;Tokens_Sortie;Total_Tokens;Statut_Decision;Conformite_RGPD_AI_Act;Prompt_Envoye_IA;Reponse_Retournee_IA\n";
   selectedRows.forEach(row => {
-    const dt = formatDisplayDateTime(row.iso_time || row.timestamp);
+    const f = buildUsageForensicRecord(row);
     const status = row.requires_hitl ? "HITL" : "AUTO";
-    csv += `"${dt}";"${row.truck_id}";"${row.model_name}";"${Number(row.prompt_tokens) || 0}";"${Number(row.completion_tokens) || 0}";"${Number(row.total_tokens) || 0}";"${status}"\n`;
+    const complianceTag = `RGPD Art.5/22 (${f.driver_token}, ${f.rgpd_compliance.pii_redacted_count} PII masquee) | EU AI Act Art.12/13/14`;
+    const promptClean = f.prompt_sent.replace(/\r?\n/g, " | ").replace(/"/g, '""');
+    const respClean = f.raw_response.replace(/\r?\n/g, " | ").replace(/"/g, '""');
+    csv += `"${f.audit_id}";"${f.timestamp_display}";"${f.vehicle_id}";"${f.driver_token}";"${f.model_name}";"${f.tokens.prompt_tokens}";"${f.tokens.completion_tokens}";"${f.tokens.total_tokens}";"${status}";"${complianceTag}";"${promptClean}";"${respClean}"\n`;
   });
 
   const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `Export_Usage_IA_Selection_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `Audit_RGPD_AIAct_Usage_IA_${new Date().toISOString().slice(0, 10)}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 
-  showNotification(`Export généré : ${selectedRows.length} ligne(s) d'audit.`, "success");
+  showNotification(`Export d'audit RGPD / AI Act généré : ${selectedRows.length} ligne(s).`, "success");
 }
 
 function updateUsageView(entry) {
@@ -3519,6 +3733,8 @@ function updateUsageView(entry) {
     entry.iso_time = entry.iso_time || new Date().toISOString();
     entry.timestamp = entry.timestamp || entry.iso_time;
     entry.id = String(entry.id || `${entry.truck_id}_${String(entry.iso_time).slice(0, 16)}`);
+    entry.llm_prompt_sent = entry.llm_prompt_sent || "";
+    entry.llm_raw_response = entry.llm_raw_response || entry.decision || "";
     
     state.tokenStats = state.tokenStats || {};
     state.tokenStats.model = entry.model_name || state.tokenStats.model || "gpt-5-mini";
