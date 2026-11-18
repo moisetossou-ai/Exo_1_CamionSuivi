@@ -322,6 +322,8 @@ export function updateUserUI() {
     }
     if (adminNameEl) adminNameEl.innerText = "--";
     if (adminEmailEl) adminEmailEl.innerText = "--";
+    const adminOidEl = document.getElementById('admin-session-oid');
+    if (adminOidEl) adminOidEl.innerText = "--";
     if (avatarIcon) avatarIcon.className = "fa-solid fa-question text-xl";
     applyRoleRestrictions();
     return;
@@ -357,8 +359,19 @@ export function updateUserUI() {
     btnEl.className = "px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold transition shadow-sm cursor-pointer";
   }
 
+  const userOid = claims.oid || state.currentUser.localAccountId || "--";
+  state.currentUserOid = userOid !== "--" ? userOid : "";
+
   if (adminNameEl) adminNameEl.innerText = state.currentUser.name || "Utilisateur Azure";
   if (adminEmailEl) adminEmailEl.innerText = userId;
+
+  const adminOidEl = document.getElementById('admin-session-oid');
+  if (adminOidEl) adminOidEl.innerText = userOid;
+
+  const foundryOidInput = document.getElementById('foundry-admin-oid-input');
+  if (foundryOidInput && !foundryOidInput.value && state.currentUserOid) {
+    foundryOidInput.value = state.currentUserOid;
+  }
 
   const adminRoles = document.getElementById('admin-session-roles');
   if (adminRoles) {

@@ -10,7 +10,7 @@ import {
   showFullscreenTruckCard, closeFullscreenCard,
   setHighlightFullscreenTruck, setHighlightDashTruck, setHighlightHitlTruck
 } from './map.js';
-import { initAuth, handleAuthAction, loadRbacUsersFromApi, assignRole, revokeRole, applyRoleRestrictions, updateUserUI, getAuthToken } from './auth.js?v=20261117v6';
+import { initAuth, handleAuthAction, loadRbacUsersFromApi, assignRole, revokeRole, applyRoleRestrictions, updateUserUI, getAuthToken } from './auth.js?v=20261118v1';
 import { initRules } from './rules.js';
 import { initDomainController, saveDomainProfileToApi, readCurrentSlaMatrixFromUI, DOMAIN_PRESETS } from './domain.js';
 
@@ -931,6 +931,108 @@ function setupEventListeners() {
   document.getElementById('admin-filter-type')?.addEventListener('change', renderAdminUsers);
   document.getElementById('admin-filter-role')?.addEventListener('change', renderAdminUsers);
   document.getElementById('admin-filter-search')?.addEventListener('input', renderAdminUsers);
+
+  const buildFoundryCliCommand = (oid, scopeLevel = 'ALL') => {
+    const cleanOid = String(oid || '').trim() || '<VOTRE_OBJECT_ID_ENTRA>';
+    const roleIds = scopeLevel === 'READER'
+      ? ['43d0d8ad-25c7-4714-9337-8ba259a7fe05', '73c42c96-874c-492b-b04d-ab87d138a893']
+      : scopeLevel === 'DEVELOPER'
+        ? ['53ca6127-db72-4b80-b1b0-d745d6d5456d', 'a001fd3d-188f-4b5d-821b-7da978bf7442']
+        : ['53ca6127-db72-4b80-b1b0-d745d6d5456d', 'eadc314b-1a2d-4efa-be10-5d325db5065e', 'b78c5d69-af96-48a3-bf8d-a8b4d589de94', 'a001fd3d-188f-4b5d-821b-7da978bf7442'];
+    return `$rg = "rg-tourcontrole-prod"
+@("${roleIds.join('","')}") | ForEach-Object { az role assignment create --assignee-object-id "${cleanOid}" --assignee-principal-type User --role $_ --resource-group $rg }`;
+  };
+
+  document.getElementById('btn-copy-session-oid')?.addEventListener('click', () => {
+    const oidText = document.getElementById('admin-session-oid')?.innerText?.trim();
+    if (!oidText || oidText === '--') return showNotification("Connectez-vous avec Entra ID pour détecter votre Object ID.", "warn");
+    navigator.clipboard?.writeText(oidText);
+    showNotification(`Object ID copié : ${oidText}`, "success");
+  });
+
+  document.getElementById('btn-fill-my-oid')?.addEventListener('click', () => {
+    const oidText = state.currentUserOid || document.getElementById('admin-session-oid')?.innerText?.trim();
+    const inp = document.getElementById('foundry-admin-oid-input');
+    if (!oidText || oidText === '--') return showNotification("Aucun Object ID détecté dans la session active.", "warn");
+    if (inp) inp.value = oidText;
+    showNotification("Votre Object ID Entra ID a été pré-rempli.", "info");
+  });
+
+  document.getElementById('btn-copy-foundry-cli')?.addEventListener('click', () => {
+    const oid = document.getElementById('foundry-admin-oid-input')?.value?.trim();
+    const level = document.getElementById('foundry-admin-role-select')?.value || 'ALL';
+    const cmd = buildFoundryCliCommand(oid, level);
+    const box = document.getElementById('foundry-oid-status-box');
+    const pre = document.getElementById('foundry-oid-cli-preview');
+    if (pre) pre.innerText = cmd;
+    if (box) box.classList.remove('hidden');
+    navigator.clipboard?.writeText(cmd);
+    showNotification("Commande Azure CLI copiée dans le presse-papiers.", "success");
+  });
+
+  document.getElementById('btn-copy-foundry-cmd-inline')?.addEventListener('click', () => {
+    const cmd = document.getElementById('foundry-oid-cli-preview')?.innerText || '';
+    if (cmd) {
+      navigator.clipboard?.writeText(cmd);
+      showNotification("Commande copiée.", "success");
+    }
+  });
+
+  document.getElementById('btn-apply-foundry-oid')?.addEventListener('click', async () => {
+    const oid = document.getElementById('foundry-admin-oid-input')?.value?.trim();
+    const level = document.getElementById('foundry-admin-role-select')?.value || 'ALL';
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!oid || !uuidRegex.test(oid)) {
+      return showNotification("Veuillez saisir un Object ID Entra ID valide (format UUID).", "error");
+    }
+
+    const btn = document.getElementById('btn-apply-foundry-oid');
+    const origHtml = btn ? btn.innerHTML : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Attribution...';
+    }
+
+    const cmd = buildFoundryCliCommand(oid, level);
+    const box = document.getElementById('foundry-oid-status-box');
+    const titleEl = document.getElementById('foundry-oid-status-title');
+    const pre = document.getElementById('foundry-oid-cli-preview');
+
+    try {
+      const token = await getAuthToken().catch(() => null);
+      const res = await fetch('/api/admin/foundry-access', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ object_id: oid, access_level: level })
+      });
+
+      if (res.ok) {
+        localStorage.setItem('foundry_admin_oid', oid);
+        if (titleEl) titleEl.innerText = `Droits Foundry attribués à ${oid} :`;
+        if (pre) pre.innerText = "Rôles Azure AI User, Project Manager et Monitoring Reader activés.";
+        if (box) box.classList.remove('hidden');
+        addLog("success", `[RBAC FOUNDRY] Accès Microsoft Foundry activé pour l'Object ID ${oid}.`);
+        showNotification("Accès Microsoft Foundry attribué avec succès.", "success");
+      } else {
+        throw new Error(`HTTP ${res.status}`);
+      }
+    } catch (err) {
+      localStorage.setItem('foundry_admin_oid', oid);
+      if (titleEl) titleEl.innerText = "Exécutez cette commande dans Azure Cloud Shell / PowerShell :";
+      if (pre) pre.innerText = cmd;
+      if (box) box.classList.remove('hidden');
+      navigator.clipboard?.writeText(cmd);
+      showNotification("Object ID enregistré. Commande RBAC copiée pour exécution Azure CLI.", "info");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+      }
+    }
+  });
 
   document.getElementById('mic-toggle-btn')?.addEventListener('click', toggleMicrophone);
   document.getElementById('btn-clear-sim-transcript')?.addEventListener('click', () => { const el = document.getElementById('sim-voice-text'); if (el) el.value = ''; });

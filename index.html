@@ -1929,8 +1929,75 @@ Règles strictes :
             <div class="space-y-3">
               <div><span class="text-slate-400 block text-[10px]">UTILISATEUR</span><span id="admin-session-name" class="font-bold font-mono text-slate-800">--</span></div>
               <div><span class="text-slate-400 block text-[10px]">EMAIL</span><span id="admin-session-email" class="text-cyan-800 font-mono">--</span></div>
+              <div>
+                <span class="text-slate-400 block text-[10px]">OBJECT ID ENTRA ID (OID)</span>
+                <div class="flex items-center gap-1.5 mt-0.5">
+                  <span id="admin-session-oid" class="mono text-[11px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded truncate flex-1">--</span>
+                  <button type="button" id="btn-copy-session-oid" title="Copier mon Object ID Entra ID" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700 border border-slate-200 text-[10px] font-bold cursor-pointer transition shrink-0">
+                    <i class="fa-regular fa-copy"></i>
+                  </button>
+                </div>
+              </div>
               <div><span class="text-slate-400 block text-[10px]">CLIENT ID</span><span id="admin-session-clientid" class="mono text-[11px] text-slate-600">Chargement...</span></div>
               <div><span class="text-slate-400 block text-[10px] mb-1.5">RÔLES EXTRAITS</span><div id="admin-session-roles" class="flex flex-wrap gap-1.5 font-mono text-[10px]"></div></div>
+            </div>
+          </section>
+
+          <!-- CARTE INTERACTIVE : ACCÈS DIRECT MICROSOFT FOUNDRY (ENTRA ID OBJECT ID) -->
+          <section class="p-5 rounded-2xl bg-gradient-to-br from-indigo-50/80 via-white to-cyan-50/60 border border-indigo-200 shadow-sm space-y-3.5 text-xs h-fit">
+            <div class="flex items-center justify-between border-b border-indigo-100 pb-2">
+              <div class="flex items-center gap-2">
+                <div class="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                  <i class="fa-solid fa-wand-magic-sparkles text-xs"></i>
+                </div>
+                <div>
+                  <h3 class="text-xs font-black text-indigo-950 uppercase">Accès Microsoft Foundry</h3>
+                  <p class="text-[10px] text-slate-500">Attribution directe des droits IA &amp; Traces</p>
+                </div>
+              </div>
+              <span class="mono text-[9px] px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 font-bold">RBAC</span>
+            </div>
+
+            <p class="text-[11px] text-slate-600 leading-relaxed">
+              Saisissez votre <strong>Object ID Entra ID</strong> (détecté automatiquement ci-dessus) pour autoriser l'accès au portail <strong>Microsoft Foundry</strong> et aux modèles OpenAI.
+            </p>
+
+            <div class="space-y-2.5">
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label for="foundry-admin-oid-input" class="text-slate-600 font-bold text-[11px]">Object ID Entra ID :</label>
+                  <button type="button" id="btn-fill-my-oid" class="text-[10px] text-indigo-700 hover:underline font-bold cursor-pointer">
+                    <i class="fa-solid fa-user-check mr-0.5"></i>Utiliser mon ID
+                  </button>
+                </div>
+                <input type="text" id="foundry-admin-oid-input" placeholder="Ex: 12345678-abcd-efgh-ijkl-1234567890ab" class="w-full bg-white border border-indigo-200 rounded-xl px-3 py-2 font-mono text-[11px] text-slate-800 outline-none focus:border-indigo-500" />
+              </div>
+
+              <div>
+                <label for="foundry-admin-role-select" class="block text-slate-600 font-bold text-[11px] mb-1">Niveau d'habilitation Foundry :</label>
+                <select id="foundry-admin-role-select" class="w-full bg-white border border-indigo-200 rounded-xl px-3 py-2 font-bold text-slate-800 outline-none focus:border-indigo-500">
+                  <option value="ALL" selected>Complet (Azure AI Admin + Project Mgr + Logs)</option>
+                  <option value="DEVELOPER">Développeur (Azure AI User + OpenAI Contributor)</option>
+                  <option value="READER">Consultation (Monitoring &amp; Traces Reader)</option>
+                </select>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2 pt-1">
+                <button type="button" id="btn-apply-foundry-oid" class="py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] transition shadow-sm cursor-pointer flex items-center justify-center gap-1.5">
+                  <i class="fa-solid fa-key"></i> Activer l'accès
+                </button>
+                <button type="button" id="btn-copy-foundry-cli" class="py-2 px-3 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-bold text-[11px] transition cursor-pointer flex items-center justify-center gap-1.5" title="Copier la commande Azure CLI prête à exécuter">
+                  <i class="fa-solid fa-terminal text-cyan-600"></i> Copier CLI
+                </button>
+              </div>
+
+              <div id="foundry-oid-status-box" class="hidden p-2.5 rounded-xl bg-slate-900 text-emerald-300 font-mono text-[10px] space-y-1.5">
+                <div class="flex items-center justify-between text-slate-400">
+                  <span id="foundry-oid-status-title">Commande Azure CLI générée :</span>
+                  <button type="button" id="btn-copy-foundry-cmd-inline" class="text-cyan-300 hover:text-white underline cursor-pointer">Copier</button>
+                </div>
+                <pre id="foundry-oid-cli-preview" class="whitespace-pre-wrap break-all text-[10px] leading-snug"></pre>
+              </div>
             </div>
           </section>
 
@@ -2231,7 +2298,7 @@ Règles strictes :
     </div>
   </div>
   
-  <script type="module" src="./js/main.js?v=20261117v8"></script>
+  <script type="module" src="./js/main.js?v=20261118v1"></script>
 
   <!-- Contrôleur optimisé Zone 1 (Tri, Filtres Flotte) & Zone 2 (Clic Journal -> Carte Camion) -->
   <script>
