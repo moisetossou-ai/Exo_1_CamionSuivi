@@ -146,24 +146,129 @@ COSMOS_KEY = os.getenv("COSMOS_KEY")
 COSMOS_DATABASE = os.getenv("COSMOS_DATABASE", "TourDeControleDB")
 COSMOS_CONTAINER = os.getenv("COSMOS_CONTAINER", "production_state")
 
-# Mots-clés critiques majeurs justifiant une analyse sémantique IA immédiate
-CRITICAL_KEYWORDS = {
-    "accident",
-    "panne",
-    "crevaison",
-    "température",
-    "frigo",
-    "chaine du froid",
-    "chaîne du froid",
-    "douane",
-    "blessé",
-    "incendie",
-    "fuite",
-    "vol",
-    "urgence",
+# Référentiels métiers par défaut (Fret, TaxiTour, CarVisite)
+DEFAULT_DOMAIN_CONFIGS: dict[str, dict[str, Any]] = {
+    "FRET": {
+        "domain_key": "FRET",
+        "brand_name": "Tour de Contrôle",
+        "travel_mode": "truck",
+        "sla_matrix": {
+            "3": {"tolerance": 0.0, "per_min": 15.0, "fixed": 500.0},
+            "2": {"tolerance": 30.0, "per_min": 5.0, "fixed": 150.0},
+            "1": {"tolerance": 120.0, "per_min": 1.5, "fixed": 50.0},
+        },
+        "critical_keywords": {
+            "accident",
+            "panne",
+            "crevaison",
+            "température",
+            "temperature",
+            "frigo",
+            "chaine du froid",
+            "chaîne du froid",
+            "douane",
+            "blessé",
+            "incendie",
+            "fuite",
+            "vol",
+            "urgence",
+            "rse",
+            "infraction",
+        },
+        "always_escalate_keywords": (
+            "frigo",
+            "température",
+            "temperature",
+            "chaîne du froid",
+            "chaine du froid",
+            "accident",
+            "panne",
+            "incendie",
+            "blessé",
+        ),
+    },
+    "TAXITOUR": {
+        "domain_key": "TAXITOUR",
+        "brand_name": "TaxiTour Dispatch",
+        "travel_mode": "car",
+        "sla_matrix": {
+            "3": {"tolerance": 0.0, "per_min": 12.0, "fixed": 250.0},
+            "2": {"tolerance": 15.0, "per_min": 4.0, "fixed": 80.0},
+            "1": {"tolerance": 30.0, "per_min": 1.0, "fixed": 25.0},
+        },
+        "critical_keywords": {
+            "accident",
+            "panne",
+            "crevaison",
+            "vol",
+            "avion",
+            "aéroport",
+            "aeroport",
+            "cdg",
+            "orly",
+            "tgv",
+            "embarquement",
+            "vip",
+            "amplitude",
+            "relève",
+            "releve",
+            "urgence",
+        },
+        "always_escalate_keywords": (
+            "vol",
+            "avion",
+            "cdg",
+            "orly",
+            "embarquement",
+            "vip",
+            "accident",
+            "panne",
+        ),
+    },
+    "CARVISITE": {
+        "domain_key": "CARVISITE",
+        "brand_name": "CarVisite Circuits",
+        "travel_mode": "bus",
+        "sla_matrix": {
+            "3": {"tolerance": 0.0, "per_min": 18.0, "fixed": 400.0},
+            "2": {"tolerance": 20.0, "per_min": 6.0, "fixed": 120.0},
+            "1": {"tolerance": 45.0, "per_min": 2.0, "fixed": 40.0},
+        },
+        "critical_keywords": {
+            "accident",
+            "panne",
+            "crevaison",
+            "coupe-file",
+            "coupe file",
+            "louvre",
+            "eiffel",
+            "croisière",
+            "croisiere",
+            "groupe",
+            "passagers",
+            "climatisation",
+            "manifestation",
+            "rse",
+            "urgence",
+        },
+        "always_escalate_keywords": (
+            "coupe-file",
+            "coupe file",
+            "louvre",
+            "eiffel",
+            "croisière",
+            "croisiere",
+            "passagers",
+            "accident",
+            "panne",
+            "crevaison",
+        ),
+    },
 }
 
-# Délai de grâce par camion (15 min) pour éviter de re-déclencher l'IA en boucle
+CRITICAL_KEYWORDS = DEFAULT_DOMAIN_CONFIGS["FRET"]["critical_keywords"]
+
+# Délai de grâce par véhicule (15 min) pour éviter de re-déclencher l'IA en boucle
 # sur le même incident télémétrique toutes les 30 secondes
 TRUCK_AI_COOLDOWN_SECONDS = int(os.getenv("TRUCK_AI_COOLDOWN_SECONDS", "900"))
 _TRUCK_LAST_AI_TS: dict[str, float] = {}
@@ -174,6 +279,12 @@ _PAUSE_STATE: dict[str, Any] = {
     "ai_enabled": True,
     "hitl_threshold_eur": float(os.getenv("HITL_THRESHOLD_EUR", "300.0")),
     "llm_model": DEPLOYMENT_NAME,
+}
+
+# Cache local (15 s) pour le profil métier actif DOMAIN_PROFILE dans Cosmos DB
+_DOMAIN_STATE: dict[str, Any] = {
+    "last_check": 0.0,
+    "profile": None,
 }
 
 # =============================================================================
@@ -242,25 +353,103 @@ def get_runtime_governance() -> tuple[bool, float, str]:
     )
 
 
-def _estimate_deterministic_sla_cost(priority: int, delay: int) -> float:
-    """Calcule le surcoût SLA déterministe selon la matrice contractuelle."""
-    if priority >= 3:
-        billable = max(0, delay)
-        return round(billable * 15.0 + (500.0 if delay > 0 else 0.0), 2)
-    if priority == 2:
-        billable = max(0, delay - 30)
-        return round(billable * 5.0 + (150.0 if billable > 0 else 0.0), 2)
-    billable = max(0, delay - 120)
-    return round(billable * 1.5 + (50.0 if billable > 0 else 0.0), 2)
-
-
-def should_trigger_llm(event_data: dict[str, Any]) -> tuple[bool, str, float]:
+def get_active_domain_profile(ttl_seconds: float = 15.0) -> dict[str, Any]:
     """
-    Filtre FinOps (Edge Gating) réaliste pour une flotte de 30 camions :
-    - 90 à 95 % des trames nominales ou retards absorbables sont résolues à 0 token.
-    - Applique un cooldown de 15 min par camion sur les incidents déjà analysés.
+    Lit le profil métier actif (DOMAIN_PROFILE) et ses franchises SLA depuis Cosmos DB
+    avec cache TTL de 15 secondes et repli vers les barèmes par défaut du métier.
+    """
+    now = time.time()
+    cached = _DOMAIN_STATE.get("profile")
+    if cached is not None and (now - float(_DOMAIN_STATE["last_check"])) < ttl_seconds:
+        return cached
+
+    _DOMAIN_STATE["last_check"] = now
+    doc: dict[str, Any] = {}
+    if container_client is not None:
+        try:
+            raw = container_client.read_item(
+                item="DOMAIN_PROFILE", partition_key="DOMAIN_PROFILE"
+            )
+            if isinstance(raw, dict):
+                doc = raw
+        except Exception:  # noqa: BLE001
+            doc = {}
+
+    domain_key = str(doc.get("domain_key") or "FRET").upper().strip()
+    base = DEFAULT_DOMAIN_CONFIGS.get(domain_key, DEFAULT_DOMAIN_CONFIGS["FRET"])
+
+    raw_matrix = doc.get("sla_matrix") if isinstance(doc.get("sla_matrix"), dict) else {}
+    merged_matrix: dict[str, dict[str, float]] = {}
+    for prio_key in ("1", "2", "3"):
+        default_cfg = base["sla_matrix"][prio_key]
+        custom_cfg = (
+            raw_matrix.get(prio_key) if isinstance(raw_matrix.get(prio_key), dict) else {}
+        )
+        merged_matrix[prio_key] = {
+            "tolerance": float(custom_cfg.get("tolerance", default_cfg["tolerance"])),
+            "per_min": float(custom_cfg.get("per_min", default_cfg["per_min"])),
+            "fixed": float(custom_cfg.get("fixed", default_cfg["fixed"])),
+        }
+
+    profile = {
+        "domain_key": domain_key,
+        "brand_name": str(doc.get("brand_name") or base["brand_name"]),
+        "travel_mode": str(doc.get("travel_mode") or base["travel_mode"]),
+        "sla_matrix": merged_matrix,
+        "critical_keywords": set(base["critical_keywords"]),
+        "always_escalate_keywords": tuple(base["always_escalate_keywords"]),
+        "llm_system_prompt": str(doc.get("llm_system_prompt") or "").strip(),
+    }
+    _DOMAIN_STATE["profile"] = profile
+    return profile
+
+
+def _get_priority_sla_tier(
+    priority: int, domain_profile: dict[str, Any] | None = None
+) -> dict[str, float]:
+    """Retourne le palier SLA (tolerance, per_min, fixed) pour la priorité et le métier actifs."""
+    profile = domain_profile or get_active_domain_profile()
+    matrix = profile.get("sla_matrix") or DEFAULT_DOMAIN_CONFIGS["FRET"]["sla_matrix"]
+    key = "3" if priority >= 3 else ("2" if priority == 2 else "1")
+    tier = matrix.get(key) or DEFAULT_DOMAIN_CONFIGS["FRET"]["sla_matrix"][key]
+    return {
+        "tolerance": float(tier.get("tolerance", 0.0)),
+        "per_min": float(tier.get("per_min", 1.5)),
+        "fixed": float(tier.get("fixed", 50.0)),
+    }
+
+
+def _estimate_deterministic_sla_cost(
+    priority: int, delay: int, domain_profile: dict[str, Any] | None = None
+) -> float:
+    """Calcule le surcoût SLA déterministe selon la matrice contractuelle du métier actif."""
+    tier = _get_priority_sla_tier(priority, domain_profile)
+    tol = int(tier["tolerance"])
+    per_min = tier["per_min"]
+    fixed = tier["fixed"]
+
+    if priority >= 3:
+        billable = max(0, delay - tol)
+        return round(billable * per_min + (fixed if delay > tol else 0.0), 2)
+
+    billable = max(0, delay - tol)
+    return round(billable * per_min + (fixed if billable > 0 else 0.0), 2)
+
+
+def should_trigger_llm(
+    event_data: dict[str, Any], domain_profile: dict[str, Any] | None = None
+) -> tuple[bool, str, float]:
+    """
+    Filtre FinOps (Edge Gating) dynamique piloté par DOMAIN_PROFILE (Cosmos DB) :
+    - Lit les franchises SLA (P1/P2/P3) et mots-clés critiques du métier actif (FRET, TAXITOUR, CARVISITE).
+    - Résout 90 à 95 % des trames nominales ou sous franchise SLA à 0 token.
+    - Applique un cooldown de 15 min par véhicule sur les incidents déjà analysés.
     Retourne : (trigger_ai: bool, reason_or_decision: str, deterministic_cost: float)
     """
+    profile = domain_profile or get_active_domain_profile()
+    domain_key = profile["domain_key"]
+    domain_keywords = profile["critical_keywords"]
+
     truck_id = (
         str(event_data.get("TruckId") or event_data.get("truck_id") or "")
         .upper()
@@ -288,60 +477,64 @@ def should_trigger_llm(event_data: dict[str, Any]) -> tuple[bool, str, float]:
         .strip()
     )
     combined_text = f"{incident} {voice}"
-    det_cost = _estimate_deterministic_sla_cost(priority, delay)
 
-    # 0. Simulations manuelles depuis l'IHM ("Simuler Mon Camion")
+    tier = _get_priority_sla_tier(priority, profile)
+    tol_min = int(tier["tolerance"])
+    det_cost = _estimate_deterministic_sla_cost(priority, delay, profile)
+
+    # 0. Simulations manuelles depuis l'IHM ("Simuler Mon Camion / Taxi / Car")
     if is_sim and (delay >= 15 or incident not in {"ras", "nominal", ""}):
         return (
             True,
-            f"Simulation opérateur déclenchée sur {truck_id} (+{delay} min)",
+            f"[{domain_key}] Simulation opérateur déclenchée sur {truck_id} (+{delay} min)",
             det_cost,
         )
 
-    # 0b. Cooldown anti-spam : si ce camion a déjà été analysé récemment (< 15 min),
-    # on évite de relancer l'agent IA à chaque trame GPS de 30s
+    # 0b. Cooldown anti-spam : évite de relancer l'agent IA à chaque trame GPS de 30s
     now = time.time()
     last_ai = _TRUCK_LAST_AI_TS.get(truck_id, 0.0)
     if not is_sim and (now - last_ai) < TRUCK_AI_COOLDOWN_SECONDS:
         return (
             False,
-            f"Suivi continu post-analyse IA (cooldown actif sur {truck_id}, +{delay} min, 0 token).",
+            f"[{domain_key}] Suivi continu post-analyse IA (cooldown actif sur {truck_id}, +{delay} min, 0 token).",
             det_cost,
         )
 
-    # 1. Détection d'avaries critiques majeures
-    for kw in CRITICAL_KEYWORDS:
+    # 1. Détection d'avaries critiques majeures propres au métier actif
+    for kw in domain_keywords:
         if kw in combined_text:
-            # Sur fret P1 standard avec retard <= 30 min, le moteur déterministe suffit
-            if priority == 1 and delay <= 30 and kw not in {"incendie", "blessé", "fuite", "vol"}:
+            # Sur mission P1 standard avec retard modéré (<= min(30, franchise P1)), le moteur déterministe suffit
+            p1_grace = min(30, max(15, tol_min))
+            if priority == 1 and delay <= p1_grace and kw not in {"incendie", "blessé", "fuite", "vol"}:
                 return (
                     False,
-                    f"Incident mineur ('{kw}', +{delay} min) sur fret P1 absorbé automatiquement (0 token).",
+                    f"[{domain_key}] Incident mineur ('{kw}', +{delay} min) sur P1 absorbé automatiquement (0 token).",
                     det_cost,
                 )
-            return True, f"Avarie critique détectée ('{kw}')", det_cost
+            return True, f"[{domain_key}] Avarie critique détectée ('{kw}')", det_cost
 
-    # 2. Fret P3 (Sensible) : appel IA à partir de 20 min de retard
-    if priority >= 3 and delay >= 20:
+    # 2. Mission P3 (Sensible / VIP) : appel IA au-delà de la franchise P3 (min 20 min si franchise = 0)
+    p3_trigger_min = max(20, tol_min + 1)
+    if priority >= 3 and delay >= p3_trigger_min:
         return (
             True,
-            f"Fret P3 Sensible hors franchise (+{delay} min)",
+            f"[{domain_key}] Mission P3 Sensible hors franchise (+{delay} min, seuil {p3_trigger_min} min)",
             det_cost,
         )
 
-    # 3. Fret P2 (Prioritaire) : appel IA au-delà de la franchise de 30 min
-    if priority == 2 and delay > 30:
+    # 3. Mission P2 (Prioritaire) : appel IA au-delà de la franchise SLA dynamique
+    if priority == 2 and delay > tol_min:
         return (
             True,
-            f"Fret P2 Prioritaire hors franchise SLA (+{delay} min)",
+            f"[{domain_key}] Mission P2 Prioritaire hors franchise SLA (+{delay} min > {tol_min} min)",
             det_cost,
         )
 
-    # 4. Fret P1 (Standard) : appel IA uniquement au-delà de la franchise de 120 min
-    if delay > 120:
+    # 4. Mission P1 (Standard) : appel IA uniquement au-delà de la franchise SLA dynamique
+    if priority == 1 and delay > tol_min:
         return (
             True,
-            f"Retard majeur dépassant la franchise P1 (+{delay} min)",
+            f"[{domain_key}] Retard majeur dépassant la franchise P1 (+{delay} min > {tol_min} min)",
             det_cost,
         )
 
@@ -349,13 +542,13 @@ def should_trigger_llm(event_data: dict[str, Any]) -> tuple[bool, str, float]:
     if delay <= 15:
         return (
             False,
-            "Trafic nominal ou retard négligeable (<= 15 min). Validation automatique Rules Engine (0 token).",
+            f"[{domain_key}] Trafic nominal ou retard négligeable (<= 15 min). Validation automatique Rules Engine (0 token).",
             0.0,
         )
 
     return (
         False,
-        f"Retard (+{delay} min) dans la franchise contractuelle P{priority}. Résolution autonome sans coût SLA (0 token).",
+        f"[{domain_key}] Retard (+{delay} min) dans la franchise contractuelle P{priority} (<= {tol_min} min). Résolution autonome (0 token).",
         det_cost,
     )
 
@@ -369,14 +562,25 @@ def _should_escalate_to_human(
     is_sim: bool,
     llm_requested_hitl: bool,
     combined_text: str,
+    domain_profile: dict[str, Any] | None = None,
 ) -> bool:
     """
-    Garde-fou décisionnel HITL réaliste :
-    - Ne dérange l'exploitant humain que si l'enjeu financier dépasse le seuil HITL (> 300 €),
-      ou en cas d'alerte critique sur fret P3 Sensible (chaîne du froid / urgence),
+    Garde-fou décisionnel HITL adapté au métier actif :
+    - Escalade humaine si l'enjeu financier dépasse le seuil HITL (> 300 €),
+      ou en cas d'alerte critique P3 propre au métier actif,
       ou lors d'une simulation critique manuelle.
-    - Tous les dossiers P1/P2 à 0 € ou <= seuil HITL sont résolus automatiquement par l'IA.
+    - Tous les dossiers P1/P2 <= seuil HITL sont résolus automatiquement par l'IA.
     """
+    profile = domain_profile or get_active_domain_profile()
+    escalate_kws = profile.get("always_escalate_keywords") or (
+        "frigo",
+        "température",
+        "chaîne du froid",
+        "chaine du froid",
+        "accident",
+        "panne",
+    )
+
     if is_sim and (delay >= 45 or cost_eur > hitl_threshold or priority >= 3):
         return True
 
@@ -384,17 +588,11 @@ def _should_escalate_to_human(
         return True
 
     severe_p3_alert = priority >= 3 and (
-        delay >= 30
-        or any(
-            k in combined_text
-            for k in ("frigo", "température", "chaîne du froid", "chaine du froid", "accident", "panne")
-        )
+        delay >= 30 or any(k in combined_text for k in escalate_kws)
     )
     if severe_p3_alert:
         return True
 
-    # Si le LLM avait demandé HITL par prudence sur du P1/P2 à 0 € ou <= 300 €,
-    # l'agent garde la main en autonomie (AUTO_RESOLVED)
     if llm_requested_hitl and cost_eur <= hitl_threshold and priority < 3:
         return False
 
@@ -405,9 +603,12 @@ def _should_escalate_to_human(
 
 
 async def evaluate_and_arbitrate_async(
-    event_data: dict[str, Any], selected_model: str | None = None
+    event_data: dict[str, Any],
+    selected_model: str | None = None,
+    domain_profile: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Exécute le graphe LangGraph complet (avec Azure Maps, KQL, RSE et Tracing Foundry)."""
+    profile = domain_profile or get_active_domain_profile()
     truck_id = str(event_data.get("TruckId") or event_data.get("truck_id") or "INCONNU")
     delay_minutes = int(
         event_data.get("DelayMinutes") or event_data.get("delay_minutes") or 0
@@ -447,6 +648,10 @@ async def evaluate_and_arbitrate_async(
         or event_data.get("driver_voice_transcript"),
         "warehouse_text_note": event_data.get("WarehouseTextNote")
         or event_data.get("warehouse_text_note"),
+        "domain_key": profile["domain_key"],
+        "travel_mode": profile["travel_mode"],
+        "sla_matrix": profile["sla_matrix"],
+        "domain_system_prompt": profile.get("llm_system_prompt") or None,
         "rse_status": None,
         "dock_status": None,
         "projected_eta": None,
@@ -467,6 +672,7 @@ async def evaluate_and_arbitrate_async(
             _apply_foundry_agent_attributes(span, operation_name="invoke_agent")
             span.set_attribute("gen_ai.conversation.id", truck_id)
             span.set_attribute("gen_ai.request.model", target_model)
+            span.set_attribute("logistics.domain_key", profile["domain_key"])
             span.set_attribute("logistics.truck_id", truck_id)
             span.set_attribute("logistics.priority", priority)
             span.set_attribute("logistics.delay_minutes", delay_minutes)
@@ -553,9 +759,13 @@ async def on_event(partition_context, event):
         ai_active, hitl_threshold, active_llm_model = await asyncio.to_thread(
             get_runtime_governance
         )
+        domain_profile = await asyncio.to_thread(get_active_domain_profile)
+        active_domain_key = domain_profile["domain_key"]
 
-        # 1. Filtrage FinOps : Vérifier si l'événement justifie de consommer des tokens IA
-        trigger_ai, filter_reason, rule_cost = should_trigger_llm(data)
+        # 1. Filtrage FinOps : Vérifier selon DOMAIN_PROFILE si l'événement justifie des tokens IA
+        trigger_ai, filter_reason, rule_cost = should_trigger_llm(
+            data, domain_profile=domain_profile
+        )
 
         # 1b. Vérification du bouton Pause IA (les simulations manuelles passent toujours)
         if trigger_ai and not is_sim and not ai_active:
@@ -567,11 +777,13 @@ async def on_event(partition_context, event):
         if trigger_ai:
             _TRUCK_LAST_AI_TS[truck_id] = time.time()
             print(
-                f"\n🤖 [AGENT IA • {active_llm_model}] Anomalie détectée sur {truck_id} (P{priority}, +{delay} min) -> {filter_reason}"
+                f"\n🤖 [AGENT IA • {active_domain_key} • {active_llm_model}] Anomalie détectée sur {truck_id} (P{priority}, +{delay} min) -> {filter_reason}"
             )
             try:
                 ai_res = await evaluate_and_arbitrate_async(
-                    data, selected_model=active_llm_model
+                    data,
+                    selected_model=active_llm_model,
+                    domain_profile=domain_profile,
                 )
                 calibrated_hitl = _should_escalate_to_human(
                     priority=priority,
@@ -581,6 +793,7 @@ async def on_event(partition_context, event):
                     is_sim=is_sim,
                     llm_requested_hitl=bool(ai_res["requires_human"]),
                     combined_text=combined_lower,
+                    domain_profile=domain_profile,
                 )
                 ai_res["requires_human"] = calibrated_hitl
                 if not calibrated_hitl:
@@ -605,6 +818,7 @@ async def on_event(partition_context, event):
                     is_sim=is_sim,
                     llm_requested_hitl=False,
                     combined_text=combined_lower,
+                    domain_profile=domain_profile,
                 )
                 ai_res = {
                     "requires_human": fallback_hitl,
@@ -769,6 +983,7 @@ async def on_event(partition_context, event):
             or data.get("longitude")
             or existing_doc.get("longitude")
             or 1.888334,
+            "domain_key": active_domain_key,
             "priority": priority,
             "cargo": data.get("CargoType")
             or data.get("cargo_type")
@@ -846,6 +1061,7 @@ async def on_event(partition_context, event):
                         "requires_human": requires_human_val,
                         "cost_eur": cost_val,
                         "decision": decision_val,
+                        "domain_key": active_domain_key,
                         "priority": priority,
                         "delay_minutes": effective_delay,
                         "eta": eta_hhmm,

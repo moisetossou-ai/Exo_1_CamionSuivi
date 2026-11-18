@@ -660,6 +660,11 @@ class LogisticsState(TypedDict):
     cargo_type: str | None
     driver_voice_transcript: str | None
     warehouse_text_note: str | None
+    domain_key: NotRequired[str | None]
+    travel_mode: NotRequired[str | None]
+    sla_matrix: NotRequired[dict[str, Any] | None]
+    domain_system_prompt: NotRequired[str | None]
+    hitl_threshold_eur: NotRequired[float | None]
     rse_status: dict[str, Any] | None
     dock_status: dict[str, Any] | None
     projected_eta: NotRequired[str | None]
@@ -696,9 +701,16 @@ def monitor_node(state: LogisticsState) -> dict[str, Any]:
             span.set_attribute("logistics.has_voice_alert", bool(voice))
             span.set_attribute("logistics.has_critical_incident", has_critical_incident)
 
+        state_sla = state.get("sla_matrix")
+        prio_tol = 15
+        if isinstance(state_sla, dict):
+            tier = state_sla.get(str(priority))
+            if isinstance(tier, dict) and tier.get("tolerance") is not None:
+                prio_tol = max(15, int(float(tier["tolerance"])))
+
         if (
             priority < 3
-            and delay < 15
+            and delay <= prio_tol
             and not voice
             and not has_critical_incident
             and not is_sim
@@ -775,8 +787,14 @@ async def router_node(state: LogisticsState) -> dict[str, Any]:
         lng = float(state.get("longitude") or 2.3522)
         telemetry_delay = int(state.get("delay_minutes") or 0)
 
-        profile = await asyncio.to_thread(_read_domain_profile_cached_sync)
-        travel_mode = _resolve_travel_mode(profile)
+        explicit_mode = str(state.get("travel_mode") or "").lower().strip()
+        if explicit_mode in {"truck", "car", "bus"}:
+            travel_mode = explicit_mode
+        else:
+            profile = await asyncio.to_thread(_read_domain_profile_cached_sync)
+            if state.get("domain_key"):
+                profile = {**profile, "domain_key": state["domain_key"]}
+            travel_mode = _resolve_travel_mode(profile)
 
         try:
             route_info = await fetch_azure_maps_truck_route(
@@ -884,10 +902,30 @@ async def supervisor_node(state: LogisticsState) -> dict[str, Any]:
             active_clients = llm_clients
 
         profile = await asyncio.to_thread(_read_domain_profile_cached_sync)
-        domain_key = str(profile.get("domain_key") or "FRET").upper()
-        vehicle_label = str(profile.get("vehicle_singular") or "Véhicule")
-        hub_label = str(profile.get("hub_label") or "Destination")
-        system_directive = str(profile.get("llm_system_prompt") or "").strip()
+        domain_key = (
+            str(state.get("domain_key") or profile.get("domain_key") or "FRET")
+            .upper()
+            .strip()
+        )
+        domain_labels = {
+            "FRET": ("Camion", "Entrepôt / Quai"),
+            "TAXITOUR": ("Taxi / VTC", "Terminal / Gare"),
+            "CARVISITE": ("Autocar", "Escale / Monument"),
+        }
+        default_veh, default_hub = domain_labels.get(
+            domain_key,
+            (
+                str(profile.get("vehicle_singular") or "Véhicule"),
+                str(profile.get("hub_label") or "Destination"),
+            ),
+        )
+        vehicle_label = default_veh if state.get("domain_key") else str(profile.get("vehicle_singular") or default_veh)
+        hub_label = default_hub if state.get("domain_key") else str(profile.get("hub_label") or default_hub)
+        system_directive = str(
+            state.get("domain_system_prompt")
+            or profile.get("llm_system_prompt")
+            or ""
+        ).strip()
 
         # 1. FUSION FAN-IN DES RÉSULTATS RSE (NODE 2) + AZURE MAPS / HUBS (NODE 3)
         rse_info = state.get("rse_status") or {}
@@ -917,17 +955,17 @@ async def supervisor_node(state: LogisticsState) -> dict[str, Any]:
         dock_info["eta_hhmm"] = final_eta_hhmm
         dock_info["eta_breakdown"] = eta_breakdown
 
-        # 2. CALCUL DÉTERMINISTE DES RÈGLES SLA (ADAPTÉES AU DOMAINE ACTIF)
+        # 2. CALCUL DÉTERMINISTE DES RÈGLES SLA (TRANSMISES PAR LE WORKER OU DOMAIN_PROFILE)
         default_sla_by_domain = {
             "TAXITOUR": {
-                3: {"tol": 0, "min": 5.0, "fix": 80.0},
-                2: {"tol": 10, "min": 2.5, "fix": 30.0},
-                1: {"tol": 15, "min": 1.0, "fix": 15.0},
+                3: {"tol": 0, "min": 12.0, "fix": 250.0},
+                2: {"tol": 15, "min": 4.0, "fix": 80.0},
+                1: {"tol": 30, "min": 1.0, "fix": 25.0},
             },
             "CARVISITE": {
-                3: {"tol": 5, "min": 8.0, "fix": 120.0},
-                2: {"tol": 15, "min": 4.0, "fix": 60.0},
-                1: {"tol": 30, "min": 2.0, "fix": 30.0},
+                3: {"tol": 0, "min": 18.0, "fix": 400.0},
+                2: {"tol": 20, "min": 6.0, "fix": 120.0},
+                1: {"tol": 45, "min": 2.0, "fix": 40.0},
             },
             "FRET": {
                 3: {"tol": 0, "min": 15.0, "fix": 500.0},
@@ -935,13 +973,20 @@ async def supervisor_node(state: LogisticsState) -> dict[str, Any]:
                 1: {"tol": 120, "min": 1.5, "fix": 50.0},
             },
         }
-        sla_matrix = default_sla_by_domain.get(
-            domain_key, default_sla_by_domain["FRET"]
-        ).copy()
+        sla_matrix = {
+            k: dict(v)
+            for k, v in default_sla_by_domain.get(
+                domain_key, default_sla_by_domain["FRET"]
+            ).items()
+        }
 
-        custom_sla = profile.get("sla_matrix")
-        if isinstance(custom_sla, dict):
-            for p_str, vals in custom_sla.items():
+        effective_custom_sla = (
+            state.get("sla_matrix")
+            if isinstance(state.get("sla_matrix"), dict) and state.get("sla_matrix")
+            else profile.get("sla_matrix")
+        )
+        if isinstance(effective_custom_sla, dict):
+            for p_str, vals in effective_custom_sla.items():
                 if str(p_str).isdigit() and isinstance(vals, dict):
                     p_int = int(p_str)
                     sla_matrix[p_int] = {
@@ -950,7 +995,12 @@ async def supervisor_node(state: LogisticsState) -> dict[str, Any]:
                         "fix": float(vals.get("fixed", sla_matrix.get(p_int, {}).get("fix", 150.0))),
                     }
 
-        hitl_threshold = float(profile.get("hitl_threshold_eur") or 300.0)
+        default_hitl_threshold = float(os.getenv("HITL_THRESHOLD_EUR", "300.0"))
+        hitl_threshold = float(
+            state.get("hitl_threshold_eur")
+            or profile.get("hitl_threshold_eur")
+            or default_hitl_threshold
+        )
         refusal_threshold = 60 if domain_key == "TAXITOUR" else 120
         extra_fee = 60.0 if domain_key == "TAXITOUR" else (120.0 if domain_key == "CARVISITE" else 250.0)
 
