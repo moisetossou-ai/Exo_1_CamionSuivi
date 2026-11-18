@@ -50,6 +50,61 @@
       border-left: 4px solid #0891b2 !important;
       background-color: #f0f9ff !important;
     }
+    @keyframes fleet-patrol-drive {
+      0% {
+        left: 6px;
+        transform: scaleX(1);
+      }
+      46% {
+        left: calc(100% - 34px);
+        transform: scaleX(1);
+      }
+      50% {
+        left: calc(100% - 34px);
+        transform: scaleX(-1);
+      }
+      96% {
+        left: 6px;
+        transform: scaleX(-1);
+      }
+      100% {
+        left: 6px;
+        transform: scaleX(1);
+      }
+    }
+    @keyframes fleet-suspension-bob {
+      0%, 100% {
+        transform: translateY(0px);
+      }
+      50% {
+        transform: translateY(-1.5px);
+      }
+    }
+    .ambient-vehicle-runner {
+      position: absolute;
+      bottom: 5px;
+      left: 6px;
+      animation: fleet-patrol-drive 16s ease-in-out infinite;
+      will-change: left, transform;
+    }
+    .ambient-vehicle-runner.is-paused {
+      animation-play-state: paused;
+    }
+    .ambient-vehicle-body {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      animation: fleet-suspension-bob 0.7s ease-in-out infinite;
+    }
+    .ambient-vehicle-runner.is-paused .ambient-vehicle-body {
+      animation-play-state: paused;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .ambient-vehicle-runner,
+      .ambient-vehicle-body {
+        animation: none !important;
+      }
+    }
   </style>
 </head>
 <body class="text-slate-800 min-h-screen flex selection:bg-cyan-100 selection:text-cyan-900 overflow-x-hidden">
@@ -150,11 +205,32 @@
     <!-- VUE 1 : TOUR DE CONTRÔLE PRINCIPALE -->
     <main id="view-dashboard" class="p-6 flex-1 w-full space-y-4">
       <section class="p-3.5 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col md:flex-row items-center justify-between gap-3">
-        <div class="flex items-center gap-2.5 w-full md:w-auto">
+        <div class="flex items-center gap-2.5 w-full md:w-auto shrink-0">
           <div class="w-8 h-8 rounded-lg bg-cyan-50 border border-cyan-200 flex items-center justify-center text-cyan-700 shrink-0"><i class="fa-solid fa-filter"></i></div>
           <div><h2 class="text-xs font-bold text-slate-900 uppercase">Filtres Flotte &amp; Carte</h2><p class="text-[11px] text-slate-500">Filtrage dynamique GPS et affichage</p></div>
         </div>
-        <div class="flex flex-wrap items-center gap-3 w-full md:w-auto text-xs">
+
+        <!-- Micro-scène routière discrète synchronisée avec le métier actif (FRET / TAXITOUR / CARVISITE) -->
+        <div id="dash-ambient-road-track" class="hidden xl:flex flex-1 max-w-md mx-3 h-9 rounded-xl bg-gradient-to-b from-slate-50/70 to-slate-100/90 border border-slate-200/70 relative overflow-hidden items-center pointer-events-none select-none" aria-hidden="true">
+          <!-- Repères décoratifs discrets -->
+          <div class="w-full flex items-center justify-between px-3 text-[9px] font-mono text-slate-400/80 -mt-3">
+            <span class="flex items-center gap-1"><i class="fa-solid fa-location-dot text-cyan-500/60"></i><span id="ambient-road-origin">Dépôt A</span></span>
+            <span id="ambient-road-label" class="uppercase tracking-wider text-[8px] text-slate-400">Corridor Fret</span>
+            <span class="flex items-center gap-1"><span id="ambient-road-dest">Hub B</span><i class="fa-solid fa-flag-checkered text-emerald-500/60"></i></span>
+          </div>
+          <!-- Chaussée et ligne médiane pointillée -->
+          <div class="absolute bottom-0 inset-x-0 h-2 bg-slate-200/70 border-t border-slate-300/60">
+            <div class="w-full border-t border-dashed border-white/90 mt-[3px]"></div>
+          </div>
+          <!-- Petit véhicule animé en aller-retour -->
+          <div id="ambient-vehicle-runner" class="ambient-vehicle-runner">
+            <span id="ambient-vehicle-body" class="ambient-vehicle-body px-1.5 py-0.5 rounded-md bg-white/95 border border-cyan-200/90 shadow-2xs text-cyan-600 text-xs">
+              <i id="ambient-vehicle-icon" class="fa-solid fa-truck"></i>
+            </span>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3 w-full md:w-auto text-xs shrink-0">
           <div class="flex items-center gap-1.5"><label for="dash-limit-filter" class="text-slate-600 font-medium whitespace-nowrap"><i class="fa-solid fa-list-ol text-cyan-600"></i> Affichage :</label>
             <select id="dash-limit-filter" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-800 font-medium outline-none">
               <option value="ALL">Full (Tous)</option>

@@ -847,6 +847,42 @@ function syncSimulatorToDomain(explicitDomainKey = null) {
   if (noteInput) noteInput.value = cfg.defaultNote;
   if (voiceTxt) voiceTxt.value = "";
 
+  // Mise à jour du petit véhicule animé dans le bandeau Filtres Flotte & Carte
+  const ambientConfigs = {
+    FRET: {
+      icon: "fa-truck",
+      badgeClass: "ambient-vehicle-body px-1.5 py-0.5 rounded-md bg-white/95 border border-cyan-200/90 shadow-2xs text-cyan-600 text-xs",
+      origin: "Dépôt A",
+      label: "Corridor Fret",
+      dest: "Hub B",
+    },
+    TAXITOUR: {
+      icon: "fa-taxi",
+      badgeClass: "ambient-vehicle-body px-1.5 py-0.5 rounded-md bg-white/95 border border-amber-300/90 shadow-2xs text-amber-600 text-xs",
+      origin: "Paris",
+      label: "Liaison VIP",
+      dest: "CDG / Orly",
+    },
+    CARVISITE: {
+      icon: "fa-bus",
+      badgeClass: "ambient-vehicle-body px-1.5 py-0.5 rounded-md bg-white/95 border border-indigo-200/90 shadow-2xs text-indigo-600 text-xs",
+      origin: "Opéra",
+      label: "Circuit Ville",
+      dest: "Eiffel",
+    },
+  };
+  const amb = ambientConfigs[domainKey] || ambientConfigs.FRET;
+  const ambIcon = document.getElementById('ambient-vehicle-icon');
+  if (ambIcon) ambIcon.className = `fa-solid ${amb.icon}`;
+  const ambBody = document.getElementById('ambient-vehicle-body');
+  if (ambBody) ambBody.className = amb.badgeClass;
+  const ambOrig = document.getElementById('ambient-road-origin');
+  if (ambOrig) ambOrig.innerText = amb.origin;
+  const ambLbl = document.getElementById('ambient-road-label');
+  if (ambLbl) ambLbl.innerText = amb.label;
+  const ambDest = document.getElementById('ambient-road-dest');
+  if (ambDest) ambDest.innerText = amb.dest;
+
   // Mise à jour dynamique des règles de déclenchement IA (Simulateur + Règles & Paramètres)
   if (cfg.aiRules) {
     const aiTitle = document.getElementById('sim-ai-rules-title');
@@ -1124,6 +1160,11 @@ function setupEventListeners() {
     const st = document.getElementById('ws-status');
     if (lbl) lbl.innerText = state.isPaused ? "Reprendre (IA OFF)" : "Pause";
     
+    const ambientRunner = document.getElementById('ambient-vehicle-runner');
+    if (ambientRunner) {
+      ambientRunner.classList.toggle('is-paused', state.isPaused);
+    }
+
     if (state.isPaused) {
       if (st) {
         st.innerText = "En Pause (0 Token)";
