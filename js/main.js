@@ -1145,8 +1145,11 @@ document.addEventListener('renderAdminUsers', renderAdminUsers);
 document.addEventListener('domainProfileUpdated', (e) => {
   const key = e?.detail?.domain_key || (state.domainProfile && state.domainProfile.domain_key);
   syncSimulatorToDomain(key);
+  purgeOutOfDomainVehiclesFromMaps();
   renderFleet();
   renderFleetManagerTable();
+  renderArbitrageQueue();
+  syncGlobalKpiCounters();
 });
 document.addEventListener('domainDataPurged', (e) => {
   const domKey = String(
@@ -1339,8 +1342,11 @@ window.addEventListener('DOMContentLoaded', async () => {
       if (prof && prof.domain_key) {
         state.domainProfile = prof;
         syncSimulatorToDomain(prof.domain_key);
+        purgeOutOfDomainVehiclesFromMaps();
         renderFleet();
         renderFleetManagerTable();
+        renderArbitrageQueue();
+        syncGlobalKpiCounters();
       }
     })
     .catch(() => {});
@@ -3095,7 +3101,10 @@ function rebuildFleetFromHistory() {
   if (logsContainer) logsContainer.innerHTML = '';
   const nowMs = Date.now();
 
+  state.pendingArbitrations = (state.pendingArbitrations || []).filter(item => isVehicleMatchingActiveDomain(item && item.truck_id));
+
   state.pendingArbitrations.slice().reverse().forEach((item, index) => {
+    if (!isVehicleMatchingActiveDomain(item.truck_id)) return;
     if (!item.timestamp && !item.created_at && !item.iso_time) item.timestamp = new Date(nowMs - (state.pendingArbitrations.length - index) * 60000).toISOString();
     const baseCenter = state.CORRIDOR_CENTERS[item.axis] || [46.60, 2.20];
     item.latitude = Number(item.latitude || item.lat) || (baseCenter[0] );
@@ -3115,11 +3124,11 @@ function rebuildFleetFromHistory() {
   });
 
   state.resolvedHistory.slice().reverse().forEach(item => {
-    const baseCenter = state.CORRIDOR_CENTERS[item.axis] || [46.60, 2.20];
-    const lat = Number(item.latitude || item.lat) || (baseCenter[0] );
-    const lng = Number(item.longitude || item.lng) || (baseCenter[1] );
-
-    if (!state.FLEET_MAP[item.truck_id]) {
+    const matchesDomain = isVehicleMatchingActiveDomain(item.truck_id);
+    if (matchesDomain && !state.FLEET_MAP[item.truck_id]) {
+      const baseCenter = state.CORRIDOR_CENTERS[item.axis] || [46.60, 2.20];
+      const lat = Number(item.latitude || item.lat) || (baseCenter[0] );
+      const lng = Number(item.longitude || item.lng) || (baseCenter[1] );
       state.FLEET_MAP[item.truck_id] = {
         id: item.truck_id, license_plate: item.license_plate || "XX-HIST-XX", driver_token: item.driver_token || "DRV-HIST",
         axis: item.axis || "Axe historique", priority: Number(item.priority) || 1, cargo: item.cargo_type || "Fret Historique",
@@ -3154,7 +3163,9 @@ function rebuildFleetFromHistory() {
   populateCargoFilterDropdown(); populateFullscreenSelect(); populateFilterDropdowns();
   populateHitlTruckDropdown(); populateUsageTruckDropdown(); populateFleetAxisDropdown();
   
+  purgeOutOfDomainVehiclesFromMaps();
   Object.values(state.FLEET_MAP).forEach(t => {
+    if (!isVehicleMatchingActiveDomain(t.id)) return;
     updateTruckMarker(t); updateFullscreenTruckMarker(t);
     if (t.status === "critical") updateHitlTruckMarker(t);
   });
@@ -3241,13 +3252,67 @@ function setRightColumnView(mode) {
 function renderFleet() { applyDashboardFilters(); }
 
 function isVehicleMatchingActiveDomain(vehicleId) {
-  const key = String((state.domainProfile && state.domainProfile.domain_key) || "").toUpperCase();
-  const idUp = String(vehicleId || "").toUpperCase();
+  const badgeFallback = document.getElementById('sidebar-active-domain-badge')?.innerText || "";
+  const key = String((state.domainProfile && state.domainProfile.domain_key) || badgeFallback || "").toUpperCase().trim();
+  const idUp = String(vehicleId || "").toUpperCase().trim();
   if (!key || !idUp) return true;
   if (key === "CARVISITE") return !idUp.startsWith("TRUCK-") && !idUp.startsWith("TAXI-");
   if (key === "TAXITOUR") return !idUp.startsWith("TRUCK-") && !idUp.startsWith("BUS-");
   if (key === "FRET") return !idUp.startsWith("BUS-") && !idUp.startsWith("TAXI-");
   return true;
+}
+
+function purgeOutOfDomainVehiclesFromMaps() {
+  // 1. Purger state.FLEET_MAP et les dictionnaires de marqueurs
+  Object.keys(state.FLEET_MAP || {}).forEach(id => {
+    if (!isVehicleMatchingActiveDomain(id)) {
+      if (state.markers && state.markers[id]) {
+        try { state.markers[id].remove(); } catch (e) {}
+        if (state.maps.main) { try { state.maps.main.removeLayer(state.markers[id]); } catch (e) {} }
+        delete state.markers[id];
+      }
+      if (state.fsMarkers && state.fsMarkers[id]) {
+        try { state.fsMarkers[id].remove(); } catch (e) {}
+        if (state.maps.fullscreen) { try { state.maps.fullscreen.removeLayer(state.fsMarkers[id]); } catch (e) {} }
+        delete state.fsMarkers[id];
+      }
+      removeHitlTruckMarker(id);
+      delete state.FLEET_MAP[id];
+    }
+  });
+
+  // 2. Filtrer state.pendingArbitrations pour ne garder que les dossiers du métier actif
+  if (Array.isArray(state.pendingArbitrations)) {
+    state.pendingArbitrations = state.pendingArbitrations.filter(item => {
+      const keep = isVehicleMatchingActiveDomain(item && item.truck_id);
+      if (!keep && item && item.truck_id) {
+        removeHitlTruckMarker(item.truck_id);
+      }
+      return keep;
+    });
+  }
+
+  // 3. Balayage direct des couches Leaflet (main, fullscreen, hitl) pour retirer tout marqueur résiduel hors métier
+  const sweepMap = (mapInst, destMarkerRef) => {
+    if (!mapInst || typeof L === 'undefined') return;
+    mapInst.eachLayer(layer => {
+      if (layer instanceof L.Marker && layer !== destMarkerRef) {
+        const tooltipTxt = String(layer.getTooltip?.()?.getContent?.() || '');
+        const popupTxt = String(layer.getPopup?.()?.getContent?.() || '');
+        const titleTxt = String(layer.options?.title || '');
+        const combined = `${tooltipTxt} ${popupTxt} ${titleTxt}`;
+        const idMatch = combined.match(/((?:TRUCK|TAXI|BUS)-[A-Z0-9_-]+)/i);
+        if (idMatch && !isVehicleMatchingActiveDomain(idMatch[1])) {
+          try { layer.remove(); } catch (e) {}
+          try { mapInst.removeLayer(layer); } catch (e) {}
+        }
+      }
+    });
+  };
+
+  sweepMap(state.maps.main, dashDestMarker);
+  sweepMap(state.maps.fullscreen, null);
+  sweepMap(state.maps.hitl, hitlDestMarker);
 }
 
 function applyDashboardFilters() {
@@ -3263,14 +3328,24 @@ function applyDashboardFilters() {
   else allTrucks.forEach(t => allowedIds.add(t.id));
 
   const visible = [];
+  purgeOutOfDomainVehiclesFromMaps();
   Object.values(state.FLEET_MAP).forEach(t => {
-    if (t.status === "maintenance") { if (state.markers[t.id]) state.markers[t.id].remove(); return; }
+    if (t.status === "maintenance" || !isVehicleMatchingActiveDomain(t.id)) {
+      if (state.markers[t.id]) {
+        try { state.markers[t.id].remove(); } catch (e) {}
+        if (state.maps.main) { try { state.maps.main.removeLayer(state.markers[t.id]); } catch (e) {} }
+      }
+      return;
+    }
     const ok = allowedIds.has(t.id) && (cargo === "ALL" || t.cargo === cargo) && (!search || t.id.toLowerCase().includes(search) || (t.driver_token && t.driver_token.toLowerCase().includes(search)) || (t.license_plate && t.license_plate.toLowerCase().includes(search)));
 
-    if (!state.markers[t.id] && state.maps.main) updateTruckMarker(t);
+    if (ok && !state.markers[t.id] && state.maps.main) updateTruckMarker(t);
     if (state.markers[t.id] && state.maps.main) {
       if (ok && !state.maps.main.hasLayer(state.markers[t.id])) state.markers[t.id].addTo(state.maps.main);
-      if (!ok && state.maps.main.hasLayer(state.markers[t.id])) state.markers[t.id].removeLayer(state.markers[t.id]);
+      if (!ok) {
+        try { state.markers[t.id].remove(); } catch (e) {}
+        try { state.maps.main.removeLayer(state.markers[t.id]); } catch (e) {}
+      }
     }
     if (ok) visible.push(t);
   });
