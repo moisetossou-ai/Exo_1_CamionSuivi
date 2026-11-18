@@ -1444,15 +1444,18 @@
           <!-- EXPLICATION MÉTIER & EXEMPLE CHIFFRÉ DYNAMIQUE (FRET / TAXITOUR / CARVISITE) -->
           <div id="domain-sla-explanation-card" class="p-6 rounded-2xl bg-white border border-indigo-200 shadow-sm space-y-4"></div>
 
-          <!-- RÉFÉRENTIEL DES DÉPÔTS (DESTINATIONS) -->
+          <!-- RÉFÉRENTIEL DES DÉPÔTS / HUBS / ESCALES (DESTINATIONS) -->
           <div class="p-0 rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
-            <div class="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
+            <div class="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between gap-3">
               <div class="flex items-center gap-3">
-                <div class="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center text-emerald-700"><i class="fa-solid fa-warehouse"></i></div>
-                <h3 class="font-bold text-slate-800">Référentiel des Dépôts & Contrats SLA</h3>
+                <div class="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center text-emerald-700"><i id="depot-ref-icon" class="fa-solid fa-warehouse"></i></div>
+                <div>
+                  <h3 id="depot-ref-title" class="font-bold text-slate-800">Référentiel des Dépôts &amp; Contrats SLA</h3>
+                  <p id="depot-ref-subtitle" class="text-[11px] text-slate-500">Sites de destination, priorités SLA par défaut et pénalités de retard associées.</p>
+                </div>
               </div>
-              <button type="button" id="btn-add-depot" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer">
-                <i class="fa-solid fa-plus pointer-events-none"></i> Ajouter un Dépôt
+              <button type="button" id="btn-add-depot" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer shrink-0">
+                <i class="fa-solid fa-plus pointer-events-none"></i> <span id="btn-add-depot-label">Ajouter un Dépôt</span>
               </button>
             </div>
             
@@ -1460,70 +1463,30 @@
               <table class="w-full text-left text-sm whitespace-nowrap">
                 <thead class="bg-slate-50 text-[11px] uppercase font-bold text-slate-500 border-b border-slate-200">
                   <tr>
-                    <th class="px-6 py-4">ID Dépôt</th>
-                    <th class="px-6 py-4">Nom du Site</th>
-                    <th class="px-6 py-4">Priorité Défaut</th>
-                    <th class="px-6 py-4">Tolérance</th>
-                    <th class="px-6 py-4">Pénalité/min</th>
-                    <th class="px-6 py-4 text-center">Action</th>
+                    <th id="depot-th-id" class="px-4 py-4">ID Dépôt</th>
+                    <th id="depot-th-name" class="px-4 py-4">Nom du Site</th>
+                    <th class="px-4 py-4">Coords GPS (Lat, Lng)</th>
+                    <th class="px-4 py-4">Priorité Défaut</th>
+                    <th class="px-4 py-4">Tolérance</th>
+                    <th class="px-4 py-4">Pénalité/min</th>
+                    <th class="px-4 py-4 text-center">Action</th>
                   </tr>
                 </thead>
                 <tbody id="depot-table-body" class="divide-y divide-slate-100 font-medium text-slate-700 text-xs">
                   <tr class="hover:bg-slate-50 transition-colors">
-                    <td class="px-6 py-3"><input type="text" value="JIT_FACTORY" class="w-32 border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-700 bg-slate-50 outline-none focus:border-emerald-500"></td>
-                    <td class="px-6 py-3"><input type="text" value="Usine d'Assemblage (JIT)" class="w-48 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none focus:border-emerald-500"></td>
-                    <td class="px-6 py-3">
-                      <select class="border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold text-indigo-700 bg-indigo-50 outline-none focus:border-emerald-500">
+                    <td class="px-4 py-3"><input type="text" data-depot-field="id" value="JIT_FACTORY" class="w-32 border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-700 bg-slate-50 outline-none focus:border-emerald-500 uppercase"></td>
+                    <td class="px-4 py-3"><input type="text" data-depot-field="name" value="Usine d'Assemblage (JIT)" class="w-52 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none focus:border-emerald-500"></td>
+                    <td class="px-4 py-3"><input type="text" data-depot-field="coords" value="50.6292, 3.0573" placeholder="48.8566, 2.3522" class="w-36 border border-cyan-200 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-cyan-900 bg-cyan-50/40 outline-none focus:border-cyan-500"></td>
+                    <td class="px-4 py-3">
+                      <select data-depot-field="priority" class="depot-prio-select border border-indigo-200 rounded-lg px-2.5 py-1.5 font-bold text-indigo-700 bg-indigo-50 outline-none focus:border-emerald-500 cursor-pointer">
                         <option value="3" selected>P3 - Sensible</option>
                         <option value="2">P2 - Prioritaire</option>
                         <option value="1">P1 - Standard</option>
                       </select>
                     </td>
-                    <td class="px-6 py-3"><div class="relative w-24"><input type="number" value="0" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">min</span></div></td>
-                    <td class="px-6 py-3"><div class="relative w-28"><input type="number" step="0.5" value="50.00" class="w-full border border-rose-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-rose-700 font-bold bg-rose-50 shadow-sm"><span class="absolute right-2.5 top-2 text-rose-400 font-bold text-[10px]">€</span></div></td>
-                    <td class="px-6 py-3 text-center"><button type="button" data-action="delete-depot" class="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"><i class="fa-solid fa-trash pointer-events-none"></i></button></td>
-                  </tr>
-                  <tr class="hover:bg-slate-50 transition-colors">
-                    <td class="px-6 py-3"><input type="text" value="PORT_EXPORT" class="w-32 border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-700 bg-slate-50 outline-none focus:border-emerald-500"></td>
-                    <td class="px-6 py-3"><input type="text" value="Terminal Portuaire Export" class="w-48 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none focus:border-emerald-500"></td>
-                    <td class="px-6 py-3">
-                      <select class="border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold text-indigo-700 bg-indigo-50 outline-none focus:border-emerald-500">
-                        <option value="3" selected>P3 - Sensible</option>
-                        <option value="2">P2 - Prioritaire</option>
-                        <option value="1">P1 - Standard</option>
-                      </select>
-                    </td>
-                    <td class="px-6 py-3"><div class="relative w-24"><input type="number" value="15" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">min</span></div></td>
-                    <td class="px-6 py-3"><div class="relative w-28"><input type="number" step="0.5" value="25.00" class="w-full border border-rose-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-rose-700 font-bold bg-rose-50 shadow-sm"><span class="absolute right-2.5 top-2 text-rose-400 font-bold text-[10px]">€</span></div></td>
-                    <td class="px-6 py-3 text-center"><button type="button" data-action="delete-depot" class="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"><i class="fa-solid fa-trash pointer-events-none"></i></button></td>
-                  </tr>
-                  <tr class="hover:bg-slate-50 transition-colors">
-                    <td class="px-6 py-3"><input type="text" value="ECOMMERCE_HUB" class="w-32 border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-700 bg-slate-50 outline-none focus:border-emerald-500"></td>
-                    <td class="px-6 py-3"><input type="text" value="Hub Logistique E-commerce" class="w-48 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none focus:border-emerald-500"></td>
-                    <td class="px-6 py-3">
-                      <select class="border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold text-amber-700 bg-amber-50 outline-none focus:border-emerald-500">
-                        <option value="3">P3 - Sensible</option>
-                        <option value="2" selected>P2 - Prioritaire</option>
-                        <option value="1">P1 - Standard</option>
-                      </select>
-                    </td>
-                    <td class="px-6 py-3"><div class="relative w-24"><input type="number" value="30" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">min</span></div></td>
-                    <td class="px-6 py-3"><div class="relative w-28"><input type="number" step="0.5" value="5.00" class="w-full border border-amber-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-amber-700 font-bold bg-amber-50 shadow-sm"><span class="absolute right-2.5 top-2 text-amber-500 font-bold text-[10px]">€</span></div></td>
-                    <td class="px-6 py-3 text-center"><button type="button" data-action="delete-depot" class="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"><i class="fa-solid fa-trash pointer-events-none"></i></button></td>
-                  </tr>
-                  <tr class="hover:bg-slate-50 transition-colors">
-                    <td class="px-6 py-3"><input type="text" value="STANDARD_WH" class="w-32 border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-700 bg-slate-50 outline-none focus:border-emerald-500"></td>
-                    <td class="px-6 py-3"><input type="text" value="Entrepôt Régional (B2B)" class="w-48 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none focus:border-emerald-500"></td>
-                    <td class="px-6 py-3">
-                      <select class="border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold text-slate-700 bg-slate-100 outline-none focus:border-emerald-500">
-                        <option value="3">P3 - Sensible</option>
-                        <option value="2">P2 - Prioritaire</option>
-                        <option value="1" selected>P1 - Standard</option>
-                      </select>
-                    </td>
-                    <td class="px-6 py-3"><div class="relative w-24"><input type="number" value="120" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">min</span></div></td>
-                    <td class="px-6 py-3"><div class="relative w-28"><input type="number" step="0.5" value="1.50" class="w-full border border-rose-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-700 font-bold bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">€</span></div></td>
-                    <td class="px-6 py-3 text-center"><button type="button" data-action="delete-depot" class="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"><i class="fa-solid fa-trash pointer-events-none"></i></button></td>
+                    <td class="px-4 py-3"><div class="relative w-24"><input type="number" data-depot-field="tolerance" value="0" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">min</span></div></td>
+                    <td class="px-4 py-3"><div class="relative w-28"><input type="number" step="0.5" data-depot-field="per_min" value="50.00" class="w-full border border-rose-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-rose-700 font-bold bg-rose-50 shadow-sm"><span class="absolute right-2.5 top-2 text-rose-400 font-bold text-[10px]">€</span></div></td>
+                    <td class="px-4 py-3 text-center"><button type="button" data-action="delete-depot" class="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"><i class="fa-solid fa-trash pointer-events-none"></i></button></td>
                   </tr>
                 </tbody>
               </table>

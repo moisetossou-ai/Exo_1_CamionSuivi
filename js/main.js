@@ -283,6 +283,19 @@ function resolveDestinationCoordsForItem(item, truckObj = {}) {
     || (truckObj && truckObj.warehouse_id)
     || ""
   ).toUpperCase().trim();
+
+  // 1. Priorité aux dépôts/hubs/escales configurés dans le profil actif (Cosmos DB)
+  const customDepots = (state.domainProfile && Array.isArray(state.domainProfile.depots))
+    ? state.domainProfile.depots
+    : [];
+  if (whRaw && customDepots.length > 0) {
+    const foundDepot = customDepots.find(d => String(d.id || '').toUpperCase().trim() === whRaw);
+    if (foundDepot && Number.isFinite(Number(foundDepot.lat)) && Number.isFinite(Number(foundDepot.lng))) {
+      return [Number(foundDepot.lat), Number(foundDepot.lng)];
+    }
+  }
+
+  // 2. Dictionnaire statique prédéfini
   if (whRaw && WAREHOUSE_DEST_COORDS[whRaw]) {
     return WAREHOUSE_DEST_COORDS[whRaw];
   }
@@ -1135,6 +1148,438 @@ function syncSimulatorToDomain(explicitDomainKey = null) {
       prioAllOpt.text = `Tous les ${pluralLbl} (P1, P2, P3)`;
     }
   }
+
+  syncDepotsTableToDomain(domainKey);
+}
+
+// ==========================================
+// SYNCHRONISATION DU RÉFÉRENTIEL DES DÉPÔTS / HUBS / ESCALES PAR MÉTIER
+// ==========================================
+const FRENCH_CITIES_COORDS = [
+  { keys: ['paris', 'louvre', 'eiffel', 'trocadero', 'opera', 'montmartre', 'gare de lyon', 'la defense', 'chatou', 'carrieres'], lat: 48.8566, lng: 2.3522 },
+  { keys: ['cdg', 'roissy', 'charles de gaulle'], lat: 49.0097, lng: 2.5479 },
+  { keys: ['orly'], lat: 48.7262, lng: 2.3652 },
+  { keys: ['versailles', 'velizy', 'saclay'], lat: 48.8049, lng: 2.1204 },
+  { keys: ['nanterre', 'defense', 'rueil'], lat: 48.8918, lng: 2.2384 },
+  { keys: ['lyon', 'part-dieu', 'bellecour', 'confluences', 'saint-exupery'], lat: 45.7640, lng: 4.8357 },
+  { keys: ['marseille', 'mucem', 'vieux-port', 'marignane', 'saint-charles'], lat: 43.2965, lng: 5.3698 },
+  { keys: ['bordeaux', 'merignac', 'quinconces', 'cite du vin'], lat: 44.8378, lng: -0.5792 },
+  { keys: ['lille', 'lesquin', 'flandres'], lat: 50.6292, lng: 3.0573 },
+  { keys: ['nice', 'promenade des anglais', 'cimiez', 'nce'], lat: 43.7102, lng: 7.2620 },
+  { keys: ['toulouse', 'blagnac', 'capitole', 'matabiau'], lat: 43.6047, lng: 1.4442 },
+  { keys: ['nantes', 'atlantique'], lat: 47.2184, lng: -1.5536 },
+  { keys: ['strasbourg', 'entzheim'], lat: 48.5734, lng: 7.7521 },
+  { keys: ['montpellier'], lat: 43.6108, lng: 3.8767 },
+  { keys: ['rennes'], lat: 48.1173, lng: -1.6778 },
+  { keys: ['reims'], lat: 49.2583, lng: 4.0317 },
+  { keys: ['le havre', 'havre', 'port_export'], lat: 49.4944, lng: 0.1079 },
+  { keys: ['rouen'], lat: 49.4432, lng: 1.0999 },
+  { keys: ['toulon'], lat: 43.1242, lng: 5.9280 },
+  { keys: ['grenoble'], lat: 45.1885, lng: 5.7245 },
+  { keys: ['dijon'], lat: 47.3220, lng: 5.0415 },
+  { keys: ['angers'], lat: 47.4784, lng: -0.5632 },
+  { keys: ['nimes'], lat: 43.8367, lng: 4.3601 },
+  { keys: ['clermont'], lat: 45.7772, lng: 3.0870 },
+  { keys: ['tours'], lat: 47.3941, lng: 0.6848 },
+  { keys: ['amiens'], lat: 49.8941, lng: 2.2958 },
+  { keys: ['limoges'], lat: 45.8336, lng: 1.2611 },
+  { keys: ['metz'], lat: 49.1193, lng: 6.1757 },
+  { keys: ['nancy'], lat: 48.6921, lng: 6.1844 },
+  { keys: ['perpignan'], lat: 42.6887, lng: 2.8948 },
+  { keys: ['besancon'], lat: 47.2378, lng: 6.0241 },
+  { keys: ['orleans'], lat: 47.9029, lng: 1.9093 },
+  { keys: ['mulhouse'], lat: 47.7508, lng: 7.3359 },
+  { keys: ['caen'], lat: 49.1829, lng: -0.3707 },
+  { keys: ['brest'], lat: 48.3904, lng: -4.4861 },
+  { keys: ['cannes', 'antibes'], lat: 43.5528, lng: 7.0174 },
+  { keys: ['monaco'], lat: 43.7384, lng: 7.4246 },
+  { keys: ['avignon'], lat: 43.9493, lng: 4.8055 },
+  { keys: ['valence'], lat: 44.9334, lng: 4.8924 },
+  { keys: ['chambery'], lat: 45.5646, lng: 5.9178 },
+  { keys: ['annecy'], lat: 45.8992, lng: 6.1294 },
+  { keys: ['pau'], lat: 43.2951, lng: -0.3708 },
+  { keys: ['bayonne', 'biarritz'], lat: 43.4929, lng: -1.4748 },
+  { keys: ['la rochelle', 'rochelle'], lat: 46.1603, lng: -1.1511 },
+  { keys: ['poitiers'], lat: 46.5802, lng: 0.3404 },
+  { keys: ['le mans', 'mans'], lat: 48.0061, lng: 0.1996 },
+  { keys: ['dunkerque'], lat: 51.0343, lng: 2.3768 },
+  { keys: ['calais'], lat: 50.9513, lng: 1.8587 }
+];
+
+function detectFrenchCityCoords(textInput) {
+  const norm = String(textInput || '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase();
+  if (!norm) return null;
+  for (const entry of FRENCH_CITIES_COORDS) {
+    if (entry.keys.some(k => norm.includes(k))) {
+      return { lat: entry.lat, lng: entry.lng };
+    }
+  }
+  return null;
+}
+
+function _parseLatLngString(rawStr) {
+  const parts = String(rawStr || '').split(/[;,]/).map(s => parseFloat(s.trim()));
+  if (parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+    if (Math.abs(parts[0]) <= 90 && Math.abs(parts[1]) <= 180) {
+      return { lat: Number(parts[0].toFixed(4)), lng: Number(parts[1].toFixed(4)) };
+    }
+  }
+  return null;
+}
+
+const DOMAIN_DEPOTS_CATALOG = {
+  FRET: {
+    icon: 'fa-warehouse',
+    title: 'Référentiel des Dépôts & Contrats SLA',
+    subtitle: 'Entrepôts logistiques, usines JIT et terminaux portuaires du réseau Fret.',
+    addLabel: 'Ajouter un Dépôt',
+    thId: 'ID Dépôt',
+    thName: 'Nom du Site',
+    newIdDefault: 'WH-NOUVEAU',
+    newNameDefault: 'Nouveau Site Logistique',
+    items: [
+      { id: 'JIT_FACTORY', name: "Usine d'Assemblage (JIT)", lat: 50.6292, lng: 3.0573, priority: 3, tolerance: 0, per_min: 50.00 },
+      { id: 'PORT_EXPORT', name: 'Terminal Portuaire Export', lat: 49.4944, lng: 0.1079, priority: 3, tolerance: 15, per_min: 25.00 },
+      { id: 'ECOMMERCE_HUB', name: 'Hub Logistique E-commerce', lat: 45.7640, lng: 4.8357, priority: 2, tolerance: 30, per_min: 5.00 },
+      { id: 'STANDARD_WH', name: 'Entrepôt Régional (B2B)', lat: 50.6292, lng: 3.0573, priority: 1, tolerance: 120, per_min: 1.50 }
+    ]
+  },
+  TAXITOUR: {
+    icon: 'fa-plane-departure',
+    title: 'Référentiel des Hubs Aéroports, Gares & Contrats SLA',
+    subtitle: 'Terminaux aéroportuaires VIP, gares TGV et stations urbaines TaxiTour.',
+    addLabel: 'Ajouter un Hub',
+    thId: 'ID Hub / Gare',
+    thName: 'Nom du Terminal / Station',
+    newIdDefault: 'HUB_NOUVEAU',
+    newNameDefault: 'Nouveau Terminal / Gare',
+    items: [
+      { id: 'HUB_CDG', name: 'Paris — Aéroport CDG (Terminal 2E / VIP)', lat: 49.0097, lng: 2.5479, priority: 3, tolerance: 0, per_min: 12.00 },
+      { id: 'HUB_ORLY', name: 'Paris — Aéroport Orly (Orly 4)', lat: 48.7262, lng: 2.3652, priority: 3, tolerance: 5, per_min: 10.00 },
+      { id: 'HUB_LYON', name: 'Lyon — Gare Part-Dieu & Saint-Exupéry', lat: 45.7256, lng: 5.0811, priority: 3, tolerance: 5, per_min: 10.00 },
+      { id: 'HUB_MARSEILLE', name: 'Marseille — Saint-Charles & Marignane', lat: 43.4393, lng: 5.2214, priority: 2, tolerance: 15, per_min: 4.00 },
+      { id: 'HUB_BORDEAUX', name: 'Bordeaux — Gare Saint-Jean & Mérignac', lat: 44.8283, lng: -0.7156, priority: 2, tolerance: 15, per_min: 4.00 },
+      { id: 'HUB_NICE', name: 'Nice — Promenade des Anglais & NCE T2', lat: 43.6584, lng: 7.2159, priority: 3, tolerance: 0, per_min: 12.00 },
+      { id: 'GARE_LYON', name: 'Paris — Gare de Lyon / La Défense', lat: 48.8443, lng: 2.3744, priority: 1, tolerance: 30, per_min: 1.00 }
+    ]
+  },
+  CARVISITE: {
+    icon: 'fa-landmark',
+    title: 'Référentiel des Escales Monuments & Contrats SLA',
+    subtitle: 'Monuments coupe-file, musées horodatés et escales touristiques CarVisite.',
+    addLabel: 'Ajouter une Escale',
+    thId: 'ID Escale',
+    thName: 'Nom du Monument / Site',
+    newIdDefault: 'ESCALE_NOUVELLE',
+    newNameDefault: 'Nouvelle Escale Monument',
+    items: [
+      { id: 'ESCALE_EIFFEL', name: 'Paris — Tour Eiffel / Trocadéro (Coupe-File)', lat: 48.8584, lng: 2.2945, priority: 3, tolerance: 0, per_min: 18.00 },
+      { id: 'ESCALE_LOUVRE', name: 'Paris — Musée du Louvre (Groupe Horodaté)', lat: 48.8606, lng: 2.3376, priority: 3, tolerance: 10, per_min: 15.00 },
+      { id: 'ESCALE_LYON', name: 'Lyon — Place Bellecour & Confluences', lat: 45.7578, lng: 4.8320, priority: 2, tolerance: 20, per_min: 6.00 },
+      { id: 'ESCALE_MARSEILLE', name: 'Marseille — Vieux-Port & Mucem (Croisière)', lat: 43.2951, lng: 5.3744, priority: 3, tolerance: 10, per_min: 15.00 },
+      { id: 'ESCALE_BORDEAUX', name: 'Bordeaux — Quinconces & Cité du Vin', lat: 44.8412, lng: -0.5700, priority: 1, tolerance: 45, per_min: 2.00 },
+      { id: 'ESCALE_NICE', name: 'Nice — Promenade des Anglais & Cimiez', lat: 43.6952, lng: 7.2653, priority: 2, tolerance: 20, per_min: 6.00 },
+      { id: 'ESCALE_LILLE', name: "Lille — Grand'Place & Palais des Beaux-Arts", lat: 50.6372, lng: 3.0633, priority: 2, tolerance: 20, per_min: 6.00 }
+    ]
+  }
+};
+
+function _getDepotPrioritySelectClass(prio) {
+  const p = Number(prio) || 1;
+  if (p === 3) return 'depot-prio-select border border-indigo-200 rounded-lg px-2.5 py-1.5 font-bold text-indigo-700 bg-indigo-50 outline-none focus:border-emerald-500 cursor-pointer';
+  if (p === 2) return 'depot-prio-select border border-amber-200 rounded-lg px-2.5 py-1.5 font-bold text-amber-700 bg-amber-50 outline-none focus:border-emerald-500 cursor-pointer';
+  return 'depot-prio-select border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold text-slate-700 bg-slate-100 outline-none focus:border-emerald-500 cursor-pointer';
+}
+
+function _buildDepotTableRowHtml(item) {
+  const prio = Number(item.priority) || 1;
+  const tol = Number(item.tolerance ?? 30);
+  const perMin = Number(item.per_min ?? 5.0).toFixed(2);
+  const idClean = String(item.id || '').toUpperCase().trim();
+  const knownTuple = WAREHOUSE_DEST_COORDS[idClean];
+  const detected = detectFrenchCityCoords(`${item.id || ''} ${item.name || ''}`);
+  const latVal = Number.isFinite(Number(item.lat))
+    ? Number(item.lat)
+    : (knownTuple ? knownTuple[0] : (detected ? detected.lat : 48.8566));
+  const lngVal = Number.isFinite(Number(item.lng))
+    ? Number(item.lng)
+    : (knownTuple ? knownTuple[1] : (detected ? detected.lng : 2.3522));
+  const coordsStr = `${latVal.toFixed(4)}, ${lngVal.toFixed(4)}`;
+
+  const escAttr = (v) => String(v || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const rateBoxClass = prio === 3
+    ? 'w-full border border-rose-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-rose-700 font-bold bg-rose-50 shadow-sm'
+    : prio === 2
+      ? 'w-full border border-amber-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-amber-700 font-bold bg-amber-50 shadow-sm'
+      : 'w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-700 font-bold bg-white shadow-sm';
+
+  return `<tr class="hover:bg-slate-50 transition-colors">
+    <td class="px-4 py-3"><input type="text" data-depot-field="id" value="${escAttr(item.id)}" class="w-32 border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-700 bg-slate-50 outline-none focus:border-emerald-500 uppercase"></td>
+    <td class="px-4 py-3"><input type="text" data-depot-field="name" value="${escAttr(item.name)}" class="w-52 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none focus:border-emerald-500"></td>
+    <td class="px-4 py-3"><input type="text" data-depot-field="coords" data-auto-coords="${Number.isFinite(Number(item.lat)) ? 'false' : 'true'}" value="${escAttr(coordsStr)}" placeholder="48.8566, 2.3522" title="Latitude, Longitude (auto-détecté selon la ville saisie)" class="w-36 border border-cyan-200 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-cyan-900 bg-cyan-50/40 outline-none focus:border-cyan-500"></td>
+    <td class="px-4 py-3">
+      <select data-depot-field="priority" class="${_getDepotPrioritySelectClass(prio)}">
+        <option value="3" ${prio === 3 ? 'selected' : ''}>P3 - Sensible</option>
+        <option value="2" ${prio === 2 ? 'selected' : ''}>P2 - Prioritaire</option>
+        <option value="1" ${prio === 1 ? 'selected' : ''}>P1 - Standard</option>
+      </select>
+    </td>
+    <td class="px-4 py-3"><div class="relative w-24"><input type="number" data-depot-field="tolerance" value="${tol}" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">min</span></div></td>
+    <td class="px-4 py-3"><div class="relative w-28"><input type="number" step="0.5" data-depot-field="per_min" value="${perMin}" class="${rateBoxClass}"><span class="absolute right-2.5 top-2 text-rose-400 font-bold text-[10px]">€</span></div></td>
+    <td class="px-4 py-3 text-center"><button type="button" data-action="delete-depot" class="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"><i class="fa-solid fa-trash pointer-events-none"></i></button></td>
+  </tr>`;
+}
+
+let _lastRenderedDepotsDomain = null;
+
+function syncDepotsTableToDomain(explicitDomainKey = null, savedCustomItems = null, forceReset = false) {
+  const badgeText = document.getElementById('sidebar-active-domain-badge')?.innerText || '';
+  const rawKey = explicitDomainKey || (state.domainProfile && state.domainProfile.domain_key) || badgeText || 'FRET';
+  const domainKey = String(rawKey).toUpperCase().trim();
+  const cat = DOMAIN_DEPOTS_CATALOG[domainKey] || DOMAIN_DEPOTS_CATALOG.FRET;
+
+  const iconEl = document.getElementById('depot-ref-icon');
+  if (iconEl) iconEl.className = `fa-solid ${cat.icon}`;
+  const titleEl = document.getElementById('depot-ref-title');
+  if (titleEl) titleEl.innerText = cat.title;
+  const subEl = document.getElementById('depot-ref-subtitle');
+  if (subEl) subEl.innerText = cat.subtitle;
+  const addLblEl = document.getElementById('btn-add-depot-label');
+  if (addLblEl) addLblEl.innerText = cat.addLabel;
+  const thIdEl = document.getElementById('depot-th-id');
+  if (thIdEl) thIdEl.innerText = cat.thId;
+  const thNameEl = document.getElementById('depot-th-name');
+  if (thNameEl) thNameEl.innerText = cat.thName;
+
+  const tbody = document.getElementById('depot-table-body');
+  if (!tbody) return;
+
+  const hasValidSaved = Array.isArray(savedCustomItems) && savedCustomItems.length > 0;
+  if (!forceReset && !hasValidSaved && _lastRenderedDepotsDomain === domainKey && tbody.children.length > 0) {
+    return;
+  }
+
+  const rowsToRender = hasValidSaved ? savedCustomItems : cat.items;
+  tbody.innerHTML = rowsToRender.map(item => _buildDepotTableRowHtml(item)).join('');
+  _lastRenderedDepotsDomain = domainKey;
+  syncSimulatorDestinationsFromDepots();
+}
+
+function readCurrentDepotsFromUI() {
+  const tbody = document.getElementById('depot-table-body');
+  if (!tbody) return [];
+  return Array.from(tbody.querySelectorAll('tr')).map(tr => {
+    const idVal = tr.querySelector('[data-depot-field="id"]')?.value?.trim().toUpperCase() || '';
+    const nameVal = tr.querySelector('[data-depot-field="name"]')?.value?.trim() || '';
+    const coordsRaw = tr.querySelector('[data-depot-field="coords"]')?.value?.trim() || '';
+    const parsedCoords = _parseLatLngString(coordsRaw) || detectFrenchCityCoords(`${idVal} ${nameVal}`) || { lat: 48.8566, lng: 2.3522 };
+    const prioVal = parseInt(tr.querySelector('[data-depot-field="priority"]')?.value || '1', 10) || 1;
+    const tolVal = parseFloat(tr.querySelector('[data-depot-field="tolerance"]')?.value || '0') || 0;
+    const perMinVal = parseFloat(tr.querySelector('[data-depot-field="per_min"]')?.value || '0') || 0;
+    WAREHOUSE_DEST_COORDS[idVal] = [parsedCoords.lat, parsedCoords.lng];
+    return {
+      id: idVal,
+      name: nameVal,
+      lat: parsedCoords.lat,
+      lng: parsedCoords.lng,
+      priority: prioVal,
+      tolerance: tolVal,
+      per_min: perMinVal
+    };
+  }).filter(item => item.id);
+}
+
+function syncSimulatorDestinationsFromDepots() {
+  const destSelect = document.getElementById('sim-destination');
+  if (!destSelect) return;
+
+  const badgeText = document.getElementById('sidebar-active-domain-badge')?.innerText || '';
+  const rawKey = (state.domainProfile && state.domainProfile.domain_key) || badgeText || 'FRET';
+  const domainKey = String(rawKey).toUpperCase().trim();
+  const cfg = SIMULATOR_DOMAIN_CONFIGS[domainKey] || SIMULATOR_DOMAIN_CONFIGS.FRET;
+
+  const currentDepots = readCurrentDepotsFromUI();
+  if (currentDepots.length === 0) return;
+
+  const previousSelectedVal = destSelect.value;
+  const presetMap = new Map((cfg.destinations || []).map(d => [String(d.value).toUpperCase(), d]));
+
+  const defaultCargoByPrio = domainKey === 'TAXITOUR'
+    ? { 3: 'Transfert VIP Aéroport', 2: 'Navette Gare TGV / Affaires', 1: 'Course Urbaine Métropole' }
+    : domainKey === 'CARVISITE'
+      ? { 3: 'Circuit VIP Coupe-File Horodaté', 2: 'Visite Guidée & Escale Culturelle', 1: 'Tour Panoramique Ville' }
+      : { 3: 'Fret Sensible / Flux Tendu (JIT)', 2: 'Fret Prioritaire / Périssable', 1: 'Palettes Standard (B2B)' };
+
+  const escAttr = (v) => String(v || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const escHtml = (v) => String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  const optionsData = currentDepots.map(dep => {
+    const preset = presetMap.get(dep.id);
+    const prioStr = String(dep.priority || 1);
+    const cargo = (preset && preset.cargo) || defaultCargoByPrio[dep.priority] || defaultCargoByPrio[1];
+    const sla = `Tolérance : ${dep.tolerance} min | Pénalité : ${Number(dep.per_min || 0).toFixed(2)} €/min`;
+    const displayLabel = dep.name ? `${dep.name} (${dep.id})` : dep.id;
+    return {
+      value: dep.id,
+      label: displayLabel,
+      prio: prioStr,
+      cargo: cargo,
+      sla: sla
+    };
+  });
+
+  const hasPrev = optionsData.some(o => o.value === previousSelectedVal);
+  const defaultPreset = (cfg.destinations || []).find(d => d.selected);
+  const targetVal = hasPrev
+    ? previousSelectedVal
+    : (defaultPreset && optionsData.some(o => o.value === defaultPreset.value)
+      ? defaultPreset.value
+      : optionsData[0].value);
+
+  destSelect.innerHTML = optionsData.map(o =>
+    `<option value="${escAttr(o.value)}" data-prio="${escAttr(o.prio)}" data-cargo="${escAttr(o.cargo)}" data-sla="${escAttr(o.sla)}" ${o.value === targetVal ? 'selected' : ''}>${escHtml(o.label)}</option>`
+  ).join('');
+
+  destSelect.value = targetVal;
+  destSelect.dispatchEvent(new Event('change'));
+}
+
+// ==========================================
+// RETOUR VISUEL IMMÉDIAT SUR LES BOUTONS DE PROFIL MÉTIER (COSMOS DB)
+// ==========================================
+const DOMAIN_BUTTON_META = {
+  FRET: {
+    id: 'btn-preset-domain-fret',
+    label: 'Mode Fret (Camions)',
+    icon: 'fa-truck',
+    idleClass: 'px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 font-bold transition-all cursor-pointer flex items-center gap-1.5',
+    activeClass: 'px-3 py-1.5 rounded-xl bg-cyan-600 text-white border border-cyan-700 ring-2 ring-cyan-300 font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-sm',
+    savingClass: 'px-3 py-1.5 rounded-xl bg-cyan-600 text-white border border-cyan-700 ring-2 ring-cyan-400 font-bold transition-all cursor-wait flex items-center gap-1.5 shadow-md scale-[1.01]',
+    iconIdleColor: 'text-cyan-700'
+  },
+  TAXITOUR: {
+    id: 'btn-preset-domain-taxitour',
+    label: 'Mode TaxiTour (Voitures)',
+    icon: 'fa-taxi',
+    idleClass: 'px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold transition-all cursor-pointer flex items-center gap-1.5',
+    activeClass: 'px-3 py-1.5 rounded-xl bg-amber-500 text-white border border-amber-600 ring-2 ring-amber-300 font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-sm',
+    savingClass: 'px-3 py-1.5 rounded-xl bg-amber-500 text-white border border-amber-600 ring-2 ring-amber-300 font-bold transition-all cursor-wait flex items-center gap-1.5 shadow-md scale-[1.01]',
+    iconIdleColor: 'text-amber-600'
+  },
+  CARVISITE: {
+    id: 'btn-preset-domain-carvisite',
+    label: 'Mode CarVisite (Tours Villes)',
+    icon: 'fa-bus',
+    idleClass: 'px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-300 font-bold transition-all cursor-pointer flex items-center gap-1.5',
+    activeClass: 'px-3 py-1.5 rounded-xl bg-indigo-600 text-white border border-indigo-700 ring-2 ring-indigo-300 font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-sm',
+    savingClass: 'px-3 py-1.5 rounded-xl bg-indigo-600 text-white border border-indigo-700 ring-2 ring-indigo-400 font-bold transition-all cursor-wait flex items-center gap-1.5 shadow-md scale-[1.01]',
+    iconIdleColor: 'text-indigo-600'
+  }
+};
+
+let _pendingDomainSwitchKey = null;
+let _domainSwitchSafetyTimer = null;
+
+function setDomainPresetButtonsState(mode = 'idle', targetKey = null) {
+  const badgeFallback = document.getElementById('sidebar-active-domain-badge')?.innerText || '';
+  const activeKey = String(
+    targetKey ||
+    (state.domainProfile && state.domainProfile.domain_key) ||
+    badgeFallback ||
+    'FRET'
+  ).toUpperCase().trim();
+
+  if (_domainSwitchSafetyTimer) {
+    clearTimeout(_domainSwitchSafetyTimer);
+    _domainSwitchSafetyTimer = null;
+  }
+
+  const isBusy = mode === 'saving' || mode === 'confirming';
+  if (isBusy) {
+    _domainSwitchSafetyTimer = setTimeout(() => {
+      _pendingDomainSwitchKey = null;
+      setDomainPresetButtonsState('idle');
+    }, 15000);
+  }
+
+  Object.entries(DOMAIN_BUTTON_META).forEach(([key, meta]) => {
+    const btn = document.getElementById(meta.id);
+    if (!btn) return;
+    const isTarget = key === activeKey;
+
+    btn.disabled = isBusy;
+
+    if (mode === 'saving') {
+      if (isTarget) {
+        btn.className = meta.savingClass;
+        btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>${meta.label}</span> <span class="ml-1 px-1.5 py-0.2 rounded-full bg-white/95 text-slate-900 font-mono text-[9px] font-extrabold">Cosmos DB...</span>`;
+      } else {
+        btn.className = `${meta.idleClass} opacity-50 pointer-events-none`;
+        btn.innerHTML = `<i class="fa-solid ${meta.icon} ${meta.iconIdleColor}"></i> <span>${meta.label}</span>`;
+      }
+    } else if (mode === 'confirming') {
+      if (isTarget) {
+        btn.className = meta.savingClass;
+        btn.innerHTML = `<i class="fa-solid fa-circle-question animate-pulse"></i> <span>${meta.label}</span> <span class="ml-1 px-1.5 py-0.2 rounded-full bg-white/95 text-slate-900 font-mono text-[9px] font-extrabold">Confirmation...</span>`;
+      } else {
+        btn.className = `${meta.idleClass} opacity-50 pointer-events-none`;
+        btn.innerHTML = `<i class="fa-solid ${meta.icon} ${meta.iconIdleColor}"></i> <span>${meta.label}</span>`;
+      }
+    } else {
+      if (isTarget) {
+        btn.className = meta.activeClass;
+        btn.innerHTML = `<i class="fa-solid ${meta.icon} text-white"></i> <span>${meta.label}</span> <span class="ml-1 px-1.5 py-0.2 rounded-full bg-white/20 text-white font-mono text-[9px] font-extrabold border border-white/30">✓ Actif</span>`;
+      } else {
+        btn.className = meta.idleClass;
+        btn.innerHTML = `<i class="fa-solid ${meta.icon} ${meta.iconIdleColor}"></i> <span>${meta.label}</span>`;
+      }
+    }
+  });
+}
+
+// Intercepteur léger sur POST /api/settings/domain pour garantir l'affichage du spinner pendant l'écriture Cosmos DB
+if (typeof window !== 'undefined' && typeof window.fetch === 'function' && !window.__domainFetchHooked) {
+  window.__domainFetchHooked = true;
+  const _origFetch = window.fetch.bind(window);
+  window.fetch = async (...args) => {
+    const [resource, config] = args;
+    const urlStr = typeof resource === 'string' ? resource : (resource && resource.url) || '';
+    const methodStr = String((config && config.method) || (resource && resource.method) || 'GET').toUpperCase();
+    const isDomainSave = urlStr.includes('/api/settings/domain') && methodStr === 'POST';
+
+    let savingKey = _pendingDomainSwitchKey;
+    if (isDomainSave) {
+      try {
+        if (config && typeof config.body === 'string') {
+          const parsedBody = JSON.parse(config.body);
+          if (parsedBody && parsedBody.domain_key) {
+            savingKey = String(parsedBody.domain_key).toUpperCase().trim();
+          }
+        }
+      } catch (e) {}
+      setDomainPresetButtonsState('saving', savingKey);
+    }
+
+    try {
+      const response = await _origFetch(...args);
+      if (isDomainSave) {
+        _pendingDomainSwitchKey = null;
+        setTimeout(() => {
+          setDomainPresetButtonsState('idle', response.ok ? savingKey : null);
+        }, 120);
+      }
+      return response;
+    } catch (err) {
+      if (isDomainSave) {
+        _pendingDomainSwitchKey = null;
+        setDomainPresetButtonsState('idle');
+      }
+      throw err;
+    }
+  };
 }
 
 // ==========================================
@@ -1144,6 +1589,10 @@ document.addEventListener('brandingLoaded', loadCompanyBranding);
 document.addEventListener('renderAdminUsers', renderAdminUsers);
 document.addEventListener('domainProfileUpdated', (e) => {
   const key = e?.detail?.domain_key || (state.domainProfile && state.domainProfile.domain_key);
+  const savedDepots = e?.detail?.depots || (state.domainProfile && state.domainProfile.depots) || null;
+  _pendingDomainSwitchKey = null;
+  setDomainPresetButtonsState('idle', key);
+  syncDepotsTableToDomain(key, savedDepots, true);
   syncSimulatorToDomain(key);
   purgeOutOfDomainVehiclesFromMaps();
   renderFleet();
@@ -1157,6 +1606,9 @@ document.addEventListener('domainDataPurged', (e) => {
     (state.domainProfile && state.domainProfile.domain_key) ||
     "FRET"
   ).toUpperCase();
+  _pendingDomainSwitchKey = null;
+  setDomainPresetButtonsState('idle', domKey);
+  syncDepotsTableToDomain(domKey, null, true);
 
   // Réinitialiser complètement le Journal d'Activité et les caches de déduplication
   recentIncidentLogCache.clear();
@@ -1327,6 +1779,32 @@ window.addEventListener('DOMContentLoaded', async () => {
   initArchitectureFlowView();
   initDomainController();
   syncSimulatorToDomain();
+  setDomainPresetButtonsState('idle');
+
+  // Observer l'ouverture/fermeture de la modale de confirmation de bascule métier
+  const domainSwitchModalEl = document.getElementById('modal-domain-switch');
+  if (domainSwitchModalEl) {
+    const modalObs = new MutationObserver(() => {
+      const isHidden = domainSwitchModalEl.classList.contains('hidden');
+      if (!isHidden && _pendingDomainSwitchKey) {
+        setDomainPresetButtonsState('confirming', _pendingDomainSwitchKey);
+      }
+    });
+    modalObs.observe(domainSwitchModalEl, { attributes: true, attributeFilter: ['class'] });
+  }
+  ['btn-domain-modal-cancel', 'btn-domain-modal-close'].forEach(btnId => {
+    document.getElementById(btnId)?.addEventListener('click', () => {
+      _pendingDomainSwitchKey = null;
+      setDomainPresetButtonsState('idle');
+    });
+  });
+  ['btn-domain-modal-keep', 'btn-domain-modal-purge'].forEach(btnId => {
+    document.getElementById(btnId)?.addEventListener('click', () => {
+      if (_pendingDomainSwitchKey) {
+        setDomainPresetButtonsState('saving', _pendingDomainSwitchKey);
+      }
+    });
+  });
 
   // Synchroniser automatiquement le simulateur dès que le badge métier change
   const domainBadgeEl = document.getElementById('sidebar-active-domain-badge');
@@ -1341,6 +1819,8 @@ window.addEventListener('DOMContentLoaded', async () => {
     .then(prof => {
       if (prof && prof.domain_key) {
         state.domainProfile = prof;
+        setDomainPresetButtonsState('idle', prof.domain_key);
+        syncDepotsTableToDomain(prof.domain_key, prof.depots || null, true);
         syncSimulatorToDomain(prof.domain_key);
         purgeOutOfDomainVehiclesFromMaps();
         renderFleet();
@@ -2069,10 +2549,12 @@ function setupEventListeners() {
   document.getElementById('preset-rse')?.addEventListener('click', () => applySimulatorPresetData('rse'));
   document.getElementById('preset-hitl')?.addEventListener('click', () => applySimulatorPresetData('hitl'));
   const triggerImmediateDomainSwitch = (domainKey) => {
+    _pendingDomainSwitchKey = domainKey;
     setTimeout(() => {
+      setDomainPresetButtonsState('saving', domainKey);
       syncSimulatorToDomain(domainKey);
       document.getElementById('btn-apply-domain-profile')?.click();
-    }, 50);
+    }, 20);
   };
   document.getElementById('btn-preset-domain-fret')?.addEventListener('click', () => triggerImmediateDomainSwitch('FRET'));
   document.getElementById('btn-preset-domain-taxitour')?.addEventListener('click', () => triggerImmediateDomainSwitch('TAXITOUR'));
@@ -2083,24 +2565,50 @@ function setupEventListeners() {
   document.getElementById('btn-add-depot')?.addEventListener('click', () => {
     const tbody = document.getElementById('depot-table-body');
     if (!tbody) return;
-    const newRow = document.createElement('tr');
-    newRow.className = "hover:bg-slate-50 transition-colors";
-    newRow.innerHTML = `
-      <td class="px-6 py-3"><input type="text" value="NOUVEAU_DEPOT" class="w-32 border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-700 bg-slate-50 outline-none focus:border-emerald-500"></td>
-      <td class="px-6 py-3"><input type="text" value="Nouveau Site Logistique" class="w-48 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none focus:border-emerald-500"></td>
-      <td class="px-6 py-3">
-        <select class="border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold text-slate-700 bg-slate-100 outline-none focus:border-emerald-500">
-          <option value="3">P3 - Sensible</option>
-          <option value="2">P2 - Prioritaire</option>
-          <option value="1" selected>P1 - Standard</option>
-        </select>
-      </td>
-      <td class="px-6 py-3"><div class="relative w-24"><input type="number" value="60" class="w-full border border-slate-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-slate-900 bg-white shadow-sm"><span class="absolute right-2.5 top-2 text-slate-400 font-bold text-[10px]">min</span></div></td>
-      <td class="px-6 py-3"><div class="relative w-28"><input type="number" step="0.5" value="10.00" class="w-full border border-rose-200 rounded-lg pl-2.5 pr-6 py-1.5 outline-none focus:border-emerald-500 text-rose-700 font-bold bg-rose-50 shadow-sm"><span class="absolute right-2.5 top-2 text-rose-400 font-bold text-[10px]">€</span></div></td>
-      <td class="px-6 py-3 text-center"><button type="button" data-action="delete-depot" class="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"><i class="fa-solid fa-trash pointer-events-none"></i></button></td>
-    `;
-    tbody.appendChild(newRow);
-    newRow.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    const activeKey = String((state.domainProfile && state.domainProfile.domain_key) || 'FRET').toUpperCase().trim();
+    const cat = DOMAIN_DEPOTS_CATALOG[activeKey] || DOMAIN_DEPOTS_CATALOG.FRET;
+    const tempWrap = document.createElement('tbody');
+    tempWrap.innerHTML = _buildDepotTableRowHtml({
+      id: `${cat.newIdDefault}_${tbody.children.length + 1}`,
+      name: cat.newNameDefault,
+      priority: 1,
+      tolerance: 30,
+      per_min: 5.00
+    });
+    const newRow = tempWrap.firstElementChild;
+    if (newRow) {
+      tbody.appendChild(newRow);
+      newRow.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      syncSimulatorDestinationsFromDepots();
+    }
+  });
+
+  const depotTbodyEl = document.getElementById('depot-table-body');
+  depotTbodyEl?.addEventListener('change', (e) => {
+    if (e.target && e.target.matches('[data-depot-field="priority"]')) {
+      e.target.className = _getDepotPrioritySelectClass(e.target.value);
+    }
+    if (e.target && e.target.closest('tr')) {
+      syncSimulatorDestinationsFromDepots();
+    }
+  });
+  depotTbodyEl?.addEventListener('input', (e) => {
+    const tr = e.target && e.target.closest('tr');
+    if (!tr) return;
+    if (e.target.matches('[data-depot-field="coords"]')) {
+      e.target.dataset.autoCoords = 'false';
+    } else if (e.target.matches('[data-depot-field="id"], [data-depot-field="name"]')) {
+      const coordsInp = tr.querySelector('[data-depot-field="coords"]');
+      if (coordsInp && coordsInp.dataset.autoCoords !== 'false') {
+        const idTxt = tr.querySelector('[data-depot-field="id"]')?.value || '';
+        const nameTxt = tr.querySelector('[data-depot-field="name"]')?.value || '';
+        const detected = detectFrenchCityCoords(`${idTxt} ${nameTxt}`);
+        if (detected) {
+          coordsInp.value = `${detected.lat.toFixed(4)}, ${detected.lng.toFixed(4)}`;
+        }
+      }
+    }
+    syncSimulatorDestinationsFromDepots();
   });
 
   document.getElementById('rule-llm-model-select')?.addEventListener('change', (e) => {
@@ -2119,7 +2627,8 @@ function setupEventListeners() {
   document.getElementById('btn-save-rules')?.addEventListener('click', async () => {
     const activeProfile = {
       ...(state.domainProfile || DOMAIN_PRESETS.FRET),
-      sla_matrix: readCurrentSlaMatrixFromUI()
+      sla_matrix: readCurrentSlaMatrixFromUI(),
+      depots: readCurrentDepotsFromUI()
     };
     await saveDomainProfileToApi(activeProfile, false);
   });
@@ -2226,7 +2735,8 @@ function setupEventListeners() {
         const row = actionTarget.closest('tr');
         if (row) {
             row.remove();
-            showNotification("Dépôt supprimé de la matrice.", "info");
+            syncSimulatorDestinationsFromDepots();
+            showNotification("Site supprimé et liste du simulateur mise à jour.", "info");
         }
     }
     else if (action === 'export-pdf') {
@@ -5215,7 +5725,7 @@ function exportArbitrationPDF(id) {
   const resolutionDisplay = formatDisplayDateTime(item.timestamp || item.resolved_at);
   const etaFullDisplay = formatDisplayDateTime(computeEstimatedArrivalIso(item, rawAlertTs, syn.delay));
 
-  // Décomposition SLA selon le métier actif (FRET / TAXITOUR / CARVISITE)
+  // Décomposition SLA selon le métier actif et le contrat propre au dépôt / hub / escale cible
   const activeSla = (state.domainProfile && state.domainProfile.sla_matrix) || DOMAIN_PRESETS.FRET.sla_matrix;
   const rawPrioCfg = activeSla[String(syn.prio)] || activeSla["1"] || { tolerance: 120, per_min: 1.5, fixed: 50.0 };
   const slaCfg = {
@@ -5223,6 +5733,26 @@ function exportArbitrationPDF(id) {
     rate: Number(rawPrioCfg.per_min ?? 1.5),
     fix: Number(rawPrioCfg.fixed ?? 50.0)
   };
+
+  const truckRef = state.FLEET_MAP[item.truck_id] || {};
+  const itemWhId = String(item.warehouse_id || truckRef.warehouse_id || '').toUpperCase().trim();
+  const activeDepotsList = (state.domainProfile && Array.isArray(state.domainProfile.depots))
+    ? state.domainProfile.depots
+    : [];
+  const matchedDepot = itemWhId
+    ? activeDepotsList.find(d => String(d.id || '').toUpperCase().trim() === itemWhId)
+    : null;
+  let depotScopeTag = '';
+  if (matchedDepot) {
+    if (matchedDepot.tolerance != null && !isNaN(Number(matchedDepot.tolerance))) {
+      slaCfg.tol = Number(matchedDepot.tolerance);
+    }
+    if (matchedDepot.per_min != null && !isNaN(Number(matchedDepot.per_min))) {
+      slaCfg.rate = Number(matchedDepot.per_min);
+    }
+    depotScopeTag = ` [Contrat site ${itemWhId}]`;
+  }
+
   const billableMin = Math.max(0, syn.delay - slaCfg.tol);
   const computedMinutePenalty = Math.round(billableMin * slaCfg.rate);
   const displayAmount = syn.isApprove ? syn.cost : (syn.cost > 0 ? syn.cost : 120);
@@ -5267,7 +5797,7 @@ function exportArbitrationPDF(id) {
   setText('pdf-llm-meta', `Modèle : ${item.model_name || "gpt-5-mini"} | Tokens : ${(Number(item.total_tokens) || 415).toLocaleString('fr-FR')} (Prompt: ${Number(item.prompt_tokens) || 320} / Sortie: ${Number(item.completion_tokens) || 95})`);
 
   // Bloc 5 : Décompte Financier Détaillé (SLA)
-  setText('pdf-sla-formula', `Franchise ${syn.prioLabel} : ${slaCfg.tol} min | Minutes facturables : ${billableMin} min × ${slaCfg.rate.toFixed(2)} €/min (= ${computedMinutePenalty} €) + Forfait réacheminement (${slaCfg.fix.toFixed(0)} €)`);
+  setText('pdf-sla-formula', `Franchise ${syn.prioLabel}${depotScopeTag} : ${slaCfg.tol} min | Minutes facturables : ${billableMin} min × ${slaCfg.rate.toFixed(2)} €/min (= ${computedMinutePenalty} €) + Forfait réacheminement (${slaCfg.fix.toFixed(0)} €)`);
   setText('pdf-cost-desc', syn.isApprove
     ? "Pénalités contractuelles (SLA) & Surcoûts logistiques approuvés par l'opérateur"
     : "Surcoût logistique évité suite au report / blocage par l'opérateur");

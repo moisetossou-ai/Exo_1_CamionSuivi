@@ -373,6 +373,21 @@ async def fetch_azure_maps_truck_route(
     """
     clean_wh = str(warehouse_id).upper().strip()
     dest_lat, dest_lng = WAREHOUSE_COORDS.get(clean_wh, WAREHOUSE_COORDS["WH-GEN"])
+    profile_doc = _read_domain_profile_cached_sync()
+    custom_depots = profile_doc.get("depots") if isinstance(profile_doc, dict) else None
+    if isinstance(custom_depots, list):
+        for dep in custom_depots:
+            if not isinstance(dep, dict):
+                continue
+            if str(dep.get("id") or "").upper().strip() == clean_wh:
+                try:
+                    c_lat = float(dep["lat"])
+                    c_lng = float(dep["lng"])
+                    if -90.0 <= c_lat <= 90.0 and -180.0 <= c_lng <= 180.0:
+                        dest_lat, dest_lng = c_lat, c_lng
+                except (KeyError, TypeError, ValueError):
+                    pass
+                break
     origin = (float(origin_lat), float(origin_lng))
     destination = (dest_lat, dest_lng)
 
@@ -710,6 +725,7 @@ class LogisticsState(TypedDict):
     domain_key: NotRequired[str | None]
     travel_mode: NotRequired[str | None]
     sla_matrix: NotRequired[dict[str, Any] | None]
+    depots: NotRequired[list[dict[str, Any]] | None]
     domain_system_prompt: NotRequired[str | None]
     hitl_threshold_eur: NotRequired[float | None]
     rse_status: dict[str, Any] | None
@@ -759,6 +775,18 @@ def monitor_node(state: LogisticsState) -> dict[str, Any]:
             tier = state_sla.get(str(priority))
             if isinstance(tier, dict) and tier.get("tolerance") is not None:
                 prio_tol = max(15, int(float(tier["tolerance"])))
+
+        wh_clean = str(state.get("warehouse_id") or "").upper().strip()
+        state_depots = state.get("depots")
+        if not isinstance(state_depots, list):
+            prof_cached = _read_domain_profile_cached_sync()
+            state_depots = prof_cached.get("depots") if isinstance(prof_cached, dict) else None
+        if wh_clean and isinstance(state_depots, list):
+            for dep in state_depots:
+                if isinstance(dep, dict) and str(dep.get("id") or "").upper().strip() == wh_clean:
+                    if dep.get("tolerance") is not None:
+                        prio_tol = max(15, int(float(dep["tolerance"])))
+                    break
 
         if (
             priority < 3
@@ -1059,7 +1087,31 @@ async def supervisor_node(state: LogisticsState) -> dict[str, Any]:
         refusal_threshold = 60 if domain_key == "TAXITOUR" else 120
         extra_fee = 60.0 if domain_key == "TAXITOUR" else (120.0 if domain_key == "CARVISITE" else 250.0)
 
-        rules = sla_matrix.get(priority, sla_matrix[1])
+        rules = dict(sla_matrix.get(priority, sla_matrix[1]))
+
+        # Surcharge contractuelle propre au dépôt / hub / escale cible (DOMAIN_PROFILE.depots)
+        applied_depot_label = ""
+        wh_clean = str(state.get("warehouse_id") or "").upper().strip()
+        effective_depots = (
+            state.get("depots")
+            if isinstance(state.get("depots"), list) and state.get("depots")
+            else profile.get("depots")
+        )
+        if wh_clean and isinstance(effective_depots, list):
+            for dep in effective_depots:
+                if not isinstance(dep, dict):
+                    continue
+                if str(dep.get("id") or "").upper().strip() == wh_clean:
+                    try:
+                        if dep.get("tolerance") is not None:
+                            rules["tol"] = int(float(dep["tolerance"]))
+                        if dep.get("per_min") is not None:
+                            rules["min"] = float(dep["per_min"])
+                        applied_depot_label = f" (Contrat site {wh_clean} : franchise {rules['tol']}m, {rules['min']:.2f} €/m)"
+                    except (TypeError, ValueError):
+                        pass
+                    break
+
         calculated_cost = 0.0
         is_refused = False
 
@@ -1094,7 +1146,7 @@ CONTEXTE DE L'INCIDENT & ITINÉRAIRE ({domain_key}) :
 - Transcription Radio : "{voice_msg}"
 
 DÉCISION FINANCIÈRE (DÉJÀ CALCULÉE PAR LE MOTEUR DE RÈGLES) :
-- Pénalités / Enjeu calculés : {calculated_cost} €
+- Pénalités / Enjeu calculés : {calculated_cost} €{applied_depot_label}
 - Dépassement seuil critique : {"OUI" if is_refused else "NON"}
 - L'escalade vers un opérateur humain (HITL) est : {"OBLIGATOIRE" if needs_hitl else "NON REQUISE"}.
 

@@ -1080,9 +1080,11 @@ async def simulate_custom_truck_endpoint(
     data["CurrentAxis"] = data["axis"]
     raw_wh = str(data.get("warehouse_id") or "").strip()
     raw_dest = str(data.get("destination") or "").strip()
-    data["WarehouseId"] = (
+    resolved_wh = (
         raw_wh if (raw_wh and raw_wh != "WH-GEN") else (raw_dest or raw_wh or "WH-GEN")
-    )
+    ).upper()
+    data["WarehouseId"] = resolved_wh
+    data["warehouse_id"] = resolved_wh
     data["DelayMinutes"] = data["delay_minutes"]
     data["IncidentReason"] = data["incident_reason"]
     data["Priority"] = data["priority"]
@@ -1096,10 +1098,14 @@ async def simulate_custom_truck_endpoint(
     now_str = datetime.now(UTC).isoformat()
     event_id = f"EVT-{req.truck_id}-{int(datetime.now(UTC).timestamp())}"
     hb_state = await asyncio.to_thread(_read_system_heartbeat_sync)
+    domain_state = await asyncio.to_thread(_read_domain_profile_sync)
     default_model = normalize_model_name(
         str(hb_state.get("llm_model") or DEPLOYMENT_NAME)
     )
     data["selected_model"] = default_model
+    data["domain_key"] = str(domain_state.get("domain_key") or "FRET").upper()
+    data["sla_matrix"] = domain_state.get("sla_matrix") or {}
+    data["depots"] = domain_state.get("depots") or []
 
     payload: dict[str, Any] = {
         "id": event_id,
@@ -1232,6 +1238,10 @@ async def simulate_custom_truck_endpoint(
                 usage_doc = {
                     "id": f"HIST-USAGE-{uuid.uuid4().hex[:10]}",
                     "truck_id": req.truck_id,
+                    "driver_token": req.driver_token,
+                    "axis": req.axis,
+                    "warehouse_id": resolved_wh,
+                    "incident_reason": req.incident_reason,
                     "type": "HISTORY_USAGE",
                     "ttl": 7776000,
                     "model_name": model_used,
@@ -1242,11 +1252,17 @@ async def simulate_custom_truck_endpoint(
                     "requires_human": requires_hitl_bool,
                     "cost_eur": cost_val,
                     "decision": decision_txt,
+                    "llm_prompt_sent": str(payload.get("llm_prompt_sent") or ""),
+                    "llm_raw_response": str(payload.get("llm_raw_response") or decision_txt),
+                    "llm_latency_ms": int(payload.get("llm_latency_ms") or 0),
+                    "llm_endpoint_used": str(payload.get("llm_endpoint_used") or "Foundry / APIM"),
+                    "compliance_audit": payload.get("compliance_audit") or {},
                     "priority": req.priority,
                     "delay_minutes": req.delay_minutes,
                     "eta": eta_val,
                     "eta_calculated": eta_val,
                     "delayed_eta": eta_val,
+                    "eta_breakdown": payload.get("eta_breakdown") or "",
                     "iso_time": now_str,
                 }
                 await asyncio.to_thread(container.upsert_item, usage_doc)

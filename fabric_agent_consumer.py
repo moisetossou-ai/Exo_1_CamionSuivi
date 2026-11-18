@@ -391,11 +391,27 @@ def get_active_domain_profile(ttl_seconds: float = 15.0) -> dict[str, Any]:
             "fixed": float(custom_cfg.get("fixed", default_cfg["fixed"])),
         }
 
+    raw_depots = doc.get("depots") if isinstance(doc.get("depots"), list) else []
+    clean_depots: list[dict[str, Any]] = []
+    for dep in raw_depots:
+        if not isinstance(dep, dict) or not dep.get("id"):
+            continue
+        clean_depots.append(
+            {
+                "id": str(dep.get("id") or "").upper().strip(),
+                "name": str(dep.get("name") or "").strip(),
+                "priority": int(float(dep.get("priority", 1))),
+                "tolerance": float(dep.get("tolerance", 30.0)),
+                "per_min": float(dep.get("per_min", 5.0)),
+            }
+        )
+
     profile = {
         "domain_key": domain_key,
         "brand_name": str(doc.get("brand_name") or base["brand_name"]),
         "travel_mode": str(doc.get("travel_mode") or base["travel_mode"]),
         "sla_matrix": merged_matrix,
+        "depots": clean_depots,
         "critical_keywords": set(base["critical_keywords"]),
         "always_escalate_keywords": tuple(base["always_escalate_keywords"]),
         "llm_system_prompt": str(doc.get("llm_system_prompt") or "").strip(),
@@ -405,25 +421,45 @@ def get_active_domain_profile(ttl_seconds: float = 15.0) -> dict[str, Any]:
 
 
 def _get_priority_sla_tier(
-    priority: int, domain_profile: dict[str, Any] | None = None
+    priority: int,
+    domain_profile: dict[str, Any] | None = None,
+    warehouse_id: str | None = None,
 ) -> dict[str, float]:
-    """Retourne le palier SLA (tolerance, per_min, fixed) pour la priorité et le métier actifs."""
+    """Retourne le palier SLA (tolerance, per_min, fixed) surchargé par le dépôt cible le cas échéant."""
     profile = domain_profile or get_active_domain_profile()
     matrix = profile.get("sla_matrix") or DEFAULT_DOMAIN_CONFIGS["FRET"]["sla_matrix"]
     key = "3" if priority >= 3 else ("2" if priority == 2 else "1")
     tier = matrix.get(key) or DEFAULT_DOMAIN_CONFIGS["FRET"]["sla_matrix"][key]
-    return {
+    resolved = {
         "tolerance": float(tier.get("tolerance", 0.0)),
         "per_min": float(tier.get("per_min", 1.5)),
         "fixed": float(tier.get("fixed", 50.0)),
     }
 
+    clean_wh = str(warehouse_id or "").upper().strip()
+    depots = profile.get("depots") if isinstance(profile.get("depots"), list) else []
+    if clean_wh and depots:
+        for dep in depots:
+            if not isinstance(dep, dict):
+                continue
+            if str(dep.get("id") or "").upper().strip() == clean_wh:
+                if dep.get("tolerance") is not None:
+                    resolved["tolerance"] = float(dep["tolerance"])
+                if dep.get("per_min") is not None:
+                    resolved["per_min"] = float(dep["per_min"])
+                break
+
+    return resolved
+
 
 def _estimate_deterministic_sla_cost(
-    priority: int, delay: int, domain_profile: dict[str, Any] | None = None
+    priority: int,
+    delay: int,
+    domain_profile: dict[str, Any] | None = None,
+    warehouse_id: str | None = None,
 ) -> float:
-    """Calcule le surcoût SLA déterministe selon la matrice contractuelle du métier actif."""
-    tier = _get_priority_sla_tier(priority, domain_profile)
+    """Calcule le surcoût SLA déterministe selon la matrice métier et le contrat du dépôt cible."""
+    tier = _get_priority_sla_tier(priority, domain_profile, warehouse_id=warehouse_id)
     tol = int(tier["tolerance"])
     per_min = tier["per_min"]
     fixed = tier["fixed"]
@@ -478,9 +514,15 @@ def should_trigger_llm(
     )
     combined_text = f"{incident} {voice}"
 
-    tier = _get_priority_sla_tier(priority, profile)
+    wh_id = str(
+        event_data.get("WarehouseId")
+        or event_data.get("warehouse_id")
+        or event_data.get("destination")
+        or ""
+    ).strip()
+    tier = _get_priority_sla_tier(priority, profile, warehouse_id=wh_id)
     tol_min = int(tier["tolerance"])
-    det_cost = _estimate_deterministic_sla_cost(priority, delay, profile)
+    det_cost = _estimate_deterministic_sla_cost(priority, delay, profile, warehouse_id=wh_id)
 
     # 0. Simulations manuelles depuis l'IHM ("Simuler Mon Camion / Taxi / Car")
     if is_sim and (delay >= 15 or incident not in {"ras", "nominal", ""}):
@@ -651,6 +693,7 @@ async def evaluate_and_arbitrate_async(
         "domain_key": profile["domain_key"],
         "travel_mode": profile["travel_mode"],
         "sla_matrix": profile["sla_matrix"],
+        "depots": profile.get("depots") or [],
         "domain_system_prompt": profile.get("llm_system_prompt") or None,
         "rse_status": None,
         "dock_status": None,
