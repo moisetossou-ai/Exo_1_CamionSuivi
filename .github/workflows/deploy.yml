@@ -9,6 +9,11 @@ on:
       - main
   workflow_dispatch:
     inputs:
+      full_provision:
+        description: "Forcer le provisionnement complet (Foundry, APIM, Cosmos, Maps). Laisser décoché pour mise à jour rapide (~3 min)"
+        type: boolean
+        required: false
+        default: false
       admin_object_id:
         description: "Optionnel : Votre Object ID Entra ID (az ad signed-in-user show --query id -o tsv) pour l'accès Foundry automatique"
         required: false
@@ -133,6 +138,8 @@ jobs:
     needs: [lint-and-unit-tests, llm-evaluations]
     if: (github.ref == 'refs/heads/main' && github.event_name == 'push') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    outputs:
+      needs_full_infra: ${{ steps.deploy-step.outputs.needs_full_infra }}
     permissions:
       id-token: write
       contents: read
@@ -199,12 +206,14 @@ jobs:
           docker push "$DYN_ACR_SERVER/app-camion-suivi" --all-tags
 
       - name: Deploy Infrastructure and App
+        id: deploy-step
         env:
           SUB_ID_VAR: ${{ vars.AZURE_SUBSCRIPTION_ID }}
           DEFAULT_OAI_VAR: ${{ vars.AZURE_OPENAI_ENDPOINT }}
           OAI_KEY_SECRET: ${{ secrets.AZURE_OPENAI_API_KEY }}
           GIT_SHA: ${{ github.sha }}
           INPUT_LOC: ${{ inputs.azure_location }}
+          FORCE_FULL: ${{ inputs.full_provision }}
         run: |
           az account set --subscription "$SUB_ID_VAR"
           RG="rg-tourcontrole-prod"
@@ -213,114 +222,139 @@ jobs:
           TENANT_ID=$(az account show --query tenantId -o tsv | tr -d '[:space:]')
           SUB_ID=$(az account show --query id -o tsv | tr -d '[:space:]')
           SUB_HASH=$(echo -n "$SUB_ID" | sha256sum | cut -c1-6)
-          echo "🔒 Déploiement portable sur le Tenant Entra ID : $TENANT_ID (Suffixe : $SUB_HASH)"
 
-          az group create --name $RG --location $LOC
+          EXISTING_APP=$(az containerapp show --name app-tourcontrole --resource-group $RG --query name -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
 
-          EXISTING_COSMOS=$(az cosmosdb list -g $RG --query "[0].name" -o tsv 2>/dev/null | tr -d '[:space:]')
-          COSMOS_NAME=${EXISTING_COSMOS:-"cosmos-tourcontrole-$SUB_HASH"}
+          if [ -n "$EXISTING_APP" ] && [ "$FORCE_FULL" != "true" ]; then
+            echo "⚡ MODE FAST-PATH ACTIF : Mise à jour applicative uniquement (~2 min, infrastructure préservée)..."
+            echo "needs_full_infra=false" >> $GITHUB_OUTPUT
 
-          az cosmosdb create \
-            --name "$COSMOS_NAME" \
-            --resource-group $RG \
-            --locations regionName=$LOC \
-            --capabilities EnableServerless \
-            --default-consistency-level Session
+            az containerapp update \
+              --name app-tourcontrole \
+              --resource-group $RG \
+              --image "$DYN_ACR_SERVER/app-camion-suivi:$GIT_SHA"
 
-          az cosmosdb sql database create --account-name "$COSMOS_NAME" --resource-group $RG --name "TourDeControleDB" >/dev/null 2>&1 || true
-          az cosmosdb sql container create --account-name "$COSMOS_NAME" --resource-group $RG --database-name "TourDeControleDB" --name "production_state" --partition-key-path "/id" --ttl -1 >/dev/null 2>&1 || true
-
-          DYN_COSMOS_ENDPOINT=$(az cosmosdb show --name "$COSMOS_NAME" --resource-group $RG --query documentEndpoint -o tsv | tr -d '[:space:]')
-          DYN_COSMOS_KEY=$(az cosmosdb keys list --name "$COSMOS_NAME" --resource-group $RG --type keys --query primaryMasterKey -o tsv | tr -d '[:space:]')
-
-          LOG_ANALYTICS_NAME="workspace-tourcontrole-shared-prod"
-          az monitor log-analytics workspace create --resource-group $RG --workspace-name $LOG_ANALYTICS_NAME --location $LOC >/dev/null 2>&1 || true
-          LOG_ANALYTICS_CUSTOMER_ID=$(az monitor log-analytics workspace show --resource-group $RG --workspace-name $LOG_ANALYTICS_NAME --query customerId -o tsv | tr -d '[:space:]')
-          LOG_ANALYTICS_KEY=$(az monitor log-analytics workspace get-shared-keys --resource-group $RG --workspace-name $LOG_ANALYTICS_NAME --query primarySharedKey -o tsv | tr -d '[:space:]')
-
-          az containerapp env create \
-            --name cae-tourcontrole \
-            --resource-group $RG \
-            --location $LOC \
-            --logs-workspace-id "$LOG_ANALYTICS_CUSTOMER_ID" \
-            --logs-workspace-key "$LOG_ANALYTICS_KEY" >/dev/null 2>&1 || true
-
-          APP_NAME="TourDeControle-Web-Prod"
-          EXISTING_CLIENT_ID=$(az ad app list --display-name "$APP_NAME" --query "[0].appId" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
-          if [ -n "$EXISTING_CLIENT_ID" ]; then
-            CLIENT_ID="$EXISTING_CLIENT_ID"
-          else
-            CLIENT_ID=$(az ad app create --display-name "$APP_NAME" --sign-in-audience AzureADMyOrg --query appId -o tsv | tr -d '[:space:]')
-          fi
-
-          APP_OBJECT_ID=""
-          for i in {1..12}; do
-            APP_OBJECT_ID=$(az ad app show --id "$CLIENT_ID" --query id -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
-            [ -n "$APP_OBJECT_ID" ] && break
-            sleep 5
-          done
-
-          SP_OBJECT_ID=$(az ad sp show --id "$CLIENT_ID" --query id -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
-          if [ -z "$SP_OBJECT_ID" ]; then
-            for i in {1..8}; do
-              az ad sp create --id "$CLIENT_ID" >/dev/null 2>&1 && break
-              sleep 10
+            for WORKER in worker-simulateur worker-agent-ia; do
+              if az containerapp show --name "$WORKER" --resource-group $RG >/dev/null 2>&1; then
+                az containerapp update --name "$WORKER" --resource-group $RG --image "$DYN_ACR_SERVER/app-camion-suivi:$GIT_SHA" >/dev/null 2>&1 || true
+              fi
             done
-          fi
 
-          EXISTING_URI=$(az ad app show --id "$CLIENT_ID" --query "identifierUris[0]" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
-          if [ "$EXISTING_URI" != "api://$CLIENT_ID" ]; then
-            SCOPE_ID=$(uuidgen)
+            APP_URL=$(az containerapp show --name app-tourcontrole --resource-group $RG --query properties.configuration.ingress.fqdn -o tsv | tr -d '[:space:]')
+            CLIENT_ID=$(az ad app list --display-name "TourDeControle-Web-Prod" --query "[0].appId" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "Configured")
+            COSMOS_NAME=$(az cosmosdb list -g $RG --query "[0].name" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "Configured")
+          else
+            echo "🏗️ MODE PROVISIONNEMENT COMPLET : Création / Réconciliation de toute l'infrastructure Azure..."
+            echo "needs_full_infra=true" >> $GITHUB_OUTPUT
+            echo "🔒 Déploiement portable sur le Tenant Entra ID : $TENANT_ID (Suffixe : $SUB_HASH)"
+
+            az group create --name $RG --location $LOC
+
+            EXISTING_COSMOS=$(az cosmosdb list -g $RG --query "[0].name" -o tsv 2>/dev/null | tr -d '[:space:]')
+            COSMOS_NAME=${EXISTING_COSMOS:-"cosmos-tourcontrole-$SUB_HASH"}
+
+            az cosmosdb create \
+              --name "$COSMOS_NAME" \
+              --resource-group $RG \
+              --locations regionName=$LOC \
+              --capabilities EnableServerless \
+              --default-consistency-level Session
+
+            az cosmosdb sql database create --account-name "$COSMOS_NAME" --resource-group $RG --name "TourDeControleDB" >/dev/null 2>&1 || true
+            az cosmosdb sql container create --account-name "$COSMOS_NAME" --resource-group $RG --database-name "TourDeControleDB" --name "production_state" --partition-key-path "/id" --ttl -1 >/dev/null 2>&1 || true
+
+            DYN_COSMOS_ENDPOINT=$(az cosmosdb show --name "$COSMOS_NAME" --resource-group $RG --query documentEndpoint -o tsv | tr -d '[:space:]')
+            DYN_COSMOS_KEY=$(az cosmosdb keys list --name "$COSMOS_NAME" --resource-group $RG --type keys --query primaryMasterKey -o tsv | tr -d '[:space:]')
+
+            LOG_ANALYTICS_NAME="workspace-tourcontrole-shared-prod"
+            az monitor log-analytics workspace create --resource-group $RG --workspace-name $LOG_ANALYTICS_NAME --location $LOC >/dev/null 2>&1 || true
+            LOG_ANALYTICS_CUSTOMER_ID=$(az monitor log-analytics workspace show --resource-group $RG --workspace-name $LOG_ANALYTICS_NAME --query customerId -o tsv | tr -d '[:space:]')
+            LOG_ANALYTICS_KEY=$(az monitor log-analytics workspace get-shared-keys --resource-group $RG --workspace-name $LOG_ANALYTICS_NAME --query primarySharedKey -o tsv | tr -d '[:space:]')
+
+            az containerapp env create \
+              --name cae-tourcontrole \
+              --resource-group $RG \
+              --location $LOC \
+              --logs-workspace-id "$LOG_ANALYTICS_CUSTOMER_ID" \
+              --logs-workspace-key "$LOG_ANALYTICS_KEY" >/dev/null 2>&1 || true
+
+            APP_NAME="TourDeControle-Web-Prod"
+            EXISTING_CLIENT_ID=$(az ad app list --display-name "$APP_NAME" --query "[0].appId" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+            if [ -n "$EXISTING_CLIENT_ID" ]; then
+              CLIENT_ID="$EXISTING_CLIENT_ID"
+            else
+              CLIENT_ID=$(az ad app create --display-name "$APP_NAME" --sign-in-audience AzureADMyOrg --query appId -o tsv | tr -d '[:space:]')
+            fi
+
+            APP_OBJECT_ID=""
             for i in {1..12}; do
+              APP_OBJECT_ID=$(az ad app show --id "$CLIENT_ID" --query id -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+              [ -n "$APP_OBJECT_ID" ] && break
+              sleep 5
+            done
+
+            SP_OBJECT_ID=$(az ad sp show --id "$CLIENT_ID" --query id -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+            if [ -z "$SP_OBJECT_ID" ]; then
+              for i in {1..8}; do
+                az ad sp create --id "$CLIENT_ID" >/dev/null 2>&1 && break
+                sleep 10
+              done
+            fi
+
+            EXISTING_URI=$(az ad app show --id "$CLIENT_ID" --query "identifierUris[0]" -o tsv 2>/dev/null | tr -d '[:space:]' || echo "")
+            if [ "$EXISTING_URI" != "api://$CLIENT_ID" ]; then
+              SCOPE_ID=$(uuidgen)
+              for i in {1..12}; do
+                az rest --method PATCH \
+                  --uri "https://graph.microsoft.com/v1.0/applications/$APP_OBJECT_ID" \
+                  --headers 'Content-Type=application/json' \
+                  --body "{\"identifierUris\":[\"api://$CLIENT_ID\"],\"api\":{\"oauth2PermissionScopes\":[{\"adminConsentDescription\":\"Allow access to API\",\"adminConsentDisplayName\":\"Access Tour de Controle API\",\"id\":\"$SCOPE_ID\",\"isEnabled\":true,\"type\":\"User\",\"userConsentDescription\":\"Allow access to API\",\"userConsentDisplayName\":\"Access API\",\"value\":\"access_as_user\"}]}}" >/dev/null 2>&1 && break
+                sleep 10
+              done
+            fi
+
+            DEFAULT_OAI_EP="${DEFAULT_OAI_VAR:-https://foundry-tourcontrole-$SUB_HASH.openai.azure.com/}"
+            SAFE_OAI_KEY="${OAI_KEY_SECRET:-dummy-key}"
+
+            az containerapp create \
+              --name app-tourcontrole \
+              --resource-group $RG \
+              --environment cae-tourcontrole \
+              --image "$DYN_ACR_SERVER/app-camion-suivi:$GIT_SHA" \
+              --registry-server "$DYN_ACR_SERVER" \
+              --registry-username "$DYN_ACR_USER" \
+              --registry-password "$DYN_ACR_PASS" \
+              --ingress external \
+              --target-port 8000 \
+              --secrets "azure-openai-api-key=$SAFE_OAI_KEY" "cosmos-key=$DYN_COSMOS_KEY" \
+              --env-vars \
+                COSMOS_ENDPOINT="$DYN_COSMOS_ENDPOINT" \
+                COSMOS_KEY="secretref:cosmos-key" \
+                COSMOS_DATABASE="TourDeControleDB" \
+                COSMOS_CONTAINER="production_state" \
+                AZURE_OPENAI_ENDPOINT="$DEFAULT_OAI_EP" \
+                AZURE_OPENAI_DEPLOYMENT_NAME="gpt-4o-mini" \
+                USE_DEFAULT_AZURE_CREDENTIAL="false" \
+                AZURE_OPENAI_API_KEY="secretref:azure-openai-api-key" \
+                ENTRA_CLIENT_ID="$CLIENT_ID" \
+                ENTRA_TENANT_ID="$TENANT_ID" || \
+            az containerapp update \
+              --name app-tourcontrole \
+              --resource-group $RG \
+              --image "$DYN_ACR_SERVER/app-camion-suivi:$GIT_SHA" \
+              --set-env-vars \
+                COSMOS_ENDPOINT="$DYN_COSMOS_ENDPOINT" \
+                ENTRA_CLIENT_ID="$CLIENT_ID" \
+                ENTRA_TENANT_ID="$TENANT_ID"
+
+            APP_URL=$(az containerapp show --name app-tourcontrole --resource-group $RG --query properties.configuration.ingress.fqdn -o tsv | tr -d '[:space:]')
+            EXISTING_REDIRECTS=$(az ad app show --id "$CLIENT_ID" --query "spa.redirectUris" -o tsv 2>/dev/null || echo "")
+            if ! echo "$EXISTING_REDIRECTS" | grep -q "https://$APP_URL"; then
               az rest --method PATCH \
                 --uri "https://graph.microsoft.com/v1.0/applications/$APP_OBJECT_ID" \
                 --headers 'Content-Type=application/json' \
-                --body "{\"identifierUris\":[\"api://$CLIENT_ID\"],\"api\":{\"oauth2PermissionScopes\":[{\"adminConsentDescription\":\"Allow access to API\",\"adminConsentDisplayName\":\"Access Tour de Controle API\",\"id\":\"$SCOPE_ID\",\"isEnabled\":true,\"type\":\"User\",\"userConsentDescription\":\"Allow access to API\",\"userConsentDisplayName\":\"Access API\",\"value\":\"access_as_user\"}]}}" >/dev/null 2>&1 && break
-              sleep 10
-            done
-          fi
-
-          DEFAULT_OAI_EP="${DEFAULT_OAI_VAR:-https://foundry-tourcontrole-$SUB_HASH.openai.azure.com/}"
-          SAFE_OAI_KEY="${OAI_KEY_SECRET:-dummy-key}"
-
-          az containerapp create \
-            --name app-tourcontrole \
-            --resource-group $RG \
-            --environment cae-tourcontrole \
-            --image "$DYN_ACR_SERVER/app-camion-suivi:$GIT_SHA" \
-            --registry-server "$DYN_ACR_SERVER" \
-            --registry-username "$DYN_ACR_USER" \
-            --registry-password "$DYN_ACR_PASS" \
-            --ingress external \
-            --target-port 8000 \
-            --secrets "azure-openai-api-key=$SAFE_OAI_KEY" "cosmos-key=$DYN_COSMOS_KEY" \
-            --env-vars \
-              COSMOS_ENDPOINT="$DYN_COSMOS_ENDPOINT" \
-              COSMOS_KEY="secretref:cosmos-key" \
-              COSMOS_DATABASE="TourDeControleDB" \
-              COSMOS_CONTAINER="production_state" \
-              AZURE_OPENAI_ENDPOINT="$DEFAULT_OAI_EP" \
-              AZURE_OPENAI_DEPLOYMENT_NAME="gpt-4o-mini" \
-              USE_DEFAULT_AZURE_CREDENTIAL="false" \
-              AZURE_OPENAI_API_KEY="secretref:azure-openai-api-key" \
-              ENTRA_CLIENT_ID="$CLIENT_ID" \
-              ENTRA_TENANT_ID="$TENANT_ID" || \
-          az containerapp update \
-            --name app-tourcontrole \
-            --resource-group $RG \
-            --image "$DYN_ACR_SERVER/app-camion-suivi:$GIT_SHA" \
-            --set-env-vars \
-              COSMOS_ENDPOINT="$DYN_COSMOS_ENDPOINT" \
-              ENTRA_CLIENT_ID="$CLIENT_ID" \
-              ENTRA_TENANT_ID="$TENANT_ID"
-
-          APP_URL=$(az containerapp show --name app-tourcontrole --resource-group $RG --query properties.configuration.ingress.fqdn -o tsv | tr -d '[:space:]')
-          EXISTING_REDIRECTS=$(az ad app show --id "$CLIENT_ID" --query "spa.redirectUris" -o tsv 2>/dev/null || echo "")
-          if ! echo "$EXISTING_REDIRECTS" | grep -q "https://$APP_URL"; then
-            az rest --method PATCH \
-              --uri "https://graph.microsoft.com/v1.0/applications/$APP_OBJECT_ID" \
-              --headers 'Content-Type=application/json' \
-              --body "{\"spa\":{\"redirectUris\":[\"https://$APP_URL\",\"https://$APP_URL/docs\",\"https://$APP_URL/oauth2-redirect\"]}}"
+                --body "{\"spa\":{\"redirectUris\":[\"https://$APP_URL\",\"https://$APP_URL/docs\",\"https://$APP_URL/oauth2-redirect\"]}}"
+            fi
           fi
 
           echo "APP_URL=$APP_URL" >> $GITHUB_ENV
@@ -333,7 +367,7 @@ jobs:
           echo "🌐 URL cible : https://$APP_URL"
           IS_UP=false
           for i in {1..12}; do
-            HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://$APP_URL/docs" || echo "000")
+            HTTP_STATUS=$(curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w "%{http_code}" "https://$APP_URL/docs" || echo "000")
             if [ "$HTTP_STATUS" = "200" ] || [ "$HTTP_STATUS" = "307" ]; then
               echo "✅ [Contrôle 1/3] Conteneur en ligne (HTTP $HTTP_STATUS)."
               IS_UP=true
@@ -347,7 +381,7 @@ jobs:
             exit 1
           fi
 
-          CONFIG_RESPONSE=$(curl -s "https://$APP_URL/api/auth-config")
+          CONFIG_RESPONSE=$(curl -s --connect-timeout 5 --max-time 10 "https://$APP_URL/api/auth-config")
           echo "$CONFIG_RESPONSE" | grep -q "clientId" || exit 1
           echo "$CONFIG_RESPONSE" | grep -q "authority" || exit 1
           echo "🚀 TOUS LES CONTRÔLES DE SÉCURITÉ SONT VALIDÉS."
@@ -367,7 +401,7 @@ jobs:
   deploy-ai-data:
     name: 4. Provision AI, APIM & Data Streaming
     needs: build-and-deploy
-    if: (github.ref == 'refs/heads/main' && github.event_name == 'push') || github.event_name == 'workflow_dispatch'
+    if: needs.build-and-deploy.outputs.needs_full_infra == 'true' || github.event.inputs.full_provision == 'true'
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -397,10 +431,21 @@ jobs:
 
           echo "🔭 Provisionnement Application Insights (Tracing OpenTelemetry)..."
           az extension add -n application-insights -y >/dev/null 2>&1 || true
+          az provider register --namespace Microsoft.Insights >/dev/null 2>&1 || true
+          az provider register --namespace Microsoft.OperationalInsights >/dev/null 2>&1 || true
+          az provider register --namespace Microsoft.AlertsManagement --wait >/dev/null 2>&1 || true
+
           LOG_ANALYTICS_ARM_ID=$(az monitor log-analytics workspace show -g $RG --workspace-name "workspace-tourcontrole-shared-prod" --query id -o tsv | tr -d '[:space:]')
 
           APPI_NAME="appi-tourcontrole-$SUB_HASH"
           az monitor app-insights component create --app "$APPI_NAME" --location $LOC --resource-group $RG --workspace "$LOG_ANALYTICS_ARM_ID" --kind web --application-type web >/dev/null 2>&1 || true
+
+          # Nettoyer toute règle Smart Detection auto-déployée en échec sur le groupe de ressources
+          FAILED_DEPS=$(az deployment group list -g $RG --query "[?properties.provisioningState=='Failed'].name" -o tsv 2>/dev/null || echo "")
+          for F_DEP in $FAILED_DEPS; do
+            [ -n "$F_DEP" ] && az deployment group delete -g $RG --name "$F_DEP" >/dev/null 2>&1 || true
+          done
+
           APPI_CONN_STR=$(az monitor app-insights component show --app "$APPI_NAME" -g $RG --query connectionString -o tsv | tr -d '[:space:]')
           APPI_RESOURCE_ID=$(az monitor app-insights component show --app "$APPI_NAME" -g $RG --query id -o tsv | tr -d '[:space:]')
 

@@ -3377,10 +3377,24 @@ function addLog(type, msg, customTime = null) {
     statusBadgeHtml = `<span class="px-2.5 py-1 rounded-md border font-mono font-extrabold text-xs ${tagClass}">${tagLabel}</span>`;
   }
 
-  // Mettre en gras et en police agrandie (14px) la référence véhicule dans le descriptif
-  if (detectedId) {
-    const escapedId = detectedId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    bodyText = bodyText.replace(new RegExp(`\\b${escapedId}\\b`, 'gi'), `<strong class="font-mono font-black text-sm text-cyan-950 bg-cyan-50 border border-cyan-200 px-1.5 py-0.5 rounded">${detectedId}</strong>`);
+  // Séparer l'en-tête véhicule (en gras) du reste du message (police normale)
+  const vehicleHeaderMatch = bodyText.match(/^([^:]{3,75}:)\s*(.*)$/s);
+  if (vehicleHeaderMatch) {
+    let headerPart = vehicleHeaderMatch[1];
+    let messagePart = vehicleHeaderMatch[2];
+    if (detectedId) {
+      const escapedId = detectedId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const idBadge = `<span class="font-mono font-extrabold text-cyan-950 bg-cyan-50 border border-cyan-200 px-1.5 py-0.5 rounded">${detectedId}</span>`;
+      headerPart = headerPart.replace(new RegExp(`\\b${escapedId}\\b`, 'gi'), idBadge);
+      messagePart = messagePart.replace(new RegExp(`\\b${escapedId}\\b`, 'gi'), `<strong class="font-semibold text-slate-800">${detectedId}</strong>`);
+    }
+    bodyText = `<strong class="font-bold text-slate-900">${headerPart}</strong> <span class="font-normal text-slate-600">${messagePart}</span>`;
+  } else {
+    if (detectedId) {
+      const escapedId = detectedId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      bodyText = bodyText.replace(new RegExp(`\\b${escapedId}\\b`, 'gi'), `<strong class="font-mono font-bold text-cyan-950 bg-cyan-50 border border-cyan-200 px-1.5 py-0.5 rounded">${detectedId}</strong>`);
+    }
+    bodyText = `<span class="font-normal text-slate-600">${bodyText}</span>`;
   }
 
   const logDiv = document.createElement('div');
@@ -3405,7 +3419,7 @@ function addLog(type, msg, customTime = null) {
         <i class="fa-solid fa-volume-high text-sm pointer-events-none"></i>
       </button>
     </div>
-    <div class="text-slate-900 font-medium leading-relaxed text-sm">${bodyText}</div>
+    <div class="text-slate-600 font-normal leading-relaxed text-xs sm:text-[13px]">${bodyText}</div>
   `;
   el.prepend(logDiv);
   applyLogsFilter();
