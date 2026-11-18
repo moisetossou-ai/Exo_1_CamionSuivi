@@ -319,8 +319,8 @@ def get_active_domain_and_state(ttl_seconds: float = 15.0) -> tuple[str, bool]:
             key = str(dom_doc["domain_key"]).upper().strip()
             if key in DOMAIN_FLEET_SPECS:
                 _RUNTIME_CACHE["domain_key"] = key
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        print(f"ℹ️ [SIMULATEUR] Lecture DOMAIN_PROFILE ignorée : {exc}")
 
     try:
         hb_doc = container_client.read_item(
@@ -328,8 +328,8 @@ def get_active_domain_and_state(ttl_seconds: float = 15.0) -> tuple[str, bool]:
         )
         if isinstance(hb_doc, dict):
             _RUNTIME_CACHE["ai_enabled"] = bool(hb_doc.get("ai_enabled", True))
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        print(f"ℹ️ [SIMULATEUR] Lecture SYSTEM_HEARTBEAT ignorée : {exc}")
 
     return str(_RUNTIME_CACHE["domain_key"]), bool(_RUNTIME_CACHE["ai_enabled"])
 
