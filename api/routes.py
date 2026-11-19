@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from agent_graph import DEPLOYMENT_NAME, normalize_model_name, validate_llm_deployment
 from core.security import verify_azure_token
 from domain_fleets import generate_initial_30_vehicles
+from fabric_realtime_simulator import build_domain_fleet
 from fabric_kql_service import auditer_decision_agent
 from services.amqp_listener import run_multi_agent_arbitration
 from state_store import (
@@ -335,7 +336,30 @@ def _emit_bootstrap_telemetry_burst(domain_key: str | None = None) -> int:
         domain_key = str(profile.get("domain_key") or "FRET").upper()
     prefix_override = str(profile.get("vehicle_prefix") or "").strip() or None
 
-    vehicles = generate_initial_30_vehicles(domain_key, prefix_override)
+    raw_fleet = build_domain_fleet(domain_key, count=30)
+    vehicles = [
+        {
+            "vehicle_id": (
+                f"{prefix_override.upper()}-{idx:02d}"
+                if prefix_override
+                else v["truck_id"]
+            ),
+            "driver_token": v["driver_token"],
+            "axis": v["axis"],
+            "warehouse_id": v["warehouse_id"],
+            "priority": v["priority"],
+            "cargo": v["cargo_type"],
+            "latitude": v["lat"],
+            "longitude": v["lng"],
+            "route_points": (
+                [[float(p[0]), float(p[1])] for p in v["waypoints"]]
+                if isinstance(v.get("waypoints"), list)
+                else [[v["lat"], v["lng"]], [v["end"][0], v["end"][1]]]
+            ),
+            "progress": float(v.get("progress", 0.3)),
+        }
+        for idx, v in enumerate(raw_fleet, 1)
+    ] or generate_initial_30_vehicles(domain_key, prefix_override)
     now_iso = datetime.now(UTC).isoformat()
     now_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
 
