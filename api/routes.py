@@ -1,12 +1,10 @@
 ﻿from __future__ import annotations
 
 import asyncio
-import io
 import json
 import logging
 import os
 import uuid
-import wave
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import unquote
@@ -16,7 +14,7 @@ from azure.cosmos import CosmosClient, PartitionKey
 from azure.eventhub import EventData, EventHubProducerClient
 from azure.identity import DefaultAzureCredential
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from agent_graph import DEPLOYMENT_NAME, normalize_model_name, validate_llm_deployment
@@ -120,10 +118,6 @@ class RbacAssignmentRequest(BaseModel):
     identifier: str
     entity_type: str
     role: str
-
-
-class LocalTtsRequest(BaseModel):
-    text: str
 
 
 class ModelUpdateRequest(BaseModel):
@@ -279,25 +273,6 @@ def _purge_operational_cosmos_data_sync() -> int:
         except Exception as err:  # noqa: BLE001
             logger.debug(f"Suppression Cosmos ignorée pour {doc_id} : {err}")
     return deleted_count
-
-
-# -----------------------------------------------------------------------------
-# Moteur TTS (Piper TTS - Français Natif Siwis / 0 token)
-# -----------------------------------------------------------------------------
-PIPER_MODEL_PATH = os.getenv("PIPER_MODEL_PATH", "models/fr_siwis.onnx")
-PIPER_CONFIG_PATH = os.getenv("PIPER_CONFIG_PATH", "models/fr_siwis.onnx.json")
-
-piper_voice = None
-if os.path.exists(PIPER_MODEL_PATH) and os.path.exists(PIPER_CONFIG_PATH):
-    try:
-        from piper.voice import PiperVoice
-
-        piper_voice = PiperVoice.load(PIPER_MODEL_PATH, config_path=PIPER_CONFIG_PATH)
-        print("🎙️ [TTS] Moteur Piper (Français natif Siwis) chargé avec succès.")
-    except Exception as e:  # noqa: BLE001
-        print(f"⚠️ [TTS] Erreur chargement Piper : {e}")
-else:
-    print("ℹ️ [TTS] Modèles Piper absents de models/. Synthèse Web Speech navigateur active.")
 
 
 # -----------------------------------------------------------------------------
@@ -799,35 +774,6 @@ async def get_usage_history_endpoint():
 
     usage_list = await asyncio.to_thread(get_token_usage_history)
     return JSONResponse(usage_list)
-
-@router.post("/api/tts")
-async def local_tts_endpoint(req: LocalTtsRequest):
-    if not piper_voice:
-        return JSONResponse(
-            {
-                "error": "Modèle vocal Piper non initialisé dans le conteneur (vérifiez models/fr_siwis.onnx)."
-            },
-            status_code=503,
-        )
-
-    try:
-
-        def _synthesize():
-            buffer = io.BytesIO()
-            with wave.open(buffer, "wb") as wav_file:
-                wav_file.setnchannels(1)
-                wav_file.setsampwidth(2)
-                wav_file.setframerate(piper_voice.config.sample_rate)
-                piper_voice.synthesize(req.text, wav_file)
-            buffer.seek(0)
-            return buffer.read()
-
-        audio_bytes = await asyncio.to_thread(_synthesize)
-        return Response(content=audio_bytes, media_type="audio/wav")
-    except Exception as err:  # noqa: BLE001
-        logger.error(f"Erreur synthèse vocale Piper : {err}")
-        return JSONResponse({"error": str(err)}, status_code=500)
-
 
 @router.post("/api/hitl/resolve")
 async def resolve_hitl_endpoint(req: HitlResolutionRequest):
