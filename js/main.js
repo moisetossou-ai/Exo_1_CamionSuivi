@@ -10,7 +10,7 @@ import {
   showFullscreenTruckCard, closeFullscreenCard,
   setHighlightFullscreenTruck, setHighlightDashTruck, setHighlightHitlTruck
 } from './map.js';
-import { initAuth, handleAuthAction, loadRbacUsersFromApi, assignRole, revokeRole, applyRoleRestrictions, updateUserUI, getAuthToken } from './auth.js?v=20261118v1';
+import { initAuth, handleAuthAction, loadRbacUsersFromApi, assignRole, revokeRole, applyRoleRestrictions, updateUserUI, getAuthToken } from './auth.js?v=20261119v3';
 import { initRules } from './rules.js';
 import { initDomainController, saveDomainProfileToApi, readCurrentSlaMatrixFromUI, DOMAIN_PRESETS } from './domain.js';
 
@@ -19,22 +19,33 @@ import { initDomainController, saveDomainProfileToApi, readCurrentSlaMatrixFromU
 // ==========================================
 export function updateMenuVisibility(isAuthenticated) {
     state.isAuthenticated = isAuthenticated;
-    
+
+    // Onglets publics toujours visibles (Tour de Contrôle + Carte Plein Écran)
+    ['tab-fullscreen-map-btn'].forEach(publicTabId => {
+        const pubTab = document.getElementById(publicTabId);
+        if (pubTab) {
+            pubTab.classList.remove('hidden');
+            pubTab.style.display = 'flex';
+        }
+    });
+
     const restrictedTabs = [
         'tab-hitl-btn',
         'tab-history-btn',
         'tab-fleet-manager-btn',
         'tab-rules-btn',
         'tab-usage-btn',
+        'tab-simulator-btn',
         'tab-admin-roles-btn'
     ];
-    
+
     const restrictedViews = [
         'view-hitl',
         'view-history',
         'view-fleet-manager',
         'view-rules',
         'view-usage',
+        'view-simulator',
         'view-admin-roles'
     ];
 
@@ -43,13 +54,17 @@ export function updateMenuVisibility(isAuthenticated) {
         if (tab) {
             if (isAuthenticated) {
                 tab.classList.remove('hidden');
+                tab.style.display = 'flex';
             } else {
                 tab.classList.add('hidden');
+                tab.style.display = 'none';
             }
         }
     });
 
-    if (!isAuthenticated) {
+    if (isAuthenticated) {
+        applyRoleRestrictions();
+    } else {
         let onRestrictedView = false;
         restrictedViews.forEach(viewId => {
             const view = document.getElementById(viewId);
@@ -58,7 +73,7 @@ export function updateMenuVisibility(isAuthenticated) {
             }
         });
         if (onRestrictedView) {
-            switchTab('dashboard'); 
+            switchTab('dashboard');
         }
     }
 }
@@ -1868,8 +1883,9 @@ window.addEventListener('DOMContentLoaded', async () => {
     loadRbacUsersFromApi(),
     loadUsageHistory()
   ]).then(() => {
-    if (state.isAuthenticated && (!Array.isArray(state.userRoles) || state.userRoles.length === 0 || state.userRoles.includes("Invité - Accès Restreint"))) {
-      state.userRoles = ["Admin.All"];
+    if (state.isAuthenticated && (!Array.isArray(state.userRoles) || state.userRoles.length === 0)) {
+      const hasConfiguredUsers = Array.isArray(state.adminAuthorizedUsers) && state.adminAuthorizedUsers.some((u) => u.type === "USER");
+      state.userRoles = hasConfiguredUsers ? ["Invité - Accès Restreint"] : ["Admin.All"];
       applyRoleRestrictions();
       updateUserUI();
     }
@@ -3695,7 +3711,7 @@ function rebuildFleetFromHistory() {
 // 6. GESTION DES VUES ET FILTRES (Moteur de rendu UI)
 // ==========================================
 function switchTab(tab) {
-  const restrictedTabsList = ['hitl', 'history', 'fleet-manager', 'rules', 'usage', 'admin-roles'];
+  const restrictedTabsList = ['hitl', 'history', 'fleet-manager', 'rules', 'usage', 'simulator', 'admin-roles'];
   if (!state.isAuthenticated && restrictedTabsList.includes(tab)) {
       return showNotification("Accès refusé : Veuillez vous connecter avec Entra ID.", "error");
   }

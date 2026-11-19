@@ -346,9 +346,10 @@ export function updateUserUI() {
   );
 
   if (!state.isSimulating) {
+    const hasConfiguredUsers = Array.isArray(state.adminAuthorizedUsers) && state.adminAuthorizedUsers.some((u) => u.type === "USER");
     if (claimsRoles.length > 0) state.userRoles = claimsRoles;
     else if (dbUser && dbUser.roles && dbUser.roles.length > 0) state.userRoles = dbUser.roles;
-    else state.userRoles = ["Admin.All"];
+    else state.userRoles = hasConfiguredUsers ? ["Invité - Accès Restreint"] : ["Admin.All"];
   }
 
   if (nameEl) nameEl.innerText = state.currentUser.name || userId;
@@ -419,8 +420,14 @@ export function applyRoleRestrictions() {
 
   const setDisp = (id, condition) => {
     const el = document.getElementById(id);
-    if (el) el.style.display = condition ? "flex" : "none";
+    if (el) {
+      el.style.display = condition ? "flex" : "none";
+      el.classList.toggle("hidden", !condition);
+    }
   };
+
+  // Carte Plein Écran reste accessible dans tous les modes (Invité & Connecté)
+  setDisp('tab-fullscreen-map-btn', true);
 
   if (state.currentUser) {
     setDisp('tab-admin-roles-btn', isSuperAdmin);
@@ -429,8 +436,17 @@ export function applyRoleRestrictions() {
     setDisp('tab-usage-btn', isSuperAdmin || isManager || isFinops);
     setDisp('tab-fleet-manager-btn', isSuperAdmin || isManager);
     setDisp('tab-simulator-btn', isSuperAdmin || isManager);
-    setDisp('tab-fullscreen-map-btn', isSuperAdmin || isManager);
     setDisp('tab-rules-btn', isSuperAdmin || isManager || isFinops);
+  } else {
+    [
+      'tab-admin-roles-btn',
+      'tab-hitl-btn',
+      'tab-history-btn',
+      'tab-usage-btn',
+      'tab-fleet-manager-btn',
+      'tab-simulator-btn',
+      'tab-rules-btn'
+    ].forEach((id) => setDisp(id, false));
   }
 
   const wsBlock = document.getElementById('websocket-admin-block');
