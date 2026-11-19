@@ -729,7 +729,9 @@ async def get_usage_history_endpoint():
 
             for doc in raw_items:
                 t_id = str(doc.get("truck_id") or doc.get("id") or "")
-                if not t_id or t_id.startswith(("SYSTEM", "RBAC", "ROUTE-CACHE_", "DOMAIN")):
+                if not t_id or t_id.startswith(
+                    ("SYSTEM", "RBAC", "ROUTE-CACHE_", "DOMAIN")
+                ):
                     continue
 
                 iso_ts = str(
@@ -743,9 +745,12 @@ async def get_usage_history_endpoint():
                     continue
                 seen_keys.add(dedup_key)
 
-                p_tok = int(doc.get("prompt_tokens") or 320)
-                c_tok = int(doc.get("completion_tokens") or 95)
-                t_tok = int(doc.get("total_tokens") or (p_tok + c_tok))
+                raw_p = doc.get("prompt_tokens")
+                raw_c = doc.get("completion_tokens")
+                p_tok = int(raw_p) if raw_p is not None else 0
+                c_tok = int(raw_c) if raw_c is not None else 0
+                raw_t = doc.get("total_tokens")
+                t_tok = int(raw_t) if raw_t is not None else (p_tok + c_tok)
                 doc_type = str(doc.get("type") or "")
                 req_hitl = (
                     True
@@ -757,6 +762,27 @@ async def get_usage_history_endpoint():
                     {
                         "id": doc.get("id"),
                         "truck_id": t_id,
+                        "driver_token": doc.get("driver_token") or "--",
+                        "axis": doc.get("axis") or "",
+                        "warehouse_id": doc.get("warehouse_id") or "",
+                        "incident_reason": doc.get("incident_reason") or "",
+                        "priority": int(doc.get("priority") or 1),
+                        "delay_minutes": int(
+                            doc.get("delay_minutes") or doc.get("delay") or 0
+                        ),
+                        "cost_eur": float(
+                            doc.get("cost_eur") or doc.get("cost") or 0.0
+                        ),
+                        "eta_breakdown": doc.get("eta_breakdown") or "",
+                        "decision": doc.get("decision")
+                        or doc.get("arbitration_summary")
+                        or "",
+                        "llm_prompt_sent": doc.get("llm_prompt_sent") or "",
+                        "llm_raw_response": doc.get("llm_raw_response") or "",
+                        "llm_latency_ms": int(doc.get("llm_latency_ms") or 0),
+                        "llm_endpoint_used": doc.get("llm_endpoint_used")
+                        or "Foundry / APIM",
+                        "compliance_audit": doc.get("compliance_audit") or None,
                         "model_name": doc.get("model_name") or default_model,
                         "prompt_tokens": p_tok,
                         "completion_tokens": c_tok,
@@ -773,7 +799,6 @@ async def get_usage_history_endpoint():
 
     usage_list = await asyncio.to_thread(get_token_usage_history)
     return JSONResponse(usage_list)
-
 
 @router.post("/api/tts")
 async def local_tts_endpoint(req: LocalTtsRequest):
@@ -1306,7 +1331,10 @@ async def get_roles_endpoint(
 
 
 @router.post("/api/admin/roles")
-async def save_role_endpoint(req: RbacAssignmentRequest):
+async def save_role_endpoint(
+    req: RbacAssignmentRequest,
+    user: dict[str, Any] = Depends(_require_admin_user),  # noqa: B008
+):
     identifier = req.identifier.strip().lower()
     current_list = await asyncio.to_thread(get_all_rbac_assignments)
     existing = next(
@@ -1323,7 +1351,10 @@ async def save_role_endpoint(req: RbacAssignmentRequest):
 
 
 @router.delete("/api/admin/roles/{identifier}")
-async def delete_role_endpoint(identifier: str):
+async def delete_role_endpoint(
+    identifier: str,
+    user: dict[str, Any] = Depends(_require_admin_user),  # noqa: B008
+):
     clean_identifier = unquote(identifier).strip().lower()
     success = await asyncio.to_thread(delete_rbac_assignment, clean_identifier)
     if not success:

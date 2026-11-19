@@ -1,0 +1,1 @@
+{"dependencies": ["."], "graphs": {"tour_de_controle": "./agent_graph.py:logistics_agent_graph"}, "env": ".env"}
