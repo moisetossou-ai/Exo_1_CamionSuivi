@@ -22,8 +22,8 @@ from pydantic import BaseModel, Field
 from agent_graph import DEPLOYMENT_NAME, normalize_model_name, validate_llm_deployment
 from core.security import verify_azure_token
 from domain_fleets import generate_initial_30_vehicles
-from fabric_realtime_simulator import build_domain_fleet
 from fabric_kql_service import auditer_decision_agent
+from fabric_realtime_simulator import build_domain_fleet
 from services.amqp_listener import run_multi_agent_arbitration
 from state_store import (
     delete_rbac_assignment,
